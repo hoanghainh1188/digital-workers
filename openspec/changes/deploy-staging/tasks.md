@@ -14,7 +14,7 @@
 
 - [x] 2.1 `.dockerignore` thêm `.env`, `.env.*` (giữ `!.env.example`, `!.env.prod.example`) — hiện `COPY . .` sẽ chép `.env` của máy build vào ảnh; verify: build ảnh khi có `.env` giả, `docker run --rm <ảnh> ls -a /repo` không có `.env`
 - [x] 2.2 `compose.prod.yaml`: `image: ${IMAGE_REPO:-dw}/dw-<service>:${IMAGE_TAG:-local}` cho `migrate`, `api`, `runner`, `caddy` (giữ `build:`), `logging` json-file 10m × 5; `.env.prod.example` thêm `COMPOSE_PROJECT_NAME`, `IMAGE_REPO`, `IMAGE_TAG`, `PUBLIC_BASE_URL`; verify: `docker compose --env-file .env.prod.example -f compose.prod.yaml config` hợp lệ; `pnpm ci:runner` vẫn build được
-- [ ] 2.3 `.github/workflows/images.yml`: push lên `main` + chạy tay, build 3 target `linux/amd64`, đẩy GHCR tag git sha, quyền `packages: write` chỉ ở job này; verify: chạy trên nhánh bằng `workflow_dispatch`, thấy 3 ảnh trên GHCR; `ci.yml` không đổi
+- [x] 2.3 `.github/workflows/images.yml`: push lên `main` + chạy tay, build 3 target `linux/amd64`, đẩy GHCR tag git sha, quyền `packages: write` chỉ ở job này; verify: chạy trên nhánh bằng `workflow_dispatch`, thấy 3 ảnh trên GHCR; `ci.yml` không đổi
 - [x] 2.4 Test ảnh không chứa bí mật: script kiểm `docker image inspect` (Env) và danh sách file của 3 ảnh không có `.env*` hay giá trị trong `.env.prod.example`; thêm vào `scripts/ci-runner.sh` sau bước build; verify: `pnpm ci:runner` xanh
 
 ## 3. Script deploy
