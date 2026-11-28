@@ -27,3 +27,6 @@ pnpm-debug.log*
 .idea/
 .vscode/
 !.env.prod.example
+
+# Local deploy settings (scripts/deploy.sh)
+.deploy/

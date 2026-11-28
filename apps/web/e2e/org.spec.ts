@@ -81,6 +81,13 @@ test('Owner verifies → creates a department → invites → invitee joins → 
   await expect(page.getByRole('row').filter({ hasText: staffEmail })).toContainText(
     vi['users.status.invited'],
   );
+  // Resending at once is refused with the Vietnamese "try again at" text (0.2 #143).
+  await page
+    .getByRole('row')
+    .filter({ hasText: staffEmail })
+    .getByRole('button', { name: vi['users.action.resend'] })
+    .click();
+  await expect(page.getByText(/Vừa gửi lời mời này\. Gửi lại được từ \d{2}:\d{2}/)).toBeVisible();
 
   // The invitee opens the link in another browser and joins with a password.
   const inviteLink = await linkTo(page.request, staffEmail, /\/invite#token=/);

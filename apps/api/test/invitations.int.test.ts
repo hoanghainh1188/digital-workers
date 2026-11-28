@@ -14,6 +14,8 @@ import {
   WEB_ORIGIN,
 } from './support/harness.ts';
 import {
+  backdateCompany,
+  backdateSends,
   call,
   createDepartment,
   invitationToken,
@@ -59,6 +61,9 @@ describe('invitations (spec invitations)', () => {
     t = makeApp(harness);
     a = await seedOrg(t, harness, 'Gốm An Phú');
     b = await seedOrg(t, harness, 'Công ty B');
+    // Established companies (200 recipients a day): these tests are not about the quota.
+    await backdateCompany(harness, a.companyId, '30 days');
+    await backdateCompany(harness, b.companyId, '30 days');
   });
 
   afterAll(async () => {
@@ -250,6 +255,7 @@ describe('invitations (spec invitations)', () => {
       const email = uniqueEmail('resend');
       const { id, token: oldToken } = await inviteOne(email);
       await expire(a.companyId, id);
+      await backdateSends(harness, id, '11 minutes');
       const res = await call(t.app, 'POST', `/api/invitations/${id}/resend`, a.admin.cookie);
       expect(res.statusCode).toBe(200);
       const newToken = invitationToken(t.sent, email);

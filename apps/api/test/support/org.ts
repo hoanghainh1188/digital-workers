@@ -1,6 +1,7 @@
 import { members, withCompany } from '@dw/db';
 import type { SentEmail } from '@dw/mail';
 import type { FastifyInstance } from 'fastify';
+import pg from 'pg';
 import {
   cookieHeader,
   type Harness,
@@ -163,7 +164,45 @@ export async function sqlIn(
     const result = await client.query(statement, params);
     await client.query('commit');
     return result.rows;
+  } catch (error) {
+    // Never hand an aborted transaction back to the pool.
+    await client.query('rollback');
+    throw error;
   } finally {
     client.release();
   }
+}
+
+/**
+ * Runs one SQL statement as the PostgreSQL superuser (bypasses RLS and grants).
+ * Fixtures only: back-dating rows the application never updates.
+ */
+export async function sqlAsSuperuser(harness: Harness, statement: string, params: unknown[] = []) {
+  const url = new URL(harness.pg.container.getConnectionUri());
+  url.pathname = '/dw';
+  const client = new pg.Client({ connectionString: url.toString() });
+  await client.connect();
+  try {
+    return (await client.query(statement, params)).rows;
+  } finally {
+    await client.end();
+  }
+}
+
+/** Makes a company `interval` old (quota tests: 0.2 #143 counts new companies differently). */
+export function backdateCompany(harness: Harness, companyId: string, interval: string) {
+  return sqlAsSuperuser(
+    harness,
+    'update companies set created_at = now() - $2::interval where id = $1',
+    [companyId, interval],
+  );
+}
+
+/** Moves every recorded send of an invitation back by `interval` (resend gap tests). */
+export function backdateSends(harness: Harness, invitationId: string, interval: string) {
+  return sqlAsSuperuser(
+    harness,
+    'update invitation_sends set sent_at = sent_at - $2::interval where invitation_id = $1',
+    [invitationId, interval],
+  );
 }

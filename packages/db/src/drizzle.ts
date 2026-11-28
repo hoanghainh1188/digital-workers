@@ -5,6 +5,7 @@ export {
   count,
   desc,
   eq,
+  gt,
   ilike,
   inArray,
   isNotNull,
@@ -13,5 +14,6 @@ export {
   max,
   ne,
   or,
+  type SQL,
   sql,
 } from 'drizzle-orm';

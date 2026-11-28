@@ -4,18 +4,18 @@
 
 ## 1. Hạn mức lời mời (#082)
 
-- [ ] 1.1 Schema + migration `invitation_sends` theo design D9 (`company_id NOT NULL`, khoá ngoại ghép `(company_id, invitation_id)`, `kind`, `sent_at`, chỉ mục `(company_id, sent_at)`, RLS ENABLE + FORCE, `dw_app` chỉ `SELECT, INSERT`); verify: `pnpm --filter @dw/db generate` không còn khác biệt; test tích hợp `withCompany(A)` không đọc / chèn được dòng của B, `UPDATE` / `DELETE` bị từ chối
-- [ ] 1.2 `apps/api/src/org/invitation-quota.ts`: hằng số 20 / 200 / 7 ngày / 3 lần / 10 phút và hàm `checkInviteQuota(tx, count)` + `checkResend(tx, invitationId)` (khoá `pg_advisory_xact_lock` theo công ty, đếm 24 giờ, tính `retryAfter`); verify: unit test ranh giới công ty 6 ngày 23 giờ / 7 ngày, đúng 20 / 21 người
-- [ ] 1.3 Nối vào `createInvitations` và `resendInvitation`: kiểm tra trước khi tạo, chèn `invitation_sends` mỗi lần gửi, trả 429 `INVITATION_QUOTA_EXCEEDED` / `INVITATION_RESEND_LIMITED`; verify: test tích hợp đủ kịch bản spec `invitations` (công ty mới vượt, còn hạn mức, gửi lại sớm, lần thứ tư, id công ty khác 404 không tính)
-- [ ] 1.4 Test hai yêu cầu mời cùng lúc của cùng công ty mới (15 + 15): đúng một thành công; verify: `pnpm test:int` xanh, chạy 20 lần không lệch
-- [ ] 1.5 `apps/web`: chuỗi tiếng Việt cho hai mã lỗi trong i18n, hiện trong hộp mời và nút gửi lại (kèm giờ gửi tiếp được); verify: test component hiện đúng câu, không chuỗi viết cứng
+- [x] 1.1 Schema + migration `invitation_sends` theo design D9 (`company_id NOT NULL`, khoá ngoại ghép `(company_id, invitation_id)`, `kind`, `sent_at`, chỉ mục `(company_id, sent_at)`, RLS ENABLE + FORCE, `dw_app` chỉ `SELECT, INSERT`); verify: `pnpm --filter @dw/db generate` không còn khác biệt; test tích hợp `withCompany(A)` không đọc / chèn được dòng của B, `UPDATE` / `DELETE` bị từ chối
+- [x] 1.2 `apps/api/src/org/invitation-quota.ts`: hằng số 20 / 200 / 7 ngày / 3 lần / 10 phút và hàm `checkInviteQuota(tx, count)` + `checkResend(tx, invitationId)` (khoá `pg_advisory_xact_lock` theo công ty, đếm 24 giờ, tính `retryAfter`); verify: unit test ranh giới công ty 6 ngày 23 giờ / 7 ngày, đúng 20 / 21 người
+- [x] 1.3 Nối vào `createInvitations` và `resendInvitation`: kiểm tra trước khi tạo, chèn `invitation_sends` mỗi lần gửi, trả 429 `INVITATION_QUOTA_EXCEEDED` / `INVITATION_RESEND_LIMITED`; verify: test tích hợp đủ kịch bản spec `invitations` (công ty mới vượt, còn hạn mức, gửi lại sớm, lần thứ tư, id công ty khác 404 không tính)
+- [x] 1.4 Test hai yêu cầu mời cùng lúc của cùng công ty mới (15 + 15): đúng một thành công; verify: `pnpm test:int` xanh, chạy 20 lần không lệch
+- [x] 1.5 `apps/web`: chuỗi tiếng Việt cho hai mã lỗi trong i18n, hiện trong hộp mời và nút gửi lại (kèm giờ gửi tiếp được); verify: test component hiện đúng câu, không chuỗi viết cứng
 
 ## 2. Ảnh và compose
 
-- [ ] 2.1 `.dockerignore` thêm `.env`, `.env.*` (giữ `!.env.example`, `!.env.prod.example`) — hiện `COPY . .` sẽ chép `.env` của máy build vào ảnh; verify: build ảnh khi có `.env` giả, `docker run --rm <ảnh> ls -a /repo` không có `.env`
-- [ ] 2.2 `compose.prod.yaml`: `image: ${IMAGE_REPO:-dw}/dw-<service>:${IMAGE_TAG:-local}` cho `migrate`, `api`, `runner`, `caddy` (giữ `build:`), `logging` json-file 10m × 5; `.env.prod.example` thêm `COMPOSE_PROJECT_NAME`, `IMAGE_REPO`, `IMAGE_TAG`, `PUBLIC_BASE_URL`; verify: `docker compose --env-file .env.prod.example -f compose.prod.yaml config` hợp lệ; `pnpm ci:runner` vẫn build được
+- [x] 2.1 `.dockerignore` thêm `.env`, `.env.*` (giữ `!.env.example`, `!.env.prod.example`) — hiện `COPY . .` sẽ chép `.env` của máy build vào ảnh; verify: build ảnh khi có `.env` giả, `docker run --rm <ảnh> ls -a /repo` không có `.env`
+- [x] 2.2 `compose.prod.yaml`: `image: ${IMAGE_REPO:-dw}/dw-<service>:${IMAGE_TAG:-local}` cho `migrate`, `api`, `runner`, `caddy` (giữ `build:`), `logging` json-file 10m × 5; `.env.prod.example` thêm `COMPOSE_PROJECT_NAME`, `IMAGE_REPO`, `IMAGE_TAG`, `PUBLIC_BASE_URL`; verify: `docker compose --env-file .env.prod.example -f compose.prod.yaml config` hợp lệ; `pnpm ci:runner` vẫn build được
 - [ ] 2.3 `.github/workflows/images.yml`: push lên `main` + chạy tay, build 3 target `linux/amd64`, đẩy GHCR tag git sha, quyền `packages: write` chỉ ở job này; verify: chạy trên nhánh bằng `workflow_dispatch`, thấy 3 ảnh trên GHCR; `ci.yml` không đổi
-- [ ] 2.4 Test ảnh không chứa bí mật: script kiểm `docker image inspect` (Env) và danh sách file của 3 ảnh không có `.env*` hay giá trị trong `.env.prod.example`; thêm vào `scripts/ci-runner.sh` sau bước build; verify: `pnpm ci:runner` xanh
+- [x] 2.4 Test ảnh không chứa bí mật: script kiểm `docker image inspect` (Env) và danh sách file của 3 ảnh không có `.env*` hay giá trị trong `.env.prod.example`; thêm vào `scripts/ci-runner.sh` sau bước build; verify: `pnpm ci:runner` xanh
 
 ## 3. Script deploy
 

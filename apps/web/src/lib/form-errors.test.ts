@@ -1,6 +1,7 @@
 import { signupInput } from '@dw/core/schemas';
 import { describe, expect, it } from 'vitest';
-import { fieldErrorMessage, fromZodIssues, toFieldErrors } from './form-errors.ts';
+import { ApiError } from './api.ts';
+import { apiErrorMessage, fieldErrorMessage, fromZodIssues, toFieldErrors } from './form-errors.ts';
 
 const valid = {
   companyName: 'Gốm An Phú',
@@ -49,5 +50,36 @@ describe('Zod error → Vietnamese field message', () => {
 
   it('unknown codes fall back to a generic message', () => {
     expect(fieldErrorMessage('x', 'weird_code')).toBe('Giá trị chưa hợp lệ.');
+  });
+
+  describe('invitation quota (0.2 #143)', () => {
+    it('quota exceeded with a retry time names the Vietnam time', () => {
+      const error = new ApiError(429, 'INVITATION_QUOTA_EXCEEDED', {
+        retryAfter: '2026-11-29T03:05:00.000Z',
+      });
+      const text = apiErrorMessage(error);
+      expect(text).toContain('Gửi tiếp được từ');
+      expect(text).toContain('10:05');
+      expect(text).toMatch(/29.11/);
+    });
+
+    it('quota exceeded without a retry time asks to send fewer', () => {
+      expect(
+        apiErrorMessage(new ApiError(429, 'INVITATION_QUOTA_EXCEEDED', { retryAfter: null })),
+      ).toBe('Công ty đã gửi đủ số lời mời cho phép trong 24 giờ. Bớt số người hoặc thử lại sau.');
+    });
+
+    it('resend limited: too soon vs. used up', () => {
+      expect(
+        apiErrorMessage(
+          new ApiError(429, 'INVITATION_RESEND_LIMITED', {
+            retryAfter: '2026-11-29T03:05:00.000Z',
+          }),
+        ),
+      ).toContain('Gửi lại được từ');
+      expect(
+        apiErrorMessage(new ApiError(429, 'INVITATION_RESEND_LIMITED', { retryAfter: null })),
+      ).toBe('Lời mời này đã gửi lại đủ 3 lần. Huỷ lời mời rồi mời lại nếu cần.');
+    });
   });
 });

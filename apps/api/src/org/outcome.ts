@@ -12,20 +12,22 @@ export type Outcome<T> =
   | { readonly ok: false; readonly kind: 'not_found' }
   /** Missing permission (design D2): 403 + `access.denied`. */
   | { readonly ok: false; readonly kind: 'denied'; readonly code: string }
-  /** A data rule (400 / 409 / 410 / 413 / 422) with its own code; no `access.denied`. */
+  /** A data rule (400 / 409 / 410 / 413 / 422 / 429) with its own code; no `access.denied`. */
   | {
       readonly ok: false;
       readonly kind: 'rejected';
-      readonly status: 400 | 409 | 410 | 413 | 422;
+      readonly status: RejectedStatus;
       readonly code: string;
       readonly details?: unknown;
     };
+
+export type RejectedStatus = 400 | 409 | 410 | 413 | 422 | 429;
 
 export const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 export const notFound: Outcome<never> = { ok: false, kind: 'not_found' };
 export const denied = (code: string): Outcome<never> => ({ ok: false, kind: 'denied', code });
 export const rejected = (
-  status: 400 | 409 | 410 | 413 | 422,
+  status: RejectedStatus,
   code: string,
   details?: unknown,
 ): Outcome<never> => ({ ok: false, kind: 'rejected', status, code, details });
