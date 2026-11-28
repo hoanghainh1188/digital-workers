@@ -6,7 +6,8 @@
 #   scripts/deploy-smoke.sh <sha A> <sha B>
 #
 # Both commits must be pushed to the current branch and contain this deploy tooling.
-# Checks: deploy A → a failed migration of B keeps A running → deploy B → --rollback to A.
+# Checks: deploy A → a failed migration of B keeps A running → an unhealthy B is recorded as
+# failed and --rollback returns to A → deploy B → --rollback to A.
 # Needs Docker and free ports 80 / 443 / 5001. Cleans up everything it started.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -30,7 +31,8 @@ dc() {
 
 cleanup() {
   step "cleanup"
-  [ -f "$WORK/srv/.deploy/image.env" ] && dc down -v --remove-orphans >/dev/null 2>&1 || true
+  # By project name: works even when no release file was copied yet.
+  docker compose -p dw-smoke down -v --remove-orphans >/dev/null 2>&1 || true
   docker rm -f "$REGISTRY_NAME" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
@@ -47,7 +49,7 @@ for target in api runner caddy; do
   docker push --quiet "$REGISTRY/dw-$target:$A" >/dev/null
 done
 # B first ships an api image whose migration fails.
-printf 'FROM %s\nRUN printf "process.exit(1);\\n" > packages/db/src/migrate-cli.ts\n' \
+printf 'FROM %s\nUSER root\nRUN printf "process.exit(1);\\n" > packages/db/src/migrate-cli.ts\nUSER node\n' \
   "$REGISTRY/dw-api:$A" | docker build --quiet -t "$REGISTRY/dw-api:$B" - >/dev/null
 for target in api runner caddy; do docker push --quiet "$REGISTRY/dw-$target:$B" >/dev/null; done
 
@@ -114,6 +116,20 @@ public_health | grep -q '"ok"' || fail "A stopped serving after the failed migra
 [ "$(curl -s -o /dev/null -w '%{http_code}' --cacert "$WORK/caddy-root.crt" https://localhost/health/ready)" = 404 ] ||
   fail "/health/ready is reachable through Caddy"
 pass "failed migration: A still running, /health/ready 404 from outside"
+
+step "2b. deploy B with an api that never gets ready → recorded as failed, rollback returns to A"
+printf 'FROM %s\nCMD ["sleep", "600"]\n' "$REGISTRY/dw-api:$A" |
+  docker build --quiet -t "$REGISTRY/dw-api:$B" - >/dev/null
+docker push --quiet "$REGISTRY/dw-api:$B" >/dev/null
+if deploy "$B"; then fail "deploy of an api that never gets ready succeeded"; fi
+out=$(deploy --status)
+grep -q "current:  $A" <<<"$out" || fail "a failed deploy became current: $out"
+grep -q "failed:   $B" <<<"$out" || fail "failed deploy not recorded: $out"
+deploy --rollback
+status_is "$A" ""
+deploy --status | grep -q failed && fail "failed marker kept after rollback"
+[ "$(dc ps --format '{{.Image}}' api)" = "$REGISTRY/dw-api:$A" ] || fail "api is not running A"
+pass "unhealthy B recorded as failed; rollback back to A, previous unchanged"
 
 step "3. deploy B (fixed images)"
 docker tag "$REGISTRY/dw-api:$A" "$REGISTRY/dw-api:$B"

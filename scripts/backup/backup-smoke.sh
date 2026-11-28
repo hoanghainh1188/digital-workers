@@ -7,7 +7,8 @@
 #
 # Checks: backup is unreadable without the key; 14 old + 1 new → 14 kept, oldest deleted;
 # a failed backup deletes nothing and leaves no partial file; restore of the newest passes
-# its checks (migrations, RLS, tenant isolation, api ready). Needs Docker and images built by
+# its checks (migrations, RLS, tenant isolation, api ready); --target restores into the
+# server after a fresh safety backup. Needs Docker and images built by
 # `docker compose --env-file .env.prod.example -f compose.prod.yaml build` (dw/dw-*:local).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -24,7 +25,7 @@ dc() { (cd "$SRV" && docker compose --env-file .env.prod --env-file .deploy/imag
 # shellcheck disable=SC2329 # called by the EXIT trap
 cleanup() {
   step "cleanup"
-  dc down -v --remove-orphans >/dev/null 2>&1 || true
+  docker compose -p dw-backup-smoke down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -103,6 +104,32 @@ step "4. restore the newest into an empty PostgreSQL"
 AGE_IDENTITY=$WORK/key.txt BACKUP_ENV=$SRV/backup.env API_IMAGE=dw/dw-api:local \
   scripts/backup/restore.sh latest
 pass "restore check passed"
+
+step "5. restore --target into the (fake) server: fresh safety backup, data replaced"
+cat >"$WORK/bin-ssh" <<'SSH'
+#!/usr/bin/env bash
+# Fake ssh: drops options and the host, runs the command here like a remote shell would.
+while [ "${1:-}" = -o ]; do shift 2; done
+shift
+exec bash -c "$*"
+SSH
+chmod +x "$WORK/bin-ssh"
+printf 'DEPLOY_HOST=smoke\nDEPLOY_DIR=%s\nPUBLIC_URL=https://localhost\n' "$SRV" >"$WORK/deploy.env"
+dc exec -T postgres psql -U postgres -d dw -q -c \
+  "insert into departments (company_id, name) values ('11111111-1111-4111-8111-111111111111', 'Sau sao lưu')"
+before_files=$(find "$BUCKET" -name 'dw-*.dump.age' | sort)
+echo smoke | AGE_IDENTITY=$WORK/key.txt BACKUP_ENV=$SRV/backup.env DEPLOY_ENV=$WORK/deploy.env \
+  DEPLOY_SSH="$WORK/bin-ssh" scripts/backup/restore.sh --file "$newest" --target
+after_files=$(find "$BUCKET" -name 'dw-*.dump.age' | sort)
+[ "$before_files" != "$after_files" ] || fail "no safety backup before the restore"
+left=$(dc exec -T postgres psql -U postgres -d dw -At -c "select count(*) from departments where name = 'Sau sao lưu'")
+[ "$left" = 0 ] || fail "data written after the backup is still there"
+total=$(dc exec -T postgres psql -U postgres -d dw -At -c "select count(*) from departments")
+[ "$total" = 2 ] || fail "expected the 2 departments of the backup, found $total"
+app_pw=$(sed -n 's/^DW_APP_PASSWORD=//p' "$SRV/.env.prod")
+dc exec -T -e PGPASSWORD="$app_pw" postgres psql -h 127.0.0.1 -U dw_app -d dw -At -c 'select 1' >/dev/null ||
+  fail "dw_app cannot connect to the restored dw"
+pass "target restore: safety backup taken, data back to the backup, dw_app connects"
 
 printf '\n\033[1;32m✔ backup smoke test passed\033[0m\n'
 cd "$repo"

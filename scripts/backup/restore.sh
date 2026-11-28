@@ -4,15 +4,17 @@
 #
 #   restore.sh latest|<name>|--file <path>          into a throwaway container, then checks
 #   restore.sh ... --keep                           leave that container running afterwards
-#   restore.sh ... --target                         restore INTO the server of DEPLOY_ENV
-#                                                   (stops api / runner first; asks to confirm)
+#   restore.sh ... --target                         restore INTO the server of DEPLOY_ENV: asks to
+#                                                   confirm, takes a fresh encrypted backup first,
+#                                                   restores into a new database, swaps it in
+#                                                   (old one kept as dw_before_<time>)
 # Env: AGE_IDENTITY (private key file, required), BACKUP_ENV (local copy of backup.env, for
 # latest / <name>), API_IMAGE (default dw/dw-api:local, for the /health/ready check),
 # DEPLOY_ENV (for --target, as scripts/deploy.sh).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-# shellcheck source=common.sh
+# shellcheck source-path=SCRIPTDIR source=common.sh
 source "$here/common.sh"
 
 source_arg=${1:-}
@@ -68,12 +70,44 @@ if [ "$mode" = target ]; then
     "$name" "$DEPLOY_HOST" "$DEPLOY_DIR"
   read -r answer
   [ "$answer" = "$DEPLOY_HOST" ] || die "cancelled"
+  # Runs on the server; the decrypted dump arrives on stdin. Order: fresh encrypted backup
+  # of what is there now (abort if it fails); restore into a NEW database dw_restore set up
+  # like roles.sql does for dw; check RLS there; only then stop api / runner and swap names
+  # (dw → dw_before_<time>, kept for a manual way back; dw_restore → dw); always start again.
+  read -r -d '' target_script <<'SH' || true
+set -euo pipefail
+cd "$1"
+dc() { docker compose --env-file .env.prod --env-file .deploy/image.env -f compose.prod.yaml "$@"; }
+sql() { dc exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -At "$@" </dev/null; }
+echo "▶ safety backup of the current data"
+scripts/backup/backup.sh </dev/null
+echo "▶ restore into a new database dw_restore"
+sql -d postgres -c 'DROP DATABASE IF EXISTS dw_restore' -c 'CREATE DATABASE dw_restore OWNER dw_owner'
+sql -d dw_restore -c 'ALTER SCHEMA public OWNER TO dw_owner' -c 'REVOKE ALL ON SCHEMA public FROM PUBLIC' \
+  -c 'REVOKE ALL ON DATABASE dw_restore FROM PUBLIC' -c 'GRANT CONNECT ON DATABASE dw_restore TO dw_app' \
+  -c 'GRANT USAGE ON SCHEMA public TO dw_app'
+dc exec -T postgres pg_restore -U postgres -d dw_restore --exit-on-error
+unprotected=$(sql -d dw_restore -c "select c.relname from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  join pg_attribute a on a.attrelid = c.oid and a.attname = 'company_id' and not a.attisdropped
+    and a.attnotnull
+  where n.nspname = 'public' and c.relkind = 'r'
+    and not (c.relrowsecurity and c.relforcerowsecurity)")
+[ -z "$unprotected" ] || { echo "✗ RLS not enabled + forced on: $unprotected (dw untouched)" >&2; exit 1; }
+echo "✓ RLS enabled and forced on every business table"
+old="dw_before_$(date -u +%Y%m%d%H%M%S)"
+trap 'dc up -d --no-build --no-deps api runner caddy </dev/null' EXIT
+dc stop api runner </dev/null
+echo "▶ swap: dw → $old, dw_restore → dw"
+sql -d postgres \
+  -c "select pg_terminate_backend(pid) from pg_stat_activity where datname in ('dw', 'dw_restore') and pid <> pg_backend_pid()" \
+  -c "ALTER DATABASE dw RENAME TO $old" -c 'ALTER DATABASE dw_restore RENAME TO dw' >/dev/null
+echo "✓ restored; the data before is kept as database $old (drop it once the app is checked)"
+SH
+  printf -v remote_cmd '%q ' bash -c "$target_script" restore "$DEPLOY_DIR"
   # shellcheck disable=SC2086 # DEPLOY_SSH is a command line.
-  $DEPLOY_SSH "$DEPLOY_HOST" "cd '$DEPLOY_DIR' && dc() { docker compose --env-file .env.prod --env-file .deploy/image.env -f compose.prod.yaml \"\$@\"; } \
-    && dc stop api runner \
-    && dc exec -T postgres pg_restore -U postgres -d dw --clean --if-exists --exit-on-error \
-    && dc up -d --no-build --no-deps api runner caddy" <"$work/dw.dump"
-  log "restored $name into $DEPLOY_HOST; run scripts/deploy.sh --status and check the app"
+  $DEPLOY_SSH "$DEPLOY_HOST" "$remote_cmd" <"$work/dw.dump" || die "restore into $DEPLOY_HOST failed before the swap: database dw there is unchanged"
+  log "restored $name into $DEPLOY_HOST; now run: scripts/deploy.sh --status and open the app"
   exit 0
 fi
 
@@ -103,10 +137,18 @@ log "pg_restore done"
 
 # 4. Checks. Business tables are those with company_id NOT NULL (CLAUDE.md); platform
 # tables such as platform_audit_events have a nullable company_id and no RLS by design.
-expected=$(find "$repo/packages/db/migrations" -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')
-applied=$(psql_q -c 'select count(*) from drizzle.__drizzle_migrations')
-[ "$applied" = "$expected" ] || die "migrations: $applied applied, $expected in the repo"
-log "✓ migrations: $applied"
+# Migrations: every one recorded in the backup must be a migration of this repo (drizzle
+# stores the sha256 of each file). The backup may predate the newest ones.
+repo_hashes=$(for f in "$repo"/packages/db/migrations/*.sql; do shasum -a 256 "$f" | cut -d' ' -f1; done)
+expected=$(wc -l <<<"$repo_hashes" | tr -d ' ')
+applied=0
+while IFS= read -r hash; do
+  [ -n "$hash" ] || continue
+  grep -qx "$hash" <<<"$repo_hashes" || die "migration $hash in the backup is not in this repo"
+  applied=$((applied + 1))
+done < <(psql_q -c 'select hash from drizzle.__drizzle_migrations order by created_at')
+[ "$applied" -gt 0 ] || die "no migrations recorded in the backup"
+log "✓ migrations: $applied applied, all known to this repo ($expected in the repo)"
 
 unprotected=$(psql_q -c "select c.relname from pg_class c
   join pg_namespace n on n.oid = c.relnamespace

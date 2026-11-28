@@ -114,6 +114,9 @@ export async function createInvitations(
   if (!fresh || !canAssignRole(fresh.role, input.role)) {
     return denied(MEMBER_RULE_ERRORS.roleRequiresOwner);
   }
+  // Serialises invite writes of this company: the duplicate checks below and the
+  // daily quota then see every invitation a concurrent request committed.
+  await lockInviteQuota(tx);
   let deptName: string | null = null;
   if (input.departmentId !== null) {
     deptName = await departmentName(tx, input.departmentId);
@@ -156,7 +159,6 @@ export async function createInvitations(
   const toInvite = input.emails.filter((email) => !skippedEmails.has(email));
 
   // Daily recipients per company (0.2 #082 #143): all or nothing, before any write.
-  await lockInviteQuota(tx);
   const quota = await checkDailyQuota(tx, toInvite.length);
   if (!quota.ok) return quota;
 

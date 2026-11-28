@@ -11,7 +11,7 @@ ALTER TABLE "invitations" ADD CONSTRAINT "invitations_company_id_id_unique" UNIQ
 ALTER TABLE "invitation_sends" ADD CONSTRAINT "invitation_sends_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."companies"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invitation_sends" ADD CONSTRAINT "invitation_sends_company_invitation_fk" FOREIGN KEY ("company_id","invitation_id") REFERENCES "public"."invitations"("company_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "invitation_sends_company_sent_idx" ON "invitation_sends" USING btree ("company_id","sent_at");--> statement-breakpoint
-CREATE INDEX "invitation_sends_invitation_idx" ON "invitation_sends" USING btree ("invitation_id","sent_at");--> statement-breakpoint--> statement-breakpoint
+CREATE INDEX "invitation_sends_invitation_idx" ON "invitation_sends" USING btree ("invitation_id","sent_at");--> statement-breakpoint
 -- ── Tenant isolation ─────────────────────────────────────────────────────────
 ALTER TABLE "invitation_sends" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "invitation_sends" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
