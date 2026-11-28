@@ -168,6 +168,17 @@ Nền tảng để SME Việt **tuyển, đào tạo, giao việc và quản lý
 | 143 | 2026-11-28 | **Hạn mức gửi lời mời** (chốt #082): mỗi công ty tối đa **20 người nhận / 24 giờ** khi công ty tạo chưa đủ 7 ngày, **200** sau đó (tính cả gửi lại, theo công ty, không theo người mời); một lời mời **gửi lại tối đa 3 lần**, hai lần gửi cách nhau **ít nhất 10 phút**. Vượt → HTTP 429, không gửi email. Con số là hằng số trong code, đổi số là đổi spec. (`deploy-staging`) |
 | 144 | 2026-11-28 | **`/health/ready` vẫn chặn từ ngoài** (Caddy trả 404). Staging kiểm từ ngoài bằng `https://<staging>/health` + chứng chỉ hợp lệ; `/health/ready` kiểm trong mạng nội bộ ở script deploy. Thay cho test "`https://<staging>/health/ready` trả 200" trong ROADMAP. (`deploy-staging`) |
 | 145 | 2026-11-28 | **Ảnh Docker build ở GitHub Actions, lưu ở GHCR riêng tư**, tag theo git sha; máy chủ chỉ kéo ảnh (token `read:packages`). Ảnh chỉ chứa code, không dữ liệu / bí mật nên đặt ngoài Việt Nam không trái #011. `compose.prod.yaml` giữ `build:` làm đường lùi. (`deploy-staging`) |
+| 146 | 2026-11-29 | Trên Telegram (kênh thật) chỉ worker **Chính thức** nhận việc. Worker Nháp / Thử việc trả câu cố định (Thử việc: "chỉ nhận việc qua web chat"), **kể cả với người được giao thử** (FR-02-03). Gắn bot được cho mọi worker chưa Nghỉ việc. (`add-channel-telegram`) |
+| 147 | 2026-11-29 | Gắn / gỡ / kiểm tra lại bot và đăng ký / từ chối nhóm: **chỉ Owner, Admin** (permission `channel.manage`). Trưởng phòng chưa làm được. (`add-channel-telegram`) |
+| 148 | 2026-11-29 | **Mã ghép tài khoản**: 8 ký tự (không 0/O/1/I), hết hạn **10 phút**, dùng một lần; tối đa **5 mã / giờ** mỗi tài khoản chat; nhập sai **10 lần / giờ** mỗi thành viên → 429. Web **hiện tên + username Telegram để xác nhận** trước khi ghép; ghép xong bot nhắn xác nhận về Telegram. Mã không bao giờ gửi trong nhóm. (`add-channel-telegram`) |
+| 149 | 2026-11-29 | Ghép tài khoản **theo công ty**: một lần ghép dùng cho mọi bot worker của công ty; mỗi thành viên tối đa một tài khoản mỗi kênh; tài khoản chat đã thuộc người khác → 409. Thành viên tự gỡ; Owner / Admin gỡ được của người khác. (`add-channel-telegram`) |
+| 150 | 2026-11-29 | Bot vào **nhóm chưa đăng ký** → nhóm vào danh sách chờ, **email Owner + Admin một lần mỗi nhóm**, bot nói **một câu** trong nhóm, không xử lý tin nào (kể cả mention). Owner / Admin đăng ký hoặc từ chối; từ chối / huỷ đăng ký → bot rời nhóm. Đăng ký nhóm **không** cấp quyền giao việc: người trong nhóm vẫn phải đã ghép và có quyền như web chat. (`add-channel-telegram`) |
+| 151 | 2026-11-29 | Mention bằng chữ chỉ tới bot khi **tắt privacy mode** → hướng dẫn Admin tắt trước khi thêm bot vào nhóm; hệ thống **cảnh báo, không chặn**. Tin nhóm không gửi cho worker bị **bỏ ngay, không lưu nội dung**. (`add-channel-telegram`) |
+| 152 | 2026-11-29 | "Dữ liệu không dành cho cả nhóm" (#017) do **code quyết định theo nhãn nguồn dữ liệu** (`group` / `private`) của tool đã dùng trong `Task`; mô hình chỉ được chọn gửi riêng thêm, không hạ được. Change 6: kỹ năng nhãn `group`; connector (change 9) **mặc định `private`**. Gửi riêng không được (người giao việc chưa Start bot) → nhóm nhận hướng dẫn nhắn riêng, nội dung không vào nhóm. (`add-channel-telegram`) |
+| 153 | 2026-11-29 | Giới hạn số bot: BotFather cho **20 bot mỗi tài khoản Telegram** → bot tạo trên **tài khoản Telegram của khách**; khi làm hộ (#022) thì tạo rồi **chuyển quyền sở hữu bot** cho khách. Platform **không giới hạn số bot mỗi công ty** ở MVP; giới hạn tốc độ Telegram tính theo bot. (Đóng mục còn mở ở architecture §12 cho Telegram.) (`add-channel-telegram`) |
+| 154 | 2026-11-29 | Worker **Nghỉ việc**: bot **rời mọi nhóm**; chat 1:1 trả "… đã nghỉ việc." tới khi Owner / Admin gỡ bot. Gỡ bot xoá webhook và **xoá token**. (`add-channel-telegram`) |
+| 155 | 2026-11-29 | Change 6 chỉ nhận **tin văn bản**; ảnh / file / thoại → câu "chưa đọc được file"; tin đã sửa bỏ qua. Nút duyệt trên Telegram ở change 7. (`add-channel-telegram`) |
+| 156 | 2026-11-29 | **Tách change 6**: `add-channel-telegram` gồm DB, adapter, webhook, API, runner, test (demo trên staging bằng API); màn hình "Kênh chat" của worker và "Tài khoản chat" của tôi thành change **6b `add-channel-telegram-ui`**, propose sau khi vẽ `docs/design/screens/channel-connect.html` (chưa có). (`add-channel-telegram`) |
 
 ### 0.3. Đề xuất chờ chốt
 
@@ -222,6 +233,7 @@ Hiện không có đề xuất chờ chốt.
 | Giao việc cho worker | ✓ | ✓ | ✓ (phòng mình) | ✓ (nếu được gán: có tên trong danh sách người được giao việc) |
 | Duyệt việc của worker | theo quy tắc duyệt của worker |||
 | Kết nối kênh chat, connector | ✓ | ✓ | — | — |
+| Ghép / gỡ tài khoản chat của mình (#149) | ✓ | ✓ | ✓ | ✓ |
 | Nạp credit, xem sao kê | ✓ | ✓ (xem) | — | — |
 | Xem bảng lương | ✓ (cả công ty) | ✓ (cả công ty) | ✓ (phòng mình) | — |
 
