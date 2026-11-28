@@ -36,13 +36,15 @@
   - Đã cân nhắc: build trên máy chủ (`git pull && compose build`) — đơn giản nhưng tốn RAM / CPU của máy 4 GB, máy chủ cần quyền đọc repo, và mỗi lần build có thể ra ảnh khác. Build trên Mac của Harry — kiến trúc arm64, phải cross-build. Registry của VNG — cần thêm tài khoản; đổi được sau vì chỉ là `IMAGE_REPO`. **Đã chốt GHCR (0.2 #145).**
   - `ci.yml` giữ nguyên (kiểm tra nhẹ, #030); `images.yml` là job riêng, không chạy test.
 - **`compose.prod.yaml`**: mỗi service app có `image: ${IMAGE_REPO:-dw}/dw-api:${IMAGE_TAG:-local}` cạnh `build:` — `pnpm ci:runner` vẫn build tại chỗ, máy chủ chỉ `pull`. Thêm `logging: json-file, max-size 10m, max-file 5`. Tên project lấy từ `COMPOSE_PROJECT_NAME=dw-staging` trong file env.
-- **`scripts/deploy.sh <git-sha>`** chạy trên máy Harry, SSH vào máy chủ:
-  1. Kiểm tra ảnh của tag có trên GHCR.
-  2. Trên máy chủ: ghi tag đang chạy vào `/opt/dw/staging/.deploy/previous`, đặt `IMAGE_TAG` mới, `docker compose pull`.
-  3. `docker compose run --rm migrate` — lỗi thì dừng, **không** đụng container đang chạy.
-  4. `docker compose up -d api runner caddy` (runner có `stop_grace_period: 200s`, #136).
-  5. Chờ tới 60 giây: `docker compose exec caddy wget -qO- http://api:3000/health/ready` trả `ready`; rồi `curl https://<staging>/health` từ máy Harry. Ghi `/opt/dw/staging/.deploy/current`.
-- **`scripts/deploy.sh --rollback`**: deploy lại tag trong `previous`, bỏ qua bước migrate.
+- **`scripts/deploy.sh <git-sha>`** chạy trên máy Harry, SSH vào máy chủ (mỗi từ trong lệnh ssh được quote, sha kiểm `^[0-9a-f]{40}$`):
+  1. Trên máy chủ `docker pull` 3 ảnh của tag — thiếu ảnh thì dừng **trước khi** chép file nào.
+  2. Chép `compose.prod.yaml`, `docker/postgres`, `scripts/backup` của commit đó (đường nào commit cũ không có thì bỏ qua).
+  3. `up -d --no-recreate --wait postgres` (deploy không bao giờ tạo lại postgres đang chạy; đổi service postgres là bước tay), rồi `run --rm migrate` — lỗi thì dừng, **không** đụng container đang chạy.
+  4. Ghi `IMAGE_TAG` vào `.deploy/image.env`, `up -d api runner caddy` (runner có `stop_grace_period: 200s`, #136).
+  5. Chờ tới 60 giây `/health/ready` trong mạng nội bộ; rồi `curl https://<staging>/health` từ máy Harry.
+  - Sổ trên máy chủ (`.deploy/`): `current` = bản cuối cùng **lên khoẻ**, `previous` = bản khoẻ trước đó, `failed` = bản đã chạy nhưng không khoẻ; `current` chỉ đổi khi bản mới khoẻ. `--status` in cả ba.
+- **`scripts/deploy.sh --rollback`**: có `failed` → chạy lại `current` (bản khoẻ cuối); không có → chạy `previous`. Bỏ qua bước migrate.
+- `scripts/deploy-smoke.sh` thử toàn bộ trên máy (registry cục bộ thay GHCR, ssh giả): deploy, migration lỗi, bản không khoẻ, quay lại.
 - **Luật migration chỉ thêm** (expand / contract): một bản không được xoá / đổi tên cột hay bảng mà bản trước còn dùng; xoá làm ở bản sau nữa. Ghi luật vào `CLAUDE.md` mục "Hay quên" và runbook. Nhờ vậy quay lại không cần khôi phục DB. Migration phá vỡ thật sự (hiếm) → sao lưu tay ngay trước deploy, ghi trong runbook.
 
 ### D3. Kiểm tra sức khoẻ (đối chiếu ROADMAP)
@@ -60,15 +62,16 @@ ROADMAP ghi test "`https://<staging>/health/ready` trả 200", nhưng `Caddyfile
 
 - **systemd timer** lúc 02:00 `Asia/Ho_Chi_Minh` chạy `scripts/backup/backup.sh`:
   `docker compose exec -T postgres pg_dump -U postgres -Fc dw` → `age -r <khoá công khai>` → `rclone rcat vstorage:dw-staging-backup/dw-<YYYYMMDD-HHMMSS>.dump.age`. Dữ liệu không ghi ra đĩa ở dạng rõ.
-- Sau khi tải lên thành công (kiểm tra kích thước bằng `rclone lsjson`), `prune.sh` giữ **14 bản mới nhất** theo tên, xoá phần còn lại. Đã cân nhắc: luật vòng đời (lifecycle) của bucket theo tuổi — xoá theo ngày nên ngày sao lưu lỗi vẫn làm mất bản cũ; đếm bản an toàn hơn.
+- Tải lên vào `<tên>.partial`, chỉ đổi tên thành bản thật khi mọi bước thành công. Sau đó `prune.sh` giữ **14 bản mới nhất** theo tên (chỉ tên khớp đúng `^dw-[0-9]{8}-[0-9]{6}\.dump\.age$`; `BACKUP_KEEP` ≥ 1), xoá phần còn lại, **không bao giờ xoá bản vừa tải lên** (phòng đồng hồ máy sai). Đã cân nhắc: luật vòng đời (lifecycle) của bucket theo tuổi — xoá theo ngày nên ngày sao lưu lỗi vẫn làm mất bản cũ; đếm bản an toàn hơn.
 - Lỗi ở bất kỳ bước nào → exit khác 0, `journalctl` ghi lỗi, không chạy prune.
 - `pg_dump -Fc` bao gồm schema `pgboss`, vai trò không có trong dump → `restore.sh` tạo lại vai trò bằng `docker/postgres/roles.sql` trước khi `pg_restore`.
 - Công cụ máy chủ: `age` (mã hoá bằng khoá công khai — máy chủ bị chiếm cũng không đọc được bản cũ), `rclone` (S3-compatible, không phụ thuộc nhà cung cấp). Đều không phải thư viện npm. Đã cân nhắc: `gpg --symmetric` (khoá giải mã phải nằm trên máy chủ), `aws` CLI (nặng hơn, cũng được).
 
 ### D6. Khôi phục
 
-- `scripts/backup/restore.sh [tên bản | latest]` chạy trên **máy có khoá riêng** (máy Harry): tải bản, giải mã, chạy một container `postgres:16-alpine` trống, tạo vai trò, `pg_restore`, rồi kiểm tra: số migration = số file trong `packages/db/migrations`, `relrowsecurity` + `relforcerowsecurity` bật trên mọi bảng có `company_id`, và chạy `api` trỏ vào DB đó trả `/health/ready` 200.
-- Cùng script, tham số `--target` cho phép khôi phục thật vào máy chủ (dừng `api` / `runner` trước). Ghi kết quả mỗi lần thử vào bảng trong `docs/ops/staging.md`.
+- `scripts/backup/restore.sh [latest | <tên> | --file <đường dẫn>]` chạy trên **máy có khoá riêng** (máy Harry): tải bản, giải mã (`age` phát hiện file cụt / bị sửa), chạy một container `postgres:16-alpine` trống với vai trò từ `docker/postgres/roles.sql`, `pg_restore`, rồi kiểm tra: mọi migration ghi trong bản sao lưu có hash trùng một file trong repo (bản cũ hơn repo vẫn qua), RLS ENABLE + FORCE trên mọi bảng có `company_id NOT NULL` (bảng nền tảng như `platform_audit_events` cố ý không có RLS), `dw_app` với `app.company_id` của một công ty chỉ thấy công ty đó, và `api` trỏ vào DB đó trả `/health/ready` 200.
+- `--target` khôi phục thật vào máy chủ: hỏi xác nhận (gõ tên máy), **sao lưu mới bản đang có** (dừng nếu lỗi), khôi phục vào database mới `dw_restore`, kiểm RLS, rồi mới dừng `api` / `runner` và đổi tên (`dw` → `dw_before_<giờ>` giữ lại để quay tay, `dw_restore` → `dw`), luôn bật lại app. Đã cân nhắc `pg_restore --clean` vào DB đang chạy: lỗi với bảng phân vùng của pg-boss. Ghi kết quả mỗi lần thử vào bảng trong `docs/ops/staging.md`.
+- `scripts/backup/backup-smoke.sh` thử sao lưu, dọn bản cũ, sao lưu lỗi, khôi phục và `--target` trên máy.
 
 ### D7. Tường lửa và SSH
 
