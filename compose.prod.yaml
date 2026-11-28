@@ -1,6 +1,15 @@
 # Production / staging stack on one VM (docs/architecture.md §8).
-#   docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
-name: digital-workers
+#   Local build:  docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+#   On a server:  scripts/deploy.sh <git sha> (pulls ${IMAGE_REPO}/dw-*:<sha>, 0.2 #145)
+# One project per environment on the same VM (staging now, prod later).
+name: ${COMPOSE_PROJECT_NAME:-digital-workers}
+
+# Docker's default json-file log grows without limit: cap it per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
 
 x-server-env: &server-env
   NODE_ENV: production
@@ -11,6 +20,7 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -28,7 +38,9 @@ services:
       retries: 20
 
   migrate:
+    image: ${IMAGE_REPO:-dw}/dw-api:${IMAGE_TAG:-local}
     build: { context: ., target: api }
+    logging: *logging
     command: ["node", "packages/db/src/migrate-cli.ts"]
     environment:
       MIGRATION_DATABASE_URL: postgres://dw_owner:${DW_OWNER_PASSWORD}@postgres:5432/dw
@@ -37,7 +49,9 @@ services:
     restart: "no"
 
   api:
+    image: ${IMAGE_REPO:-dw}/dw-api:${IMAGE_TAG:-local}
     build: { context: ., target: api }
+    logging: *logging
     restart: unless-stopped
     environment:
       <<: *server-env
@@ -61,7 +75,9 @@ services:
       migrate: { condition: service_completed_successfully }
 
   runner:
+    image: ${IMAGE_REPO:-dw}/dw-runner:${IMAGE_TAG:-local}
     build: { context: ., target: runner }
+    logging: *logging
     restart: unless-stopped
     environment:
       <<: *server-env
@@ -83,7 +99,9 @@ services:
       migrate: { condition: service_completed_successfully }
 
   caddy:
+    image: ${IMAGE_REPO:-dw}/dw-caddy:${IMAGE_TAG:-local}
     build: { context: ., target: caddy }
+    logging: *logging
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS}

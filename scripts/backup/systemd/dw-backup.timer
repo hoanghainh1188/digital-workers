@@ -1,0 +1,11 @@
+# 02:00 Vietnam time every day; a run missed while the VM was off starts at next boot.
+[Unit]
+Description=Daily digital-workers PostgreSQL backup
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Ho_Chi_Minh
+Persistent=true
+RandomizedDelaySec=0
+
+[Install]
+WantedBy=timers.target

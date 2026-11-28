@@ -57,6 +57,13 @@
       "when": 1795874780306,
       "tag": "0007_worker_runtime_webchat",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795882067677,
+      "tag": "0008_deploy_staging",
+      "breakpoints": true
     }
   ]
 }

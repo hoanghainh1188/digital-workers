@@ -99,3 +99,4 @@ Ngoài stack trên, chỉ dùng thêm: `@fastify/websocket`, `@fastify/rate-limi
 - MODIFIED delta trong OpenSpec phải chép lại **đủ** mọi kịch bản cũ.
 - Requirement quá dài sẽ fail `--strict` → tách nhỏ.
 - Đổi yêu cầu → sửa spec trước, code sau.
+- Migration **chỉ thêm**: không xoá / đổi tên cột hay bảng mà bản đang chạy còn dùng (xoá ở bản sau nữa) — để `scripts/deploy.sh --rollback` chạy bản trước trên schema mới (deploy-staging D2).

@@ -319,6 +319,13 @@ export const vi = {
   'error.EMAIL_NOT_VERIFIED': 'Xác minh email trước khi mời người khác.',
   'error.INVITATION_NOT_PENDING': 'Lời mời này không còn chờ nhận.',
   'error.ALREADY_INVITED': 'Email này vừa được mời.',
+  'error.INVITATION_QUOTA_EXCEEDED':
+    'Công ty đã gửi đủ số lời mời cho phép trong 24 giờ. Bớt số người hoặc thử lại sau.',
+  'error.INVITATION_QUOTA_EXCEEDED.retry':
+    'Công ty đã gửi đủ số lời mời cho phép trong 24 giờ. Gửi tiếp được từ {time}.',
+  'error.INVITATION_RESEND_LIMITED':
+    'Lời mời này đã gửi lại đủ 3 lần. Huỷ lời mời rồi mời lại nếu cần.',
+  'error.INVITATION_RESEND_LIMITED.retry': 'Vừa gửi lời mời này. Gửi lại được từ {time}.',
   'error.FORBIDDEN': 'Bạn không có quyền làm việc này.',
 
   'form.required': 'Mục này không được để trống.',

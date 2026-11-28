@@ -4,30 +4,30 @@
 
 ## 1. Hạn mức lời mời (#082)
 
-- [ ] 1.1 Schema + migration `invitation_sends` theo design D9 (`company_id NOT NULL`, khoá ngoại ghép `(company_id, invitation_id)`, `kind`, `sent_at`, chỉ mục `(company_id, sent_at)`, RLS ENABLE + FORCE, `dw_app` chỉ `SELECT, INSERT`); verify: `pnpm --filter @dw/db generate` không còn khác biệt; test tích hợp `withCompany(A)` không đọc / chèn được dòng của B, `UPDATE` / `DELETE` bị từ chối
-- [ ] 1.2 `apps/api/src/org/invitation-quota.ts`: hằng số 20 / 200 / 7 ngày / 3 lần / 10 phút và hàm `checkInviteQuota(tx, count)` + `checkResend(tx, invitationId)` (khoá `pg_advisory_xact_lock` theo công ty, đếm 24 giờ, tính `retryAfter`); verify: unit test ranh giới công ty 6 ngày 23 giờ / 7 ngày, đúng 20 / 21 người
-- [ ] 1.3 Nối vào `createInvitations` và `resendInvitation`: kiểm tra trước khi tạo, chèn `invitation_sends` mỗi lần gửi, trả 429 `INVITATION_QUOTA_EXCEEDED` / `INVITATION_RESEND_LIMITED`; verify: test tích hợp đủ kịch bản spec `invitations` (công ty mới vượt, còn hạn mức, gửi lại sớm, lần thứ tư, id công ty khác 404 không tính)
-- [ ] 1.4 Test hai yêu cầu mời cùng lúc của cùng công ty mới (15 + 15): đúng một thành công; verify: `pnpm test:int` xanh, chạy 20 lần không lệch
-- [ ] 1.5 `apps/web`: chuỗi tiếng Việt cho hai mã lỗi trong i18n, hiện trong hộp mời và nút gửi lại (kèm giờ gửi tiếp được); verify: test component hiện đúng câu, không chuỗi viết cứng
+- [x] 1.1 Schema + migration `invitation_sends` theo design D9 (`company_id NOT NULL`, khoá ngoại ghép `(company_id, invitation_id)`, `kind`, `sent_at`, chỉ mục `(company_id, sent_at)`, RLS ENABLE + FORCE, `dw_app` chỉ `SELECT, INSERT`); verify: `pnpm --filter @dw/db generate` không còn khác biệt; test tích hợp `withCompany(A)` không đọc / chèn được dòng của B, `UPDATE` / `DELETE` bị từ chối
+- [x] 1.2 `apps/api/src/org/invitation-quota.ts`: hằng số 20 / 200 / 7 ngày / 3 lần / 10 phút và hàm `checkInviteQuota(tx, count)` + `checkResend(tx, invitationId)` (khoá `pg_advisory_xact_lock` theo công ty, đếm 24 giờ, tính `retryAfter`); verify: unit test ranh giới công ty 6 ngày 23 giờ / 7 ngày, đúng 20 / 21 người
+- [x] 1.3 Nối vào `createInvitations` và `resendInvitation`: kiểm tra trước khi tạo, chèn `invitation_sends` mỗi lần gửi, trả 429 `INVITATION_QUOTA_EXCEEDED` / `INVITATION_RESEND_LIMITED`; verify: test tích hợp đủ kịch bản spec `invitations` (công ty mới vượt, còn hạn mức, gửi lại sớm, lần thứ tư, id công ty khác 404 không tính)
+- [x] 1.4 Test hai yêu cầu mời cùng lúc của cùng công ty mới (15 + 15): đúng một thành công; verify: `pnpm test:int` xanh, chạy 20 lần không lệch
+- [x] 1.5 `apps/web`: chuỗi tiếng Việt cho hai mã lỗi trong i18n, hiện trong hộp mời và nút gửi lại (kèm giờ gửi tiếp được); verify: test component hiện đúng câu, không chuỗi viết cứng
 
 ## 2. Ảnh và compose
 
-- [ ] 2.1 `.dockerignore` thêm `.env`, `.env.*` (giữ `!.env.example`, `!.env.prod.example`) — hiện `COPY . .` sẽ chép `.env` của máy build vào ảnh; verify: build ảnh khi có `.env` giả, `docker run --rm <ảnh> ls -a /repo` không có `.env`
-- [ ] 2.2 `compose.prod.yaml`: `image: ${IMAGE_REPO:-dw}/dw-<service>:${IMAGE_TAG:-local}` cho `migrate`, `api`, `runner`, `caddy` (giữ `build:`), `logging` json-file 10m × 5; `.env.prod.example` thêm `COMPOSE_PROJECT_NAME`, `IMAGE_REPO`, `IMAGE_TAG`, `PUBLIC_BASE_URL`; verify: `docker compose --env-file .env.prod.example -f compose.prod.yaml config` hợp lệ; `pnpm ci:runner` vẫn build được
+- [x] 2.1 `.dockerignore` thêm `.env`, `.env.*` (giữ `!.env.example`, `!.env.prod.example`) — hiện `COPY . .` sẽ chép `.env` của máy build vào ảnh; verify: build ảnh khi có `.env` giả, `docker run --rm <ảnh> ls -a /repo` không có `.env`
+- [x] 2.2 `compose.prod.yaml`: `image: ${IMAGE_REPO:-dw}/dw-<service>:${IMAGE_TAG:-local}` cho `migrate`, `api`, `runner`, `caddy` (giữ `build:`), `logging` json-file 10m × 5; `.env.prod.example` thêm `COMPOSE_PROJECT_NAME`, `IMAGE_REPO`, `IMAGE_TAG`, `PUBLIC_BASE_URL`; verify: `docker compose --env-file .env.prod.example -f compose.prod.yaml config` hợp lệ; `pnpm ci:runner` vẫn build được
 - [ ] 2.3 `.github/workflows/images.yml`: push lên `main` + chạy tay, build 3 target `linux/amd64`, đẩy GHCR tag git sha, quyền `packages: write` chỉ ở job này; verify: chạy trên nhánh bằng `workflow_dispatch`, thấy 3 ảnh trên GHCR; `ci.yml` không đổi
-- [ ] 2.4 Test ảnh không chứa bí mật: script kiểm `docker image inspect` (Env) và danh sách file của 3 ảnh không có `.env*` hay giá trị trong `.env.prod.example`; thêm vào `scripts/ci-runner.sh` sau bước build; verify: `pnpm ci:runner` xanh
+- [x] 2.4 Test ảnh không chứa bí mật: script kiểm `docker image inspect` (Env) và danh sách file của 3 ảnh không có `.env*` hay giá trị trong `.env.prod.example`; thêm vào `scripts/ci-runner.sh` sau bước build; verify: `pnpm ci:runner` xanh
 
 ## 3. Script deploy
 
-- [ ] 3.1 `scripts/deploy.sh <sha>` theo design D2 (kiểm ảnh có trên GHCR, ghi `previous`, pull, `run --rm migrate`, `up -d`, chờ `/health/ready` nội bộ, `curl https://…/health`, ghi `current`); `--status` in sha đang chạy và trước đó; verify: chạy thử với máy chủ giả là một VM / container SSH local, hoặc `shellcheck` sạch + chạy thật ở 6.1
-- [ ] 3.2 `scripts/deploy.sh --rollback`: chạy lại tag `previous`, bỏ migrate; migration lỗi ở 3.1 dừng trước `up`; verify: ở 6.3
-- [ ] 3.3 `CLAUDE.md` mục "Hay quên": luật migration chỉ thêm (không xoá / đổi tên cột, bảng bản trước còn dùng); verify: có dòng trong `CLAUDE.md`
+- [x] 3.1 `scripts/deploy.sh <sha>` theo design D2 (kiểm ảnh có trên GHCR, ghi `previous`, pull, `run --rm migrate`, `up -d`, chờ `/health/ready` nội bộ, `curl https://…/health`, ghi `current`); `--status` in sha đang chạy và trước đó; verify: chạy thử với máy chủ giả là một VM / container SSH local, hoặc `shellcheck` sạch + chạy thật ở 6.1
+- [x] 3.2 `scripts/deploy.sh --rollback`: chạy lại tag `previous`, bỏ migrate; migration lỗi ở 3.1 dừng trước `up`; verify: ở 6.3
+- [x] 3.3 `CLAUDE.md` mục "Hay quên": luật migration chỉ thêm (không xoá / đổi tên cột, bảng bản trước còn dùng); verify: có dòng trong `CLAUDE.md`
 
 ## 4. Script sao lưu và khôi phục
 
-- [ ] 4.1 `scripts/backup/backup.sh` (pg_dump `-Fc` → `age -r` → `rclone rcat`, không ghi file rõ ra đĩa, exit khác 0 khi lỗi) và `prune.sh` (giữ 14 bản theo tên, chỉ chạy khi tải lên đủ); verify: `shellcheck` sạch; chạy với remote `rclone` kiểu thư mục local: 15 lần → còn 14, lần lỗi giữa chừng không xoá gì
-- [ ] 4.2 `scripts/backup/restore.sh [tên | latest] [--target]` theo design D6 (tạo vai trò từ `docker/postgres/roles.sql`, `pg_restore`, kiểm số migration, RLS bật + FORCE trên mọi bảng có `company_id`); verify: sao lưu DB dev có dữ liệu 2 công ty → khôi phục vào container trống → `dw_app` với `app.company_id` của A chỉ thấy A
-- [ ] 4.3 File `systemd` `dw-backup.service` + `dw-backup.timer` (02:00 `Asia/Ho_Chi_Minh`, `Persistent=true`) trong `scripts/backup/systemd/`; verify: `systemd-analyze verify` sạch (trên máy chủ ở 7.1)
+- [x] 4.1 `scripts/backup/backup.sh` (pg_dump `-Fc` → `age -r` → `rclone rcat`, không ghi file rõ ra đĩa, exit khác 0 khi lỗi) và `prune.sh` (giữ 14 bản theo tên, chỉ chạy khi tải lên đủ); verify: `shellcheck` sạch; chạy với remote `rclone` kiểu thư mục local: 15 lần → còn 14, lần lỗi giữa chừng không xoá gì
+- [x] 4.2 `scripts/backup/restore.sh [tên | latest] [--target]` theo design D6 (tạo vai trò từ `docker/postgres/roles.sql`, `pg_restore`, kiểm số migration, RLS bật + FORCE trên mọi bảng có `company_id`); verify: sao lưu DB dev có dữ liệu 2 công ty → khôi phục vào container trống → `dw_app` với `app.company_id` của A chỉ thấy A
+- [x] 4.3 File `systemd` `dw-backup.service` + `dw-backup.timer` (02:00 `Asia/Ho_Chi_Minh`, `Persistent=true`) trong `scripts/backup/systemd/`; verify: `systemd-analyze verify` sạch (trên máy chủ ở 7.1)
 
 ## 5. Dựng máy (cần Q1, Q2)
 

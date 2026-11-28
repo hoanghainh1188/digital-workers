@@ -143,6 +143,37 @@ export const invitations = pgTable(
     uniqueIndex('invitations_department_manager_pending_uq')
       .on(table.departmentId)
       .where(sql`${table.status} = 'pending' AND ${table.role} = 'manager'`),
+    // Target of company-scoped foreign keys (invitation_sends).
+    unique('invitations_company_id_id_unique').on(table.companyId, table.id),
+  ],
+);
+
+export const invitationSendKind = pgEnum('invitation_send_kind', ['initial', 'resend']);
+
+/**
+ * One row per invitation email sent (spec invitations, 0.2 #082 #143). Append-only:
+ * the per-company daily quota and the resend limit are counted from it.
+ * No email address or token here.
+ */
+export const invitationSends = pgTable(
+  'invitation_sends',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    invitationId: uuid('invitation_id').notNull(),
+    kind: invitationSendKind('kind').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'invitation_sends_company_invitation_fk',
+      columns: [table.companyId, table.invitationId],
+      foreignColumns: [invitations.companyId, invitations.id],
+    }),
+    index('invitation_sends_company_sent_idx').on(table.companyId, table.sentAt),
+    index('invitation_sends_invitation_idx').on(table.invitationId, table.sentAt),
   ],
 );
 

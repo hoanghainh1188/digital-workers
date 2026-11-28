@@ -17,6 +17,12 @@ import {
   recordAudit,
 } from '@dw/db';
 import { and, desc, eq, inArray, isNull, lt, sql } from '@dw/db/drizzle';
+import {
+  checkDailyQuota,
+  checkResend,
+  lockInviteQuota,
+  recordInviteSends,
+} from './invitation-quota.ts';
 import { currentActor, departmentHeadTaken } from './members.ts';
 import { denied, fieldError, notFound, type Outcome, ok, rejected } from './outcome.ts';
 
@@ -108,6 +114,9 @@ export async function createInvitations(
   if (!fresh || !canAssignRole(fresh.role, input.role)) {
     return denied(MEMBER_RULE_ERRORS.roleRequiresOwner);
   }
+  // Serialises invite writes of this company: the duplicate checks below and the
+  // daily quota then see every invitation a concurrent request committed.
+  await lockInviteQuota(tx);
   let deptName: string | null = null;
   if (input.departmentId !== null) {
     deptName = await departmentName(tx, input.departmentId);
@@ -141,17 +150,20 @@ export async function createInvitations(
     ).map((row) => row.email),
   );
 
+  const skipped: SkippedEmail[] = input.emails.flatMap((email): SkippedEmail[] => {
+    if (existingMembers.has(email)) return [{ email, reason: 'already_member' }];
+    if (pending.has(email)) return [{ email, reason: 'already_invited' }];
+    return [];
+  });
+  const skippedEmails = new Set(skipped.map((row) => row.email));
+  const toInvite = input.emails.filter((email) => !skippedEmails.has(email));
+
+  // Daily recipients per company (0.2 #082 #143): all or nothing, before any write.
+  const quota = await checkDailyQuota(tx, toInvite.length);
+  if (!quota.ok) return quota;
+
   const created: CreatedInvitation[] = [];
-  const skipped: SkippedEmail[] = [];
-  for (const email of input.emails) {
-    if (existingMembers.has(email)) {
-      skipped.push({ email, reason: 'already_member' });
-      continue;
-    }
-    if (pending.has(email)) {
-      skipped.push({ email, reason: 'already_invited' });
-      continue;
-    }
+  for (const email of toInvite) {
     const { token, hash } = newInvitationToken();
     const [row] = await tx
       .insert(invitations)
@@ -175,6 +187,11 @@ export async function createInvitations(
     });
     created.push({ id: row.id, email, token });
   }
+  await recordInviteSends(
+    tx,
+    created.map((row) => row.id),
+    'initial',
+  );
   return ok({ created, skipped, departmentName: deptName });
 }
 
@@ -224,7 +241,13 @@ export async function resendInvitation(
       return rejected(409, MEMBER_RULE_ERRORS.departmentHasHead);
     }
   }
+  await lockInviteQuota(tx);
+  const limited = await checkResend(tx, id);
+  if (!limited.ok) return limited;
+  const quota = await checkDailyQuota(tx, 1);
+  if (!quota.ok) return quota;
   const { token, hash } = newInvitationToken();
+  await recordInviteSends(tx, [id], 'resend');
   await tx
     .update(invitations)
     .set({ tokenHash: hash, expiresAt, updatedAt: new Date() })

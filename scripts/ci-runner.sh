@@ -31,4 +31,7 @@ npx --yes @fission-ai/openspec@1.17.0 validate --all --strict
 step "build production images"
 docker compose --env-file .env.prod.example -f compose.prod.yaml build
 
+step "images carry no secrets"
+scripts/check-image-secrets.sh dw/dw-api:local dw/dw-runner:local dw/dw-caddy:local
+
 printf '\n\033[1;32m✔ ci:runner passed\033[0m\n'
