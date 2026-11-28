@@ -59,7 +59,7 @@ ROADMAP ghi test "`https://<staging>/health/ready` trả 200", nhưng `Caddyfile
 ### D5. Sao lưu
 
 - **systemd timer** lúc 02:00 `Asia/Ho_Chi_Minh` chạy `scripts/backup/backup.sh`:
-  `docker compose exec -T postgres pg_dump -U postgres -Fc dw` → `age -r <khoá công khai>` → `rclone rcat vstorage:dw-staging-backup/dw-<YYYYMMDD-HHMM>.dump.age`. Dữ liệu không ghi ra đĩa ở dạng rõ.
+  `docker compose exec -T postgres pg_dump -U postgres -Fc dw` → `age -r <khoá công khai>` → `rclone rcat vstorage:dw-staging-backup/dw-<YYYYMMDD-HHMMSS>.dump.age`. Dữ liệu không ghi ra đĩa ở dạng rõ.
 - Sau khi tải lên thành công (kiểm tra kích thước bằng `rclone lsjson`), `prune.sh` giữ **14 bản mới nhất** theo tên, xoá phần còn lại. Đã cân nhắc: luật vòng đời (lifecycle) của bucket theo tuổi — xoá theo ngày nên ngày sao lưu lỗi vẫn làm mất bản cũ; đếm bản an toàn hơn.
 - Lỗi ở bất kỳ bước nào → exit khác 0, `journalctl` ghi lỗi, không chạy prune.
 - `pg_dump -Fc` bao gồm schema `pgboss`, vai trò không có trong dump → `restore.sh` tạo lại vai trò bằng `docker/postgres/roles.sql` trước khi `pg_restore`.

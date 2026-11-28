@@ -21,12 +21,12 @@
 
 - [ ] 3.1 `scripts/deploy.sh <sha>` theo design D2 (kiểm ảnh có trên GHCR, ghi `previous`, pull, `run --rm migrate`, `up -d`, chờ `/health/ready` nội bộ, `curl https://…/health`, ghi `current`); `--status` in sha đang chạy và trước đó; verify: chạy thử với máy chủ giả là một VM / container SSH local, hoặc `shellcheck` sạch + chạy thật ở 6.1
 - [ ] 3.2 `scripts/deploy.sh --rollback`: chạy lại tag `previous`, bỏ migrate; migration lỗi ở 3.1 dừng trước `up`; verify: ở 6.3
-- [ ] 3.3 `CLAUDE.md` mục "Hay quên": luật migration chỉ thêm (không xoá / đổi tên cột, bảng bản trước còn dùng); verify: có dòng trong `CLAUDE.md`
+- [x] 3.3 `CLAUDE.md` mục "Hay quên": luật migration chỉ thêm (không xoá / đổi tên cột, bảng bản trước còn dùng); verify: có dòng trong `CLAUDE.md`
 
 ## 4. Script sao lưu và khôi phục
 
-- [ ] 4.1 `scripts/backup/backup.sh` (pg_dump `-Fc` → `age -r` → `rclone rcat`, không ghi file rõ ra đĩa, exit khác 0 khi lỗi) và `prune.sh` (giữ 14 bản theo tên, chỉ chạy khi tải lên đủ); verify: `shellcheck` sạch; chạy với remote `rclone` kiểu thư mục local: 15 lần → còn 14, lần lỗi giữa chừng không xoá gì
-- [ ] 4.2 `scripts/backup/restore.sh [tên | latest] [--target]` theo design D6 (tạo vai trò từ `docker/postgres/roles.sql`, `pg_restore`, kiểm số migration, RLS bật + FORCE trên mọi bảng có `company_id`); verify: sao lưu DB dev có dữ liệu 2 công ty → khôi phục vào container trống → `dw_app` với `app.company_id` của A chỉ thấy A
+- [x] 4.1 `scripts/backup/backup.sh` (pg_dump `-Fc` → `age -r` → `rclone rcat`, không ghi file rõ ra đĩa, exit khác 0 khi lỗi) và `prune.sh` (giữ 14 bản theo tên, chỉ chạy khi tải lên đủ); verify: `shellcheck` sạch; chạy với remote `rclone` kiểu thư mục local: 15 lần → còn 14, lần lỗi giữa chừng không xoá gì
+- [x] 4.2 `scripts/backup/restore.sh [tên | latest] [--target]` theo design D6 (tạo vai trò từ `docker/postgres/roles.sql`, `pg_restore`, kiểm số migration, RLS bật + FORCE trên mọi bảng có `company_id`); verify: sao lưu DB dev có dữ liệu 2 công ty → khôi phục vào container trống → `dw_app` với `app.company_id` của A chỉ thấy A
 - [ ] 4.3 File `systemd` `dw-backup.service` + `dw-backup.timer` (02:00 `Asia/Ho_Chi_Minh`, `Persistent=true`) trong `scripts/backup/systemd/`; verify: `systemd-analyze verify` sạch (trên máy chủ ở 7.1)
 
 ## 5. Dựng máy (cần Q1, Q2)
