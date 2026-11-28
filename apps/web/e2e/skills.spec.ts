@@ -125,7 +125,11 @@ test('Nhân viên dùng mẫu → sửa → gửi duyệt; Admin duyệt; <scrip
 
   await m.getByRole('link', { name: vi['shell.nav.skills'] }).click();
   await expect(m.getByRole('heading', { level: 1, name: vi['skills.title'] })).toBeVisible();
-  await m.getByRole('link', { name: vi['skills.tab.templates'] }).click();
+  // Scope to the tab bar: the empty-state of a new company also links to the templates tab.
+  await m
+    .getByRole('navigation', { name: vi['skills.tabs.label'] })
+    .getByRole('link', { name: vi['skills.tab.templates'] })
+    .click();
   await m.getByRole('button', { name: `${vi['skills.template.use']}: Tóm tắt email` }).click();
   await expect(m.getByRole('heading', { level: 1, name: vi['editor.title'] })).toBeVisible();
 
