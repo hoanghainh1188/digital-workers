@@ -185,6 +185,8 @@ Nền tảng để SME Việt **tuyển, đào tạo, giao việc và quản lý
 | 160 | 2026-11-29 | **File đính kèm của kỹ năng** (`read_skill_file`) nhãn **`private`**: `Task` trong nhóm đọc file đính kèm → câu trả lời gửi riêng. Hướng dẫn chính của kỹ năng (`load_skill`) vẫn `group`. Thay phần "kỹ năng nhãn `group`" của #152 với file đính kèm. Cờ cho file đính kèm dùng trong nhóm theo từng kỹ năng để sau. (`add-channel-telegram`, review PR #57) |
 | 161 | 2026-11-29 | Webhook: ghi dấu đã nhận (`channel_updates`) và xử lý update **trong cùng một giao dịch**; lỗi → rollback → trả **5xx** để Telegram gửi lại, lần sau không bị coi là trùng. (`add-channel-telegram`, review PR #57) |
 | 162 | 2026-11-29 | Gửi tin Telegram: **mỗi lần gửi kiểm lại kênh còn `active`** (không chỉ dựa vào cache token 5 phút); bot vừa gỡ → không gửi, tin `failed`. (`add-channel-telegram`, review PR #57) |
+| 163 | 2026-11-29 | Bot trả lời **người chưa ghép** (hướng dẫn ghép 1:1, câu "nhắn riêng" trong nhóm) **tối đa 1 lần / 30 giây** mỗi bot mỗi người; tin trong khoảng đó không được trả lời. Chống người lạ nhắn dồn dập làm đầy hàng đợi. Bổ sung #148. (`add-channel-telegram`, security review khi apply) |
+| 164 | 2026-11-29 | Sửa #159: chỉ **429** và lỗi mạng **chắc chắn chưa gửi** (không kết nối được) được gửi lại. **Hết giờ chờ, 5xx, lỗi lạ → `failed`, không gửi lại**, vì Telegram có thể đã nhận tin (thà mất một tin hơn gửi trùng). (`add-channel-telegram`, security review khi apply) |
 
 ### 0.3. Đề xuất chờ chốt
 

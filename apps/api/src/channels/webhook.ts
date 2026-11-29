@@ -54,6 +54,34 @@ export interface WebhookDeps {
   readonly onBudgetExhausted?: (companyId: string, worker: IntakeWorker) => Promise<void>;
   readonly onQueueError?: (error: unknown) => void;
   readonly now?: () => Date;
+  /**
+   * Fixed replies to an unlinked person: at most one per bot and person every `gapMs`, so a
+   * flood of messages cannot fill the job queue (security review, 0.2 #163).
+   */
+  readonly linkReplies?: ReplyThrottle;
+}
+
+/** In memory: there is one api process (NFR-10). Keys are dropped once their gap ends. */
+export interface ReplyThrottle {
+  readonly allowed: (key: string, atMs: number) => boolean;
+  readonly record: (key: string, atMs: number) => void;
+}
+
+export function createReplyThrottle(gapMs = 30_000, maxEntries = 50_000): ReplyThrottle {
+  const last = new Map<string, number>();
+  return {
+    allowed: (key, atMs) => {
+      const at = last.get(key);
+      return at === undefined || atMs - at >= gapMs;
+    },
+    record: (key, atMs) => {
+      if (last.size >= maxEntries) {
+        for (const [k, at] of last) if (atMs - at >= gapMs) last.delete(k);
+        if (last.size >= maxEntries) last.clear();
+      }
+      last.set(key, atMs);
+    },
+  };
 }
 
 export type WebhookResult =
@@ -102,6 +130,8 @@ export async function handleTelegramUpdate(
     if (seen.length === 0) return { handled: 'duplicate', budget: null };
     return dispatch(deps, tx, channel, parsed);
   });
+  // Only a committed reply counts against the throttle: a rolled-back update is answered on retry.
+  if (outcome.throttled) deps.linkReplies?.record(outcome.throttled, nowMs(deps));
   if (outcome.budget) {
     await afterCommit(deps, channel.companyId, { start: null, budget: outcome.budget });
   }
@@ -111,6 +141,15 @@ export async function handleTelegramUpdate(
 interface Dispatched {
   readonly handled: string;
   readonly budget: IntakeWorker | null;
+  /** Throttle key of a fixed reply to an unlinked person sent by this update. */
+  readonly throttled?: string;
+}
+
+const nowMs = (deps: Pick<WebhookDeps, 'now'>) => (deps.now?.() ?? new Date()).getTime();
+
+/** False when this person got a fixed reply from this bot too recently. */
+function mayReply(deps: WebhookDeps, key: string): boolean {
+  return deps.linkReplies?.allowed(key, nowMs(deps)) ?? true;
 }
 
 const done = (handled: string): Dispatched => ({ handled, budget: null });
@@ -182,8 +221,10 @@ async function directMessage(
   const identity = await identityOf(tx, update.sender.id);
   if (!identity) {
     // Not linked: instructions only — no content stored, no Task (FR-05-03).
+    const key = `${channel.id}:${update.sender.id}`;
+    if (!mayReply(deps, key)) return done('link_throttled');
     await sendLinkInstructions(deps, tx, channel, update);
-    return done('link_instructions');
+    return { handled: 'link_instructions', budget: null, throttled: key };
   }
   const conversationId = await directConversation(tx, channel, identity.memberId, update.chat.id);
   if (update.hasMedia || update.text === '') {
@@ -416,6 +457,8 @@ async function groupMessage(
   if (!update.addressed) return done('not_addressed');
   const identity = await identityOf(tx, update.sender.id);
   if (!identity) {
+    const key = `${channel.id}:${update.sender.id}`;
+    if (!mayReply(deps, key)) return done('link_throttled');
     await deps.channels.send(
       {
         kind: 'link_in_group',
@@ -426,7 +469,7 @@ async function groupMessage(
       },
       { tx },
     );
-    return done('link_in_group');
+    return { handled: 'link_in_group', budget: null, throttled: key };
   }
   const conversationId = await groupConversation(tx, channel, group.id, update.chat.id);
   if (update.hasMedia || update.text === '') {

@@ -51,7 +51,8 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
 
   function makeTelegramApp(channelQueue?: ChannelQueue): App {
     return makeApp(harness, {
-      channels: { publicBaseUrl: PUBLIC, telegramApiRoot: fake.apiRoot },
+      // No reply throttle by default: most tests send many messages at once (#163 is tested below).
+      channels: { publicBaseUrl: PUBLIC, telegramApiRoot: fake.apiRoot, linkReplyGapMs: 0 },
       ...(channelQueue ? { channelQueue } : {}),
     });
   }
@@ -413,6 +414,21 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
       expect(audit.some((e) => e.action === 'channel.disconnected')).toBe(true);
     });
 
+    it('disconnecting makes the bot leave its groups first (review)', async () => {
+      const bot = await connect(a);
+      await post(bot, added(bot, -1006600001, 'G1'));
+      fake.reset();
+      await app().inject({
+        method: 'DELETE',
+        url: `/api/workers/${bot.workerId}/channels/telegram`,
+        headers: { origin: WEB_ORIGIN, cookie: a.owner.cookie },
+      });
+      expect(fake.callsOf('leaveChat').map((c) => String(c.payload.chat_id))).toEqual([
+        '-1006600001',
+      ]);
+      expect(fake.calls.map((c) => c.method)).toEqual(['leaveChat', 'deleteWebhook']);
+    });
+
     it('check re-sets a lost webhook with a new secret', async () => {
       const bot = await connect(a);
       await new Api(bot.token, { apiRoot: fake.apiRoot }).deleteWebhook();
@@ -592,6 +608,39 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
         j.kind === 'link_instructions' ? j.codeId : null,
       );
       expect(ids[0]).toBe(ids[1]);
+    });
+  });
+
+  describe('flood from an unlinked person (review, 0.2 #163)', () => {
+    it('50 messages within 30 s → one reply job, then one more after the gap', async () => {
+      let clock = Date.parse('2026-11-29T03:00:00Z');
+      const throttled = makeApp(harness, {
+        channels: { publicBaseUrl: PUBLIC, telegramApiRoot: fake.apiRoot },
+        now: () => new Date(clock),
+      });
+      const bot = await connect(a);
+      const send = (update: unknown) =>
+        throttled.app.inject({
+          method: 'POST',
+          url: `/webhooks/telegram/${bot.channelId}`,
+          headers: { 'x-telegram-bot-api-secret-token': bot.secret },
+          payload: update as object,
+        });
+      try {
+        for (let i = 0; i < 50; i += 1)
+          expect((await send(direct(5299, `spam ${i}`))).statusCode).toBe(200);
+        expect(
+          throttled.channelQueue.jobs.filter((j) => j.kind === 'link_instructions'),
+        ).toHaveLength(1);
+        clock += 30_000;
+        await send(direct(5299, 'lần nữa'));
+        expect(
+          throttled.channelQueue.jobs.filter((j) => j.kind === 'link_instructions'),
+        ).toHaveLength(2);
+        expect(await count(a, 'channel_link_codes', "external_user_id = '5299'")).toBe(1);
+      } finally {
+        await throttled.app.close();
+      }
     });
   });
 
@@ -907,6 +956,14 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
       const blocked = await linkWith(b.manager.cookie, code);
       expect(blocked.statusCode).toBe(429);
       expect(await count(b, 'channel_identities', "external_user_id = '5603'")).toBe(0);
+    });
+
+    it('parallel wrong codes cannot slip past the limit of 10', async () => {
+      const results = await Promise.all(
+        Array.from({ length: 15 }, () => linkWith(b.admin.cookie, 'YYYY-YYYY')),
+      );
+      expect(results.filter((r) => r.statusCode === 400)).toHaveLength(10);
+      expect(results.filter((r) => r.statusCode === 429)).toHaveLength(5);
     });
 
     it('a Telegram account already linked to someone else → 409, both links unchanged', async () => {

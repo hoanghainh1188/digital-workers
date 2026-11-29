@@ -175,16 +175,19 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
     });
   }
 
-  /** At most one e-mail per company per hour, listing every group not yet announced (#157). */
+  /**
+   * At most one e-mail per company per hour, listing every group not yet announced (#157).
+   * The hour is taken and the groups marked only after the e-mail went out; if every send
+   * fails the job throws and pg-boss retries (security review).
+   */
   async function groupAlert(job: Extract<ChannelJob, { kind: 'group_alert' }>) {
     const hour = new Date(Math.floor(now().getTime() / 3_600_000) * 3_600_000);
     const found = await withCompany(deps.database, job.companyId, async (tx) => {
-      const slot = await tx
-        .insert(channelGroupAlerts)
-        .values({ companyId: job.companyId, hour })
-        .onConflictDoNothing()
-        .returning({ hour: channelGroupAlerts.hour });
-      if (slot.length === 0) return null;
+      const [taken] = await tx
+        .select({ hour: channelGroupAlerts.hour })
+        .from(channelGroupAlerts)
+        .where(eq(channelGroupAlerts.hour, hour));
+      if (taken) return null;
       const groups = await tx
         .select({
           id: chatGroups.id,
@@ -196,35 +199,50 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
         .innerJoin(workerChannels, eq(workerChannels.id, chatGroups.workerChannelId))
         .innerJoin(workers, eq(workers.id, workerChannels.workerId))
         .where(and(eq(chatGroups.status, 'pending'), isNull(chatGroups.adminsNotifiedAt)));
-      if (groups.length === 0) return null;
-      await tx
-        .update(chatGroups)
-        .set({ adminsNotifiedAt: sql`now()` })
-        .where(
-          inArray(
-            chatGroups.id,
-            groups.map((group) => group.id),
-          ),
-        );
-      return { groups, recipients: await ownersAndAdmins(tx) };
+      return groups.length === 0 ? null : { groups, recipients: await ownersAndAdmins(tx) };
     });
     if (!found) return;
-    const url = `${deps.webOrigin}/workers/${found.groups[0]?.workerId ?? ''}`;
+    const workerIds = new Set(found.groups.map((group) => group.workerId));
+    const url =
+      workerIds.size === 1
+        ? `${deps.webOrigin}/workers/${found.groups[0]?.workerId ?? ''}`
+        : `${deps.webOrigin}/workers`;
+    let delivered = 0;
     for (const recipient of found.recipients) {
       await deps.mailer
         .send({
           to: recipient.email,
           ...chatGroupsPendingTemplate({ name: recipient.name, groups: found.groups, url }),
         })
+        .then(() => {
+          delivered += 1;
+        })
         .catch(mailFailed(job.companyId));
     }
+    if (found.recipients.length > 0 && delivered === 0) throw new Error('group alert not sent');
+    await withCompany(deps.database, job.companyId, async (tx) => {
+      await tx
+        .insert(channelGroupAlerts)
+        .values({ companyId: job.companyId, hour })
+        .onConflictDoNothing();
+      await tx
+        .update(chatGroups)
+        .set({ adminsNotifiedAt: sql`now()` })
+        .where(
+          inArray(
+            chatGroups.id,
+            found.groups.map((group) => group.id),
+          ),
+        );
+    });
   }
 
   /** Leaves on Telegram; "not a member any more" counts as done. Other errors retry. */
   async function leave(companyId: string, groupId: string) {
     const found = await withCompany(deps.database, companyId, async (tx) => {
       const [group] = await tx.select().from(chatGroups).where(eq(chatGroups.id, groupId));
-      if (!group) return null;
+      // Re-added and registered (or pending again) since the job was queued: stay (review).
+      if (!group || group.status === 'pending' || group.status === 'registered') return null;
       const channel = await channelInfo(tx, group.workerChannelId);
       return channel?.tokenCiphertext
         ? {

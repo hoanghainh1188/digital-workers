@@ -53,7 +53,12 @@ interface Actor {
 
 const INVALID = { ok: false, status: 400, code: 'CODE_INVALID' } as const;
 
+/**
+ * Counts wrong codes in the last hour. Holds a per-member lock until the transaction ends, so
+ * parallel tries cannot all read "under 10" before any of them is counted (security review).
+ */
 async function tooManyWrong(tx: CompanyTx, memberId: string): Promise<boolean> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${memberId}, 13))`);
   const [row] = await tx
     .select({ n: count() })
     .from(channelLinkAttempts)

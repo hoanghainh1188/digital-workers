@@ -6,15 +6,19 @@ Ghép tài khoản app chat (Telegram, sau này Zalo) của một người với
 ## ADDED Requirements
 
 ### Requirement: Người chưa ghép nhận mã ghép
-Người chưa ghép tài khoản nhắn bot 1:1 SHALL nhận một mã ghép 8 ký tự, hết hạn sau 10 phút, cùng hướng dẫn nhập mã trên web. Tin đó MUST NOT tạo `Task`, không gọi mô hình và nội dung tin MUST NOT được lưu. Nhắn lại khi mã còn hạn MUST nhận lại hướng dẫn mà không sinh thêm mã mới quá 5 lần mỗi giờ.
+Người chưa ghép tài khoản nhắn bot 1:1 SHALL nhận một mã ghép 8 ký tự, hết hạn sau 10 phút, cùng hướng dẫn nhập mã trên web. Tin đó MUST NOT tạo `Task`, không gọi mô hình và nội dung tin MUST NOT được lưu. Nhắn lại khi mã còn hạn MUST nhận lại hướng dẫn với mã đó; mỗi người MUST có tối đa 5 mã mỗi giờ. Bot MUST trả lời một người chưa ghép tối đa một lần mỗi 30 giây; tin trong khoảng đó không được trả lời (0.2 #163).
 
 #### Scenario: Người lạ nhắn bot lần đầu
 - **WHEN** người chưa ghép tài khoản nhắn "báo giá giúp tôi" cho bot 1:1
 - **THEN** bot trả mã ghép và hướng dẫn, không có `Task`, không có `CostEntry`, nội dung "báo giá giúp tôi" không được lưu
 
 #### Scenario: Nhắn liên tục
-- **WHEN** người chưa ghép nhắn bot 10 lần trong một giờ
+- **WHEN** người chưa ghép nhắn bot 10 lần trong một giờ, cách nhau hơn 30 giây
 - **THEN** có tối đa 5 mã được sinh, các lần sau chỉ nhận hướng dẫn kèm mã đang còn hạn
+
+#### Scenario: Nhắn dồn dập
+- **WHEN** người chưa ghép nhắn bot 50 tin trong 30 giây
+- **THEN** bot trả lời đúng một lần và có tối đa một mã
 
 ### Requirement: Nhập mã trên web
 Thành viên đang hoạt động đã đăng nhập SHALL nhập mã ghép trên web. Trước khi ghép, web MUST hiện tên và username Telegram của tài khoản sắp ghép để người dùng xác nhận. Ghép xong, bot MUST gửi tin xác nhận tới tài khoản Telegram đó kèm tên thành viên. Mã MUST chỉ dùng một lần.

@@ -328,9 +328,22 @@ export async function disconnectBot(
   if (!row) return fail({ status: 409, code: 'NO_CHANNEL' });
   if (row.tokenCiphertext) {
     const token = deps.secrets.open(row.tokenCiphertext, tokenAad(row.id));
-    await new Api(token, { apiRoot: deps.apiRoot, timeoutSeconds: GET_ME_TIMEOUT_SECONDS })
-      .deleteWebhook({ drop_pending_updates: true })
-      .catch(() => undefined);
+    const api = new Api(token, { apiRoot: deps.apiRoot, timeoutSeconds: GET_ME_TIMEOUT_SECONDS });
+    // Leave the groups now: once the token is erased the bot could never leave, and a later
+    // owner of the same bot would be told about these groups (security review).
+    const groups = await withCompany(deps.database, actor.companyId, (tx) =>
+      tx
+        .select({ chatId: chatGroups.externalChatId })
+        .from(chatGroups)
+        .where(
+          and(
+            eq(chatGroups.workerChannelId, row.id),
+            inArray(chatGroups.status, ['pending', 'registered']),
+          ),
+        ),
+    );
+    for (const group of groups) await api.leaveChat(group.chatId).catch(() => undefined);
+    await api.deleteWebhook({ drop_pending_updates: true }).catch(() => undefined);
   }
   await withCompany(deps.database, actor.companyId, async (tx) => {
     await tx

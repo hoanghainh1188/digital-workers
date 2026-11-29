@@ -27,7 +27,7 @@
 ### D1a. Trạng thái gửi tin (review #3)
 
 - `task_messages.delivery_status`: `pending` / `delivered` / `failed` (NULL cho tin web và tin `user`), `delivery_error` (mã lỗi Telegram, không nội dung), `delivery_attempts`.
-- Lỗi tạm (429, 5xx, mạng): thử lại tối đa 3 lần (`retry_after` / lùi dần). Lỗi hẳn (400 chat không tồn tại, 403 bị chặn / bị kick, 401/404 token chết, kênh không còn `active`): `failed` ngay, không thử lại.
+- Chỉ **429** (theo `retry_after`) và lỗi mạng **chắc chắn chưa gửi** (ECONNREFUSED, ENOTFOUND, EAI_AGAIN…) được thử lại, tối đa 3 lần. Hết giờ chờ, 5xx và lỗi lạ → `failed` ngay: Telegram có thể đã nhận tin, gửi lại sẽ thành tin trùng (#164, sửa sau review). Lỗi hẳn (400, 403, 401/404 token chết, kênh không còn `active`): `failed` ngay.
 - `failed` → log `warn` (`company_id`, `task_id`, `message_id`, mã lỗi). `Task` giữ kết quả của nó; không chạy lại, không trừ credit thêm. Câu trả lời nhiều phần: phần lỗi dừng các phần sau (cũng `failed`) để người nhận không nhận nửa câu.
 - Tin `pending` quá 10 phút (runner chết giữa lúc gửi) → reaper chuyển `failed`, không gửi lại (tránh gửi trùng: không biết Telegram đã nhận chưa).
 - Màn hình 6b hiện trạng thái này cho người quản lý; change 6 chỉ có dữ liệu + log.
@@ -55,7 +55,7 @@
 5. Phản hồi: `{ botName, botUsername, status, tokenConfigured: true, canReadAllGroupMessages }`; `canReadAllGroupMessages = false` kèm cảnh báo privacy mode (D6).
 
 - **Kiểm tra lại** `POST …/telegram/check`: `getMe` + `getWebhookInfo`; sửa webhook nếu URL lệch; cập nhật tên bot, cờ privacy; kênh `error` → `active` nếu token sống lại.
-- **Gỡ bot** `DELETE …/telegram`: `deleteWebhook` (lỗi vẫn tiếp tục), xoá `token_ciphertext`, `status = disconnected`, nhóm của bot sang `left`, `AuditEvent`. Dòng giữ để tra cứu; chỉ mục duy nhất bỏ qua dòng đã gỡ nên bot gắn lại được cho worker khác.
+- **Gỡ bot** `DELETE …/telegram`: `leaveChat` mọi nhóm `pending` / `registered` (sau khi xoá token bot không rời được nữa, và chủ mới của bot sẽ thấy các nhóm cũ — review), `deleteWebhook` (lỗi vẫn tiếp tục), xoá `token_ciphertext`, `status = disconnected`, nhóm sang `left`, `AuditEvent`. Dòng giữ để tra cứu; chỉ mục duy nhất bỏ qua dòng đã gỡ nên bot gắn lại được cho worker khác.
 - **Đổi bot** = gỡ rồi gắn (nhóm thuộc bot cũ, không chuyển).
 - **Giới hạn số bot cần lưu ý** (trả lời mục còn mở ở architecture §12):
   - BotFather cho **mỗi tài khoản Telegram tối đa 20 bot**. Harry làm hộ (#022) không được tạo bot trên tài khoản của mình cho nhiều khách → hướng dẫn: Admin của khách tạo bot trên tài khoản Telegram của khách (hoặc Harry tạo rồi chuyển quyền sở hữu bot bằng BotFather). Platform không giới hạn số bot mỗi công ty ở MVP.
@@ -85,8 +85,9 @@
 1. Tin 1:1 từ `external_user_id` chưa có `channel_identities` trong công ty của bot → **không lưu nội dung, không `Task`**. Nếu còn mã chưa dùng, chưa hết hạn cho `(company, kind, external_user_id)` → gửi lại hướng dẫn với mã đó. Nếu không → sinh mã mới, tối đa **5 mã / giờ** mỗi tài khoản chat; quá → chỉ gửi hướng dẫn không mã.
    - Để "gửi lại mã đang còn hạn" mà không lưu mã rõ: mã = HMAC(khoá chính, `code_id`) cắt 8 ký tự; lưu `code_id`, tính lại được khi cần, so khớp bằng hash. *Đã cân nhắc*: lưu mã rõ 10 phút — đơn giản nhưng là bí mật dùng để chiếm danh tính; lưu mã mã hoá bằng `packages/crypto` — tương đương, chọn HMAC vì không cần giải mã.
 2. Mã: 8 ký tự bảng `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (không 0/O, 1/I), hiện dạng `ABCD-EFGH`. Hướng dẫn: "Vào <WEB_ORIGIN>/account/channels, nhập mã ABCD-EFGH trong 10 phút."
+   - Trả lời người chưa ghép (hướng dẫn 1:1 hoặc câu "nhắn riêng" trong nhóm) tối đa **1 lần / 30 giây** mỗi (bot, người) (#163, review): bộ đếm trong bộ nhớ, chỉ ghi khi giao dịch commit.
 3. Web: `POST /api/me/channel-links/preview { code }` → tên + username Telegram (chưa ghép). `POST /api/me/channel-links { code }` → trong một giao dịch: khoá mã, kiểm hạn, chưa dùng, cùng công ty; chèn `channel_identities` (tài khoản chat đã thuộc người khác → 409; thành viên đã có tài khoản kênh này → thay); `used_at`; `AuditEvent channel_identity.linked`. Sau commit → job gửi xác nhận "Đã ghép với <tên thành viên> (<email che bớt>). Không phải bạn? Báo Admin." qua bot đã sinh mã.
-4. Nhập sai: 10 lần / giờ / thành viên → 429 (spec). Mã không tồn tại, hết hạn, đã dùng, công ty khác → cùng một lỗi 400.
+4. Nhập sai: 10 lần / giờ / thành viên → 429 (spec); đếm dưới khoá tư vấn theo thành viên để các lần thử song song không cùng lọt. Mã không tồn tại, hết hạn, đã dùng, công ty khác → cùng một lỗi 400.
 5. Ghép theo **công ty**, dùng cho mọi bot worker của công ty. Gỡ: `DELETE /api/me/channel-links/:id` (của mình) hoặc `DELETE /api/members/:id/channel-links/:linkId` (Owner / Admin).
 - **Rủi ro lừa đảo**: kẻ xấu nhắn bot lấy mã rồi dụ nhân viên nhập → Telegram của kẻ xấu đóng vai nhân viên. Giảm bằng: bước preview hiện tên Telegram ("Bạn sắp ghép với Telegram **Nguyễn A (@nguyena)**. Đây đúng là bạn?"), tin xác nhận gửi về Telegram, `AuditEvent`, gỡ được ngay.
 - Trong nhóm: người chưa ghép gọi bot → chỉ câu "nhắn riêng cho bot để ghép"; **không bao giờ** gửi mã trong nhóm.

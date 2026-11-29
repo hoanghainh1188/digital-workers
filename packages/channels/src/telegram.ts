@@ -339,9 +339,22 @@ export function classify(error: unknown): Verdict {
       return { kind: 'retry', code, waitMs: Math.min(after * 1000, MAX_RETRY_AFTER_MS) };
     }
     if (error.error_code === 401 || error.error_code === 404) return { kind: 'revoked', code };
-    if (error.error_code >= 500) return { kind: 'retry', code };
+    // 5xx: Telegram may have delivered it already — never send twice (D1a, 0.2 #164).
     return { kind: 'permanent', code };
   }
-  if (error instanceof HttpError) return { kind: 'retry', code: 'network' };
-  return { kind: 'retry', code: 'unknown' };
+  // Only a request that provably never reached Telegram is sent again.
+  if (error instanceof HttpError && neverSent(error.error))
+    return { kind: 'retry', code: 'network' };
+  return { kind: 'permanent', code: error instanceof HttpError ? 'network' : 'unknown' };
+}
+
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+
+function neverSent(cause: unknown): boolean {
+  for (let current = cause, depth = 0; current && depth < 4; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && NOT_SENT.has(code)) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }

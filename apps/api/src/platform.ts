@@ -21,6 +21,7 @@ import {
   isPlatformAdminEmail,
   readSessionUser,
 } from './auth/index.ts';
+import { createReplyThrottle } from './channels/webhook.ts';
 import { createChatHub } from './chat/hub.ts';
 import { type ApiConfig, googleCredentials } from './config.ts';
 import { emailNotifier } from './credit/notifier.ts';
@@ -57,7 +58,12 @@ export type PlatformOptions = {
   /** Chat-app jobs: pg-boss in production, a recording queue in tests (add-channel-telegram). */
   readonly channelQueue: ChannelQueue;
   /** PUBLIC_BASE_URL and TELEGRAM_API_ROOT (design D3, D13). */
-  readonly channels?: { readonly publicBaseUrl?: string; readonly telegramApiRoot?: string };
+  readonly channels?: {
+    readonly publicBaseUrl?: string;
+    readonly telegramApiRoot?: string;
+    /** Gap between fixed replies to one unlinked person (default 30 s; tests use 0). */
+    readonly linkReplyGapMs?: number;
+  };
 };
 
 /** Wires auth, request context, guards and services for `buildApp` (main and tests). */
@@ -147,6 +153,8 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
         queue: options.chatQueue,
         channels: options.channelQueue,
         linkKey: deriveLinkKey(config.ENCRYPTION_KEY),
+        linkReplies: createReplyThrottle(options.channels?.linkReplyGapMs ?? 30_000),
+        now: options.now,
         onBudgetExhausted,
         onQueueError,
       },

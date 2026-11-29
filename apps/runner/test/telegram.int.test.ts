@@ -434,6 +434,7 @@ describe('runner on Telegram (change add-channel-telegram group 6)', () => {
 
     it('leave_group retries on network errors and treats "not a member" as done', async () => {
       const s = await setUp(db.app, fake, 'job-leave');
+      await rows(db.app, s.tenant.companyId, "update chat_groups set status = 'rejected'");
       const { handlers } = jobs();
       const job = {
         kind: 'leave_group',
@@ -444,6 +445,53 @@ describe('runner on Telegram (change add-channel-telegram group 6)', () => {
       await expect(handlers.handle(job)).rejects.toThrow('leaveChat failed: 502');
       fake.failNext('leaveChat', { errorCode: 400, description: 'Bad Request: chat not found' });
       await expect(handlers.handle(job)).resolves.toBeUndefined();
+    });
+
+    it('a leave job does not evict the bot from a group registered again meanwhile', async () => {
+      const s = await setUp(db.app, fake, 'job-leave-live');
+      const { handlers } = jobs();
+      await handlers.handle({
+        kind: 'leave_group',
+        companyId: s.tenant.companyId,
+        groupId: s.groupId,
+      });
+      expect(fake.callsOf('leaveChat')).toHaveLength(0);
+    });
+
+    it('new-group e-mail that fails everywhere throws (retried) and marks nothing', async () => {
+      const s = await setUp(db.app, fake, 'job-alert-fail');
+      await rows(
+        db.app,
+        s.tenant.companyId,
+        `insert into chat_groups (company_id, worker_channel_id, external_chat_id, title) values ($1, $2, '-5', 'Lạ')`,
+        [s.tenant.companyId, s.channelId],
+      );
+      const failing = createChannelJobHandlers({
+        database: db.app,
+        telegram,
+        secrets,
+        mailer: {
+          send: async () => {
+            throw new Error('smtp down');
+          },
+        },
+        webOrigin: 'https://app.dw.test',
+        linkKey,
+        apiRoot: fake.apiRoot,
+        logger: memoryLogger().logger,
+      });
+      await expect(
+        failing.handle({ kind: 'group_alert', companyId: s.tenant.companyId }),
+      ).rejects.toThrow();
+      const marked = await rows(
+        db.app,
+        s.tenant.companyId,
+        'select admins_notified_at from chat_groups where admins_notified_at is not null',
+      );
+      expect(marked).toEqual([]);
+      const { handlers, emails } = jobs();
+      await handlers.handle({ kind: 'group_alert', companyId: s.tenant.companyId });
+      expect(emails).toHaveLength(1);
     });
 
     it('deliver sends stored pending messages once', async () => {
