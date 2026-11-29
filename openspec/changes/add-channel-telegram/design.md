@@ -20,16 +20,24 @@
 
 - Dùng `new Api(token, { apiRoot })` của grammY — chỉ client Bot API, **không** `bot.start()` / polling, không middleware của grammY. Một tiến trình phục vụ mọi bot (architecture §5).
 - Biên api (`apps/api`) **parse** update → `IncomingMessage`; runtime chỉ biết `IncomingMessage` và `ChannelAdapter` (giữ nguyên hợp đồng change 5). Kiểu update lấy từ `grammy/types`; payload kiểm bằng Zod tối thiểu (chỉ các trường dùng tới), trường lạ bỏ qua.
-- `createTelegramChannel(database, crypto, { apiRoot })` cài `ChannelAdapter`: `maxTextLength = 4096`, `capabilities = { groups: true, buttons: true, files: false }`. `send` tra cuộc trò chuyện → `WorkerChannel` + `external_chat_id`, giải mã token (cache trong bộ nhớ 5 phút theo `worker_channel_id` + `updated_at`), `splitText` 4.096, `sendMessage` (`reply_parameters` khi có `replyToExternalId`, `allow_sending_without_reply: true`), lưu từng phần vào `task_messages` với `external_message_id`. `sendTyping` = `sendChatAction('typing')`; runner lặp mỗi 4 giây tới khi gửi xong / `Task` dừng.
+- `createTelegramChannel(database, crypto, { apiRoot })` cài `ChannelAdapter`: `maxTextLength = 4096`, `capabilities = { groups: true, buttons: true, files: false }`. `send` tra cuộc trò chuyện → `WorkerChannel` + `external_chat_id`, **mỗi lần gửi đọc lại `worker_channels.status`** — khác `active` thì không gửi, tin sang `failed` (review #6); token giải mã được cache trong bộ nhớ 5 phút theo `worker_channel_id` + `updated_at`, nhưng cache không thay cho kiểm trạng thái. `splitText` 4.096; mỗi phần được lưu vào `task_messages` với `delivery_status = 'pending'` **trước** khi gọi `sendMessage` (`reply_parameters` khi có `replyToExternalId`, `allow_sending_without_reply: true`), rồi cập nhật `delivered` + `external_message_id` hoặc `failed` (D1a). `sendTyping` = `sendChatAction('typing')`; runner lặp mỗi 4 giây tới khi gửi xong / `Task` dừng.
 - Runner có **sổ kênh** `{ web, telegram }`; chọn theo `chat_conversations.kind` (spec channel-adapter). `ChannelTarget` giữ nguyên (`chatExternalId` = id cuộc trò chuyện).
 - Giới hạn tốc độ Telegram (theo bot): ~1 tin/giây mỗi chat, 20 tin/phút mỗi nhóm, 30 tin/giây toàn bot. Runner giữ bộ hẹn giờ nhỏ theo `(bot, chat)`; lỗi 429 → chờ `retry_after` rồi gửi lại (tối đa 3 lần). Lỗi 401/404 (token chết) → kênh `error`, email Owner / Admin một lần (spec "Token bị thu hồi"). Lỗi 403 khi gửi riêng → fallback D9.
+
+### D1a. Trạng thái gửi tin (review #3)
+
+- `task_messages.delivery_status`: `pending` / `delivered` / `failed` (NULL cho tin web và tin `user`), `delivery_error` (mã lỗi Telegram, không nội dung), `delivery_attempts`.
+- Lỗi tạm (429, 5xx, mạng): thử lại tối đa 3 lần (`retry_after` / lùi dần). Lỗi hẳn (400 chat không tồn tại, 403 bị chặn / bị kick, 401/404 token chết, kênh không còn `active`): `failed` ngay, không thử lại.
+- `failed` → log `warn` (`company_id`, `task_id`, `message_id`, mã lỗi). `Task` giữ kết quả của nó; không chạy lại, không trừ credit thêm. Câu trả lời nhiều phần: phần lỗi dừng các phần sau (cũng `failed`) để người nhận không nhận nửa câu.
+- Tin `pending` quá 10 phút (runner chết giữa lúc gửi) → reaper chuyển `failed`, không gửi lại (tránh gửi trùng: không biết Telegram đã nhận chưa).
+- Màn hình 6b hiện trạng thái này cho người quản lý; change 6 chỉ có dữ liệu + log.
 - *Đã cân nhắc*: dùng `Bot` + `webhookCallback` của grammY — gắn một `Bot` cho mỗi token, khó phục vụ hàng trăm bot động và trộn kiểm quyền vào middleware; Chat SDK — loại theo #014.
 
 ### D2. Webhook `/webhooks/telegram/{workerChannelId}` + `secret_token` riêng
 
-1. Route không cần đăng nhập, `bodyLimit` 1 MB, `@fastify/rate-limit` 120 yêu cầu/phút theo `workerChannelId`.
+1. Route không cần đăng nhập, `bodyLimit` 1 MB. **Chỉ yêu cầu sai secret / kênh không tồn tại bị đếm**: 30 lần / phút theo `(IP, workerChannelId)` → 429 (review #2). Yêu cầu đúng secret **không giới hạn** — privacy mode tắt (#151) nên nhóm đông có thể gửi hàng trăm update / phút, và tin không gọi worker bị bỏ ngay nên rẻ. Bộ đếm tự viết trên `@fastify/rate-limit` (`keyGenerator` + chỉ tăng khi xác thực hỏng), không thêm thư viện.
 2. Gọi `app.worker_channel_for_webhook(id)` (`SECURITY DEFINER`, trả đúng một dòng: `company_id`, `worker_id`, `status`, `webhook_secret_hash`, `bot_external_id`, `bot_username`). Không có / `disconnected` / sai secret → **401**, không lưu gì. So header `X-Telegram-Bot-Api-Secret-Token`: SHA-256 rồi `timingSafeEqual` với hash lưu.
-3. Mọi việc sau chạy trong `withCompany(company_id)`. Chèn `channel_updates (worker_channel_id, update_id)` `ON CONFLICT DO NOTHING`; trùng → trả 200 ngay.
+3. Chèn `channel_updates (worker_channel_id, update_id)` `ON CONFLICT DO NOTHING` và **toàn bộ xử lý update (bước 4) nằm trong cùng một giao dịch** `withCompany(company_id)` (review #5). Trùng → trả 200 ngay. Lỗi bất kỳ → rollback (mất cả dấu `channel_updates`) → trả **500** để Telegram gửi lại và lần sau không bị coi là trùng. Job gửi đưa vào pg-boss **trong cùng giao dịch** (tuỳ chọn `db` của `boss.send` gắn vào client của giao dịch) nên rollback không để lại job mồ côi. Task 4.5 kiểm tuỳ chọn này với Drizzle; nếu không dùng được thì theo cách của change 5: gửi job sau commit, reaper gửi lại job còn thiếu sau 2 phút (#137) — khi đó lỗi sau commit không còn trả 5xx được, chỉ log.
 4. Phân loại update (D5–D8) → `receiveMessage` (nhận tin) hoặc ghi nhóm / mã ghép. Câu cố định cần gửi (hướng dẫn ghép, nhóm chưa đăng ký, file…) được **đưa vào hàng đợi** `telegram.send` (pg-boss, gửi sau commit); runner gửi. Webhook trả 200 trong vài chục ms, không gọi Telegram trong request.
 5. Update không hỗ trợ / parse lỗi → 200 + log (không có nội dung tin) để Telegram không gửi lại vô hạn.
 - `secret_token`: 32 byte ngẫu nhiên, base64url (43 ký tự, nằm trong `[A-Za-z0-9_-]` Telegram cho phép). Chỉ lưu hash; secret gốc chỉ tồn tại lúc gọi `setWebhook`.
@@ -62,10 +70,11 @@
 | `channel_identities` | `id, company_id, member_id, kind, external_user_id, display_name, username, linked_at`. Duy nhất `(company_id, kind, external_user_id)` và `(company_id, kind, member_id)`. |
 | `channel_link_codes` | `id, company_id, worker_channel_id, kind, external_user_id, display_name, username, code_hash, expires_at, used_at, created_at`. Xoá sau 1 ngày. |
 | `channel_link_attempts` | `company_id, member_id, attempted_at, ok` — đếm nhập sai 10 lần / giờ. |
-| `chat_groups` | `id, company_id, worker_channel_id, external_chat_id, title, status (pending/registered/rejected/left), added_by_external_id, admins_notified_at, decided_by_member_id, decided_at, created_at`. Duy nhất `(worker_channel_id, external_chat_id)`. |
+| `chat_groups` | `id, company_id, worker_channel_id, external_chat_id, title, status (pending/registered/rejected/left), left_reason (rejected / unregistered / pending_limit / pending_expired / kicked / offboarded / disconnected), added_by_external_id, admins_notified_at, decided_by_member_id, decided_at, created_at`. Duy nhất `(worker_channel_id, external_chat_id)`. |
+| `channel_group_alerts` | `company_id, hour (timestamptz cắt giờ), sent_at` — PK `(company_id, hour)`: email nhóm mới tối đa 1 lần / giờ / công ty. |
 | `channel_updates` | `company_id, worker_channel_id, update_id, received_at`; PK `(worker_channel_id, update_id)`. |
 | `chat_conversations` + | `kind` (`web` mặc định), `worker_channel_id`, `external_chat_id`, `chat_group_id`; `member_id` **cho phép NULL** (cuộc trò chuyện nhóm). CHECK: `kind='web'` ⇒ `member_id NOT NULL`; nhóm ⇒ `chat_group_id NOT NULL`. |
-| `task_messages` + | `sender_member_id` (ai gửi tin user trong nhóm), `external_message_id` (id tin Telegram, để trả lời vào và nhận ra "trả lời tin của bot"). |
+| `task_messages` + | `sender_member_id` (ai gửi tin user trong nhóm), `external_message_id` (id tin Telegram, để trả lời vào và nhận ra "trả lời tin của bot"), `delivery_status`, `delivery_error`, `delivery_attempts` (D1a). |
 
 - Mọi bảng mới: `company_id NOT NULL`, khoá ngoại ghép `(company_id, …)`, RLS ENABLE + FORCE như change 5.
 - Chỉ mục mở của cuộc trò chuyện: thay `chat_conversations_one_open_uq` bằng hai chỉ mục — web/Telegram 1:1: `(company_id, worker_id, member_id, kind) WHERE status='open' AND chat_group_id IS NULL`; nhóm: `(company_id, chat_group_id) WHERE status='open'`. Bản đang chạy chỉ tạo cuộc trò chuyện web nên vẫn đúng ràng buộc cũ khi rollback (không tham chiếu tên chỉ mục). Đây là đổi chỉ mục, không xoá / đổi tên cột hay bảng.
@@ -86,7 +95,13 @@
 
 - **Privacy mode**: khi bật (mặc định), Telegram chỉ gửi cho bot lệnh `/x@bot` và tin trả lời tin của bot — **không** gửi tin chỉ mention `@bot` bằng chữ. Để đúng FR-05-04 (mention), Admin phải tắt privacy mode (`/setprivacy` → Disable) **trước khi** thêm bot vào nhóm. Hệ thống đọc `can_read_all_group_messages` từ `getMe` và cảnh báo (không chặn). Hệ quả: bot nhận **mọi** tin nhóm → code bỏ ngay tin không gửi cho worker, **không lưu nội dung**, chỉ đánh dấu `channel_updates`.
 - `addressedToWorker` (thuần, `packages/core`, test đơn vị): `entities` có `mention` khớp `@bot_username` (không phân biệt hoa thường) · `text_mention` với `user.id = bot_external_id` · `bot_command` dạng `/x@bot_username` · `reply_to_message.from.id = bot_external_id`. 1:1 luôn true. Phần `@bot_username` bị bỏ khỏi văn bản đưa cho mô hình.
-- **Nhóm chưa đăng ký**: `my_chat_member` (bot thành `member` / `administrator`) hoặc tin đầu tiên từ một `chat.id` lạ → chèn `chat_groups` `pending` (nếu chưa có). Lần đầu: job gửi một câu trong nhóm ("Nhóm này chưa được đăng ký cho <worker>. Admin của công ty cần đăng ký trên web.") và email Owner + Admin (`admins_notified_at`, mỗi nhóm một lần). Mọi tin trong nhóm `pending` / `rejected` / `left` → bỏ, không lưu, không trả lời.
+- **Nhóm chưa đăng ký**: `my_chat_member` (bot thành `member` / `administrator`) hoặc tin đầu tiên từ một `chat.id` lạ → chèn `chat_groups` `pending` (nếu chưa có). Mọi tin trong nhóm `pending` / `rejected` / `left` → bỏ, không lưu, không trả lời.
+- **Chống spam thêm bot vào nhóm lạ** (review #1 — username bot công khai, ai cũng thêm được):
+  - Mỗi bot tối đa **10 nhóm `pending`**. Nhóm thứ 11 trở đi → `left` (`pending_limit`) + job `leaveChat` ngay; **không email, không nói gì** trong nhóm. Đếm dưới khoá tư vấn theo `worker_channel_id` để hai update đồng thời không cùng lọt.
+  - Nhóm trong hạn mức: job gửi **một câu** trong nhóm ("Nhóm này chưa được đăng ký cho <worker>. Admin của công ty cần đăng ký trên web.").
+  - Email Owner + Admin **gom**: job `telegram.group-alert` chạy trễ tới đầu giờ kế tiếp; `channel_group_alerts (company_id, hour)` bảo đảm tối đa 1 email / giờ / công ty, liệt kê mọi nhóm `pending` có `admins_notified_at IS NULL` rồi đánh dấu.
+  - Nhóm `pending` quá **7 ngày** → job dọn hằng ngày đổi sang `left` (`pending_expired`) + `leaveChat`.
+  - Admin bị làm phiền vẫn dọn được nhanh bằng "Từ chối" (bot rời) — nhóm đã từ chối mà bị thêm lại → rời ngay, không báo.
 - Đăng ký / từ chối / huỷ: `GET /api/workers/:id/channels/telegram/groups`, `POST …/groups/:groupId/register`, `POST …/groups/:groupId/reject`, `POST …/groups/:groupId/unregister` (Owner / Admin). Từ chối / huỷ → job `leaveChat`. Bot bị kick (`my_chat_member` → `left` / `kicked`) → nhóm `left`. Nhóm đổi thành siêu nhóm (`migrate_to_chat_id`) → cập nhật `external_chat_id`.
 - Cuộc trò chuyện nhóm: một cuộc mở mỗi `chat_group`, `member_id NULL`; `Task` vẫn có `requested_by_member_id`; gom tin (#124) theo `(conversation, member)` như cũ.
 
@@ -102,8 +117,8 @@ Mọi câu bot gửi (hướng dẫn ghép, nhóm chưa đăng ký, chưa giao v
 
 ### D9. Gửi riêng khi dữ liệu không dành cho cả nhóm (#017)
 
-- **Code quyết định, không phải prompt.** Mỗi tool khai báo tĩnh nhãn kết quả `visibility: 'group' | 'private'`. Runner gộp nhãn của mọi kết quả tool trong `Task` → `taskVisibility = private` nếu có một kết quả `private`. Nội dung tin trong nhóm và kỹ năng của worker là `group`.
-  - Change này: tool hiện có (`read_skill_file`…) nhãn `group` — kỹ năng là cách làm việc công ty đã giao cho worker, nhóm đã được Admin đăng ký.
+- **Code quyết định, không phải prompt.** Mỗi tool khai báo tĩnh nhãn kết quả `visibility: 'group' | 'private'`. Runner gộp nhãn của mọi kết quả tool trong `Task` → `taskVisibility = private` nếu có một kết quả `private`. Nội dung tin trong nhóm là `group`.
+  - Change này: `load_skill` (hướng dẫn chính `SKILL.md` — cách làm việc) nhãn `group`; **`read_skill_file` (file đính kèm: bảng giá, mẫu hợp đồng…) nhãn `private`** (review #4) — nhóm có thể có khách hàng / đối tác chưa ghép tài khoản. *Đã cân nhắc*: bắt Admin xác nhận "mọi người trong nhóm thấy câu trả lời dựa trên kỹ năng" khi đăng ký nhóm — dễ bấm qua, và Admin không kiểm được file nào sẽ được đọc; mặc định `private` an toàn hơn. Cho file đính kèm dùng trong nhóm là cờ theo kỹ năng, để sau nếu khách cần.
   - Connector (change 9) **mặc định `private`**; muốn cho nhóm xem phải là cấu hình rõ của grant (quyết định ở change 9).
 - Mô hình được **nâng** lên riêng: kết thúc câu trả lời bằng tool `reply_privately` (hoặc cờ trong kết quả cuối) → riêng. Mô hình **không hạ** được: `private` từ code luôn thắng.
 - Đích gửi riêng: cuộc trò chuyện Telegram 1:1 của người giao việc với **bot của worker đó** (tạo nếu chưa có, `kind='telegram'`, `external_chat_id = external_user_id`). Nhóm nhận "Đã gửi riêng cho <tên>." trả lời vào tin giao việc.
@@ -135,7 +150,10 @@ Chuyển sang Nghỉ việc (cùng giao dịch) → đưa job `telegram.leave-gr
 - [Admin quên tắt privacy mode → mention không tới] → cảnh báo khi gắn và khi kiểm tra lại; trả lời tin của bot / lệnh vẫn hoạt động.
 - [Lừa ghép tài khoản bằng mã] → preview tên Telegram, tin xác nhận về Telegram, `AuditEvent`, gỡ được (D5).
 - [Telegram thay đổi Bot API] → chỉ dùng phương thức ổn định; kiểu từ `grammy/types`; parse Zod bỏ qua trường lạ.
-- [Webhook bị dò id] → id là UUID, sai secret → 401, rate limit theo kênh; tra cứu chỉ qua hàm trả đúng một dòng.
+- [Webhook bị dò id] → id là UUID, sai secret → 401, đếm 30 lần sai / phút theo IP + kênh; tra cứu chỉ qua hàm trả đúng một dòng.
+- [Bị thêm vào hàng loạt nhóm lạ] → 10 nhóm chờ / bot, email gom 1 lần / giờ / công ty, chờ quá 7 ngày tự rời (D6).
+- [Gửi lên Telegram lỗi mà không ai biết] → `delivery_status` + log; màn hình 6b hiện cho người quản lý (D1a).
+- [Không thử lại tin `pending` khi runner chết giữa lúc gửi] → chấp nhận mất một tin hơn là gửi trùng; tin sang `failed`, có log.
 - [Một worker bận chạm 20 tin/phút trong nhóm] → bộ hẹn giờ theo chat + `retry_after`; câu trả lời dài vẫn chia nhỏ.
 - [Đổi chỉ mục cuộc trò chuyện] → tạo chỉ mục mới trước, xoá chỉ mục cũ sau trong cùng migration; bản đang chạy không tham chiếu tên chỉ mục; rollback vẫn đúng vì bản cũ chỉ tạo cuộc trò chuyện web.
 - [Gửi riêng thất bại khi người giao việc chưa Start bot] → câu hướng dẫn trong nhóm, không lộ nội dung (D9).

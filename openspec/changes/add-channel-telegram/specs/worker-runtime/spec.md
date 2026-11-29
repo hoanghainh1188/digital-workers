@@ -10,8 +10,12 @@ Câu trả lời của `Task` giao trong nhóm SHALL được gửi riêng cho n
 - **THEN** câu trả lời được gửi riêng cho Trưởng phòng và nhóm chỉ nhận câu đã gửi riêng
 
 #### Scenario: Câu trả lời không chạm dữ liệu riêng tư
-- **WHEN** `Task` trong nhóm chỉ dùng tin trong nhóm và kỹ năng của worker
+- **WHEN** `Task` trong nhóm chỉ dùng tin trong nhóm và hướng dẫn chính của kỹ năng
 - **THEN** câu trả lời được gửi trong nhóm, trả lời vào tin của người giao việc
+
+#### Scenario: Đọc file đính kèm của kỹ năng trong nhóm
+- **WHEN** `Task` trong nhóm đọc file đính kèm "bang-gia-si.xlsx" của một kỹ năng
+- **THEN** câu trả lời được gửi riêng cho người giao việc, nhóm chỉ nhận câu đã gửi riêng
 
 #### Scenario: Không gửi riêng được
 - **WHEN** câu trả lời phải gửi riêng mà Telegram từ chối gửi tin riêng cho người giao việc

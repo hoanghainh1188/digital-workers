@@ -63,6 +63,14 @@ Webhook của mỗi bot SHALL có URL riêng theo kênh và secret riêng. Yêu 
 - **WHEN** một yêu cầu gửi tới webhook của kênh với header secret sai hoặc thiếu
 - **THEN** API trả 401, không có tin, không có `Task`
 
+#### Scenario: Dò secret
+- **WHEN** một địa chỉ IP gửi hơn 30 yêu cầu sai secret trong một phút tới webhook của một kênh
+- **THEN** các yêu cầu sau trong phút đó nhận 429, còn update đúng secret của kênh vẫn được xử lý
+
+#### Scenario: Nhóm đông nhiều tin
+- **WHEN** một nhóm đã đăng ký có 300 tin trong một phút và một tin trong đó mention bot
+- **THEN** mọi update đúng secret nhận 200 và tin mention bot có `Task`
+
 #### Scenario: Update ghi công ty khác
 - **WHEN** update hợp lệ của bot công ty A có nội dung chứa id công ty B
 - **THEN** tin được xử lý trong công ty A
@@ -73,6 +81,10 @@ Telegram gửi lại một update nhiều lần SHALL chỉ được xử lý m�
 #### Scenario: Telegram gửi lại
 - **WHEN** cùng một update tới webhook hai lần
 - **THEN** chỉ có một tin được lưu, tối đa một `Task`, và lần hai vẫn trả 200
+
+#### Scenario: Lỗi khi xử lý update
+- **WHEN** xử lý một update bị lỗi giữa chừng (vd. DB mất kết nối)
+- **THEN** webhook trả 5xx, không có gì được lưu kể cả dấu đã nhận, và khi Telegram gửi lại thì update được xử lý như lần đầu
 
 ### Requirement: Người giao việc trên Telegram
 Tin 1:1 hay tin gửi cho worker trong nhóm SHALL chỉ tạo `Task` khi người gửi đã ghép tài khoản và có quyền giao việc cho worker như ở web chat. Người đã ghép mà không có quyền MUST nhận câu "Bạn chưa được giao việc cho …", không có `Task`.
@@ -97,11 +109,19 @@ Worker Nháp và Thử việc SHALL không nhận việc trên Telegram (FR-02-0
 - **THEN** không có `Task` và bot trả câu chỉ nhận việc qua web chat
 
 ### Requirement: Nhóm phải được đăng ký
-Bot SHALL chỉ xử lý tin trong nhóm đã được Owner / Admin đăng ký cho bot đó. Khi bot bị thêm vào nhóm chưa đăng ký, hệ thống MUST ghi nhóm vào danh sách chờ, báo Owner và Admin của công ty, nói một câu trong nhóm rằng nhóm chưa được đăng ký, và MUST NOT xử lý tin nào trong nhóm, kể cả tin mention bot.
+Bot SHALL chỉ xử lý tin trong nhóm đã được Owner / Admin đăng ký cho bot đó. Khi bot bị thêm vào nhóm chưa đăng ký, hệ thống MUST ghi nhóm vào danh sách chờ, báo Owner và Admin của công ty, nói một câu trong nhóm rằng nhóm chưa được đăng ký, và MUST NOT xử lý tin nào trong nhóm, kể cả tin mention bot. Mỗi bot có tối đa 10 nhóm chờ; email báo gom tối đa một lần mỗi giờ mỗi công ty; nhóm chờ quá 7 ngày bị tự rời.
 
 #### Scenario: Bị thêm vào nhóm chưa đăng ký
 - **WHEN** một người thêm bot của worker vào nhóm "Kinh doanh miền Nam" chưa đăng ký
 - **THEN** nhóm hiện trong danh sách chờ đăng ký, Owner và Admin nhận email báo, bot nói một câu trong nhóm và không có `Task`
+
+#### Scenario: Bị thêm vào 20 nhóm lạ
+- **WHEN** trong một ngày, người ngoài thêm bot của worker vào 20 nhóm chưa đăng ký
+- **THEN** chỉ 10 nhóm đầu ở danh sách chờ; với 10 nhóm sau bot rời nhóm ngay, không email, không nói gì; Owner và Admin nhận tối đa một email mỗi giờ liệt kê các nhóm mới
+
+#### Scenario: Nhóm chờ quá lâu
+- **WHEN** một nhóm ở danh sách chờ quá 7 ngày mà chưa ai đăng ký hay từ chối
+- **THEN** bot tự rời nhóm và nhóm sang đã rời
 
 #### Scenario: Mention trong nhóm chưa đăng ký
 - **WHEN** Trưởng phòng đã ghép tài khoản mention bot trong nhóm chưa đăng ký
@@ -150,6 +170,21 @@ Người chưa ghép tài khoản gọi bot trong nhóm đã đăng ký SHALL nh
 #### Scenario: Gửi ảnh 1:1
 - **WHEN** người đã ghép gửi một ảnh cho bot 1:1
 - **THEN** bot trả câu chưa đọc được file và không có `Task`
+
+### Requirement: Theo dõi việc gửi tin
+Mỗi tin worker gửi lên Telegram SHALL có trạng thái gửi: chờ gửi, đã gửi hoặc gửi lỗi. Telegram từ chối hẳn (người dùng chặn bot, chat không còn, token chết) hoặc vẫn lỗi sau số lần thử lại cho phép MUST làm tin sang gửi lỗi và ghi log (không nội dung), không thử lại vô hạn, không chạy lại `Task`, không trừ credit thêm.
+
+#### Scenario: Telegram từ chối gửi câu trả lời
+- **WHEN** worker trả lời một người đã chặn bot và Telegram trả lỗi 403
+- **THEN** tin sang gửi lỗi sau đúng một lần gửi, `Task` không chạy lại và có log lỗi gửi kèm id tin
+
+#### Scenario: Gửi thành công
+- **WHEN** worker trả lời và Telegram nhận tin
+- **THEN** tin sang đã gửi và lưu id tin Telegram
+
+#### Scenario: Bot vừa bị gỡ
+- **WHEN** Admin gỡ bot trong lúc một `Task` của worker đang chạy
+- **THEN** câu trả lời của `Task` đó không được gửi bằng bot đã gỡ và tin sang gửi lỗi
 
 ### Requirement: Token bị thu hồi
 Khi Telegram báo token không còn hợp lệ lúc gửi tin, kênh SHALL sang trạng thái lỗi và Owner / Admin MUST nhận email báo một lần. Tin không gửi được MUST NOT làm `Task` chạy lại hay trừ credit thêm.
