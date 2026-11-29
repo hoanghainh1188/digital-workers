@@ -14,7 +14,7 @@ import {
 } from './support/harness.ts';
 import { call, type OrgTenant, seedOrg, sqlIn } from './support/org.ts';
 import { giveCredit } from './support/platform.ts';
-import { addAccounting, type WorkerTenant, workerIn } from './support/workers.ts';
+import { addAccounting, transition, type WorkerTenant, workerIn } from './support/workers.ts';
 
 /**
  * Telegram bots, groups and webhook (change add-channel-telegram tasks 4.3–4.9), against
@@ -993,6 +993,56 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
           (e) => e.action === 'channel_identity.unlinked' && e.actor_member_id === a.admin.memberId,
         ),
       ).toBe(true);
+    });
+  });
+
+  describe('offboarding a worker with a bot (6.5)', () => {
+    it('its bot leaves every group; 1:1 answers "đã nghỉ việc"; Nhân viên gets 403', async () => {
+      const bot = await connect(a);
+      await post(bot, added(bot, -1009500001, 'G1'));
+      await post(bot, added(bot, -1009500002, 'G2'));
+      const [g1] = (await groupsOf(bot)).json().groups;
+      await call(
+        app(),
+        'POST',
+        `/api/workers/${bot.workerId}/channels/telegram/groups/${g1.id}/register`,
+        a.owner.cookie,
+      );
+      const [worker] = await sqlIn(harness, a.companyId, 'select name from workers where id = $1', [
+        bot.workerId,
+      ]);
+      const offboard = (cookie: string) =>
+        transition(app(), cookie, bot.workerId, 'offboard', 'active', {
+          reason: 'Đổi sang dùng Zalo OA',
+          confirmName: worker?.name,
+        });
+      expect((await offboard(a.member.cookie)).statusCode).toBe(403);
+      expect(
+        await count(a, 'chat_groups', "worker_channel_id = $1 and status = 'left'", [
+          bot.channelId,
+        ]),
+      ).toBe(0);
+      t.channelQueue.jobs.length = 0;
+      expect((await offboard(a.owner.cookie)).statusCode).toBe(200);
+      expect(t.channelQueue.jobs.map((j) => j.kind)).toEqual(['leave_group', 'leave_group']);
+      const groups = await sqlIn(
+        harness,
+        a.companyId,
+        'select status, left_reason from chat_groups where worker_channel_id = $1',
+        [bot.channelId],
+      );
+      expect(groups.every((g) => g.status === 'left' && g.left_reason === 'offboarded')).toBe(true);
+      await link(a, a.manager.memberId, 5701);
+      await post(bot, direct(5701, 'Báo giá'));
+      const [notice] = await sqlIn(
+        harness,
+        a.companyId,
+        `select m.content from task_messages m join chat_conversations c on c.id = m.conversation_id
+          where c.worker_id = $1 and m.role = 'notice'`,
+        [bot.workerId],
+      );
+      expect(notice?.content).toContain('đã nghỉ việc');
+      expect(await count(a, 'tasks', 'worker_id = $1', [bot.workerId])).toBe(0);
     });
   });
 });

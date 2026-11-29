@@ -194,3 +194,62 @@ export function workerBudgetExhaustedTemplate(input: {
   );
   return { subject, text, html };
 }
+
+/** Groups a worker's bot was added to that need Owner / Admin (add-channel-telegram, #157). */
+export function chatGroupsPendingTemplate(input: {
+  name: string;
+  groups: ReadonlyArray<{ workerName: string; title: string }>;
+  url: string;
+}): RenderedEmail {
+  const subject = `${input.groups.length} nhóm chat chờ đăng ký — Digital Workers`;
+  const lines = input.groups.map((group) => `- ${group.title} (bot của ${group.workerName})`);
+  const text = [
+    `Chào ${input.name},`,
+    '',
+    'Bot của nhân viên số vừa được thêm vào các nhóm chưa đăng ký. Nhân viên số sẽ không xử lý tin trong các nhóm này cho tới khi bạn đăng ký:',
+    ...lines,
+    '',
+    'Nếu không biết nhóm nào, hãy từ chối: bot sẽ rời nhóm. Nhóm chờ quá 7 ngày bot tự rời.',
+    '',
+    `Xem và đăng ký nhóm: ${input.url}`,
+  ].join('\n');
+  const html = page(
+    [
+      `<p>Chào ${escapeHtml(input.name)},</p>`,
+      '<p>Bot của nhân viên số vừa được thêm vào các nhóm chưa đăng ký. Nhân viên số sẽ không xử lý tin trong các nhóm này cho tới khi bạn đăng ký:</p>',
+      `<ul>${input.groups
+        .map(
+          (group) =>
+            `<li><strong>${escapeHtml(group.title)}</strong> (bot của ${escapeHtml(group.workerName)})</li>`,
+        )
+        .join('')}</ul>`,
+      '<p>Nếu không biết nhóm nào, hãy từ chối: bot sẽ rời nhóm. Nhóm chờ quá 7 ngày bot tự rời.</p>',
+      button(escapeHtml(input.url), 'Xem nhóm'),
+    ].join('\n'),
+  );
+  return { subject, text, html };
+}
+
+/** A bot's token stopped working (spec channel-telegram "Token bị thu hồi"). */
+export function botTokenRevokedTemplate(input: {
+  name: string;
+  workerName: string;
+  url: string;
+}): RenderedEmail {
+  const subject = `Bot Telegram của ${input.workerName} ngừng hoạt động — Digital Workers`;
+  const text = [
+    `Chào ${input.name},`,
+    '',
+    `Telegram báo token bot của ${input.workerName} không còn hợp lệ (có thể token đã bị đổi trong BotFather). Nhân viên số không gửi được tin trên Telegram cho tới khi bạn gắn lại bot.`,
+    '',
+    `Xem kênh chat của nhân viên số: ${input.url}`,
+  ].join('\n');
+  const html = page(
+    [
+      `<p>Chào ${escapeHtml(input.name)},</p>`,
+      `<p>Telegram báo token bot của <strong>${escapeHtml(input.workerName)}</strong> không còn hợp lệ (có thể token đã bị đổi trong BotFather). Nhân viên số không gửi được tin trên Telegram cho tới khi bạn gắn lại bot.</p>`,
+      button(escapeHtml(input.url), 'Xem kênh chat'),
+    ].join('\n'),
+  );
+  return { subject, text, html };
+}

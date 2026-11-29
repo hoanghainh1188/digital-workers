@@ -1,17 +1,25 @@
 import { createServer } from 'node:http';
-import { createBudgetAlerter, createWebChannel } from '@dw/channels';
+import { createBudgetAlerter, createTelegramChannel, createWebChannel } from '@dw/channels';
 import {
   createLogger,
   DEFAULT_COALESCE_WINDOW,
+  deriveLinkKey,
   describeError,
   loadConfigOrExit,
   onShutdown,
 } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { createDatabase, ping } from '@dw/db';
-import { QUEUE_NAMES, startQueue, taskJobSchema } from '@dw/db/queue';
+import {
+  channelJobSchema,
+  deliverJobSchema,
+  QUEUE_NAMES,
+  startQueue,
+  taskJobSchema,
+} from '@dw/db/queue';
 import { createGateway, createProviderKeyStore, providerModels } from '@dw/llm';
 import { createMailer } from '@dw/mail';
+import { createChannelJobHandlers } from './channel-jobs.ts';
 import { runnerConfigSchema } from './config.ts';
 import { createTaskHandlers } from './tasks.ts';
 
@@ -23,7 +31,8 @@ const database = createDatabase(config.DATABASE_URL, {
     logger.warn({ error: describeError(error) }, 'idle database client failed'),
 });
 const mailer = createMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM });
-const keys = createProviderKeyStore({ database, box: createSecretBox(config.ENCRYPTION_KEY) });
+const secrets = createSecretBox(config.ENCRYPTION_KEY);
+const keys = createProviderKeyStore({ database, box: secrets });
 const gateway = createGateway({ database, keys, models: providerModels, logger });
 const maxSeconds = config.TASK_MAX_SECONDS;
 
@@ -49,10 +58,31 @@ const handle = await startQueue({
   runExpireSeconds: maxSeconds + 120,
   onError: (error) => logger.error({ error: describeError(error) }, 'queue error'),
 });
+// Worker answers go out through each worker's own bot (change add-channel-telegram D1).
+let onTokenRevoked: (companyId: string, channelId: string) => Promise<void> = async () => {};
+const telegram = createTelegramChannel({
+  database,
+  secrets,
+  apiRoot: config.TELEGRAM_API_ROOT,
+  logger,
+  onTokenRevoked: (companyId, channelId) => onTokenRevoked(companyId, channelId),
+});
+const channelJobs = createChannelJobHandlers({
+  database,
+  telegram,
+  secrets,
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
+  linkKey: deriveLinkKey(config.ENCRYPTION_KEY),
+  apiRoot: config.TELEGRAM_API_ROOT,
+  logger,
+});
+onTokenRevoked = channelJobs.tokenRevoked;
 const handlers = createTaskHandlers({
   database,
   gateway,
   channel: createWebChannel(database),
+  channels: { telegram },
   queue: handle.queue,
   model: config.WORKER_MODEL,
   limits: {
@@ -86,6 +116,23 @@ await work(QUEUE_NAMES.start, 2, handlers.start);
 await work(QUEUE_NAMES.run, config.RUNNER_CONCURRENCY, handlers.run);
 await handle.boss.work(QUEUE_NAMES.reap, { batchSize: 1 }, () => handlers.reap());
 await handle.boss.schedule(QUEUE_NAMES.reap, '* * * * *');
+// Chat-app jobs (change add-channel-telegram): a failure retries (pg-boss), except deliver.
+await handle.boss.work(
+  QUEUE_NAMES.channel,
+  { localConcurrency: 4, batchSize: 1, pollingIntervalSeconds: 0.5 },
+  async (jobs) => {
+    for (const job of jobs) await channelJobs.handle(channelJobSchema.parse(job.data));
+  },
+);
+await handle.boss.work(
+  QUEUE_NAMES.deliver,
+  { localConcurrency: 4, batchSize: 1, pollingIntervalSeconds: 0.5 },
+  async (jobs) => {
+    for (const job of jobs) await channelJobs.deliver(deliverJobSchema.parse(job.data));
+  },
+);
+// Every day 03:17 (UTC): update ids > 7 days, codes > 1 day, stuck sends (design D2, D1a).
+await handle.boss.schedule(QUEUE_NAMES.channel, '17 3 * * *', { kind: 'cleanup' });
 queueStarted = true;
 
 onShutdown(

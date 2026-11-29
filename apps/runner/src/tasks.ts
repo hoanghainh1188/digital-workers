@@ -1,25 +1,33 @@
 import type { Provider } from '@dw/billing';
 import {
   type ChannelAdapter,
+  type ChannelKind,
   type ChannelTarget,
   type IntakeWorker,
   readIntake,
 } from '@dw/channels';
 import {
   buildSystemPrompt,
+  CHANNEL_TEXTS,
   type CoalesceWindow,
   type NoticeKind,
   noticeText,
   type TaskLimits,
+  type Visibility,
 } from '@dw/core';
 import {
+  type ConversationRow,
   claimTask,
   closeWindowIfDue,
+  conversationById,
+  conversationChannel,
   type Database,
   databaseNow,
+  directConversationFor,
   finishTask,
   heartbeat,
   lockConversation,
+  memberName,
   nextRunnable,
   type StopReason,
   type TaskRow,
@@ -32,12 +40,17 @@ import type { Gateway } from '@dw/llm';
 import { loadTaskContext } from './runtime/context.ts';
 import { type LoopLogger, runLoop } from './runtime/loop.ts';
 import { toModelMessages } from './runtime/messages.ts';
-import { skillToolSet } from './runtime/skill-tools.ts';
+import { groupToolSet, skillToolSet } from './runtime/skill-tools.ts';
 
 export interface TaskHandlerDeps {
   readonly database: Pick<Database, 'db' | 'pool'>;
   readonly gateway: Gateway;
+  /** Web chat, and the default for a conversation whose channel is not in `channels`. */
   readonly channel: ChannelAdapter;
+  /** Chat apps by kind (change add-channel-telegram D1): chosen by the conversation. */
+  readonly channels?: Partial<Record<ChannelKind, ChannelAdapter>>;
+  /** "Đang làm…" is repeated this often on chat apps (Telegram keeps it ~5 s). */
+  readonly typingRepeatMs?: number;
   readonly queue: TaskQueue;
   readonly model: { readonly provider: Provider; readonly id: string };
   readonly limits: TaskLimits;
@@ -81,12 +94,31 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
   const now = deps.now ?? Date.now;
   const heartbeatMs = deps.heartbeatMs ?? 15_000;
 
-  const target = (task: TaskRow): ChannelTarget => ({
-    kind: deps.channel.kind,
-    companyId: task.companyId,
-    workerId: task.workerId,
-    chatExternalId: task.conversationId ?? '',
-  });
+  interface Route {
+    readonly adapter: ChannelAdapter;
+    readonly target: ChannelTarget;
+    readonly conversation: ConversationRow | null;
+  }
+
+  /** The adapter and target of a Task's conversation, by the conversation's kind (D1). */
+  async function route(task: TaskRow): Promise<Route> {
+    const conversation = task.conversationId
+      ? await withCompany(deps.database, task.companyId, (tx) =>
+          conversationById(tx, task.conversationId ?? ''),
+        )
+      : null;
+    const adapter = (conversation && deps.channels?.[conversation.kind]) || deps.channel;
+    return {
+      adapter,
+      conversation,
+      target: {
+        kind: adapter.kind,
+        companyId: task.companyId,
+        workerId: task.workerId,
+        chatExternalId: task.conversationId ?? '',
+      },
+    };
+  }
 
   /** Sends the next queued Task of the conversation, if it may start now (design D2). */
   async function dispatchNext(companyId: string, conversationId: string | null): Promise<void> {
@@ -139,6 +171,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       return;
     }
 
+    let typingTimer: NodeJS.Timeout | null = null;
     const beat = setInterval(() => {
       void withCompany(deps.database, task.companyId, (tx) => heartbeat(tx, task.id)).catch(
         (error: unknown) =>
@@ -153,11 +186,19 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
         await end(task, 'failed', 'error', noticeText('error', ''));
         return;
       }
-      await deps.channel
-        .sendTyping(target(task))
-        .catch((error: unknown) =>
-          deps.logger.warn({ taskId: task.id, error: describe(error) }, 'typing failed'),
-        );
+      const where = await route(task);
+      const typing = () =>
+        where.adapter
+          .sendTyping(where.target)
+          .catch((error: unknown) =>
+            deps.logger.warn({ taskId: task.id, error: describe(error) }, 'typing failed'),
+          );
+      await typing();
+      // Telegram shows "typing" for ~5 s only: repeat until the answer (spec channel-adapter).
+      if (where.adapter.kind !== 'web') {
+        typingTimer = setInterval(() => void typing(), deps.typingRepeatMs ?? 4_000);
+      }
+      const group = Boolean(where.conversation?.chatGroupId);
       const promptAt = await withCompany(deps.database, task.companyId, (tx) => databaseNow(tx));
       const result = await runLoop(
         {
@@ -173,13 +214,20 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           workerId: task.workerId,
           taskId: task.id,
           system: buildSystemPrompt(context.profile, context.summaries, promptAt),
-          messages: toModelMessages(context.history, context.taskMessages),
+          messages: toModelMessages(
+            context.history,
+            context.taskMessages,
+            group ? { requesterMemberId: task.requestedByMemberId } : undefined,
+          ),
           skills: context.skills,
-          tools: skillToolSet(),
+          tools: group ? groupToolSet() : skillToolSet(),
+          group,
           startedAtMs,
         },
       );
+      if (typingTimer) clearInterval(typingTimer);
       const name = context.profile.workerName;
+      const replyTo = context.taskMessages.at(-1)?.externalMessageId ?? undefined;
       if (result.kind === 'lost') {
         deps.logger.warn({ companyId: task.companyId, taskId: task.id }, 'task ended elsewhere');
       } else if (result.kind === 'answer') {
@@ -189,6 +237,8 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           null,
           result.text.trim() || noticeText('error', name),
           result.text.trim() ? 'worker' : 'notice',
+          '',
+          { visibility: result.visibility, replyTo },
         );
       } else if (result.kind === 'stopped') {
         const notice: NoticeKind =
@@ -200,6 +250,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           noticeText(notice, name),
           'notice',
           result.partialText,
+          { visibility: result.visibility, replyTo },
         );
       } else {
         await end(task, 'failed', 'error', noticeText('error', name));
@@ -211,6 +262,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       );
     } finally {
       clearInterval(beat);
+      if (typingTimer) clearInterval(typingTimer);
     }
   }
 
@@ -226,6 +278,9 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     text: string,
     role: 'worker' | 'notice' = 'notice',
     partialText = '',
+    reply: { readonly visibility: Visibility; readonly replyTo?: string } = {
+      visibility: 'group',
+    },
   ): Promise<void> {
     const ended = await withCompany(deps.database, task.companyId, async (tx) => {
       if (task.conversationId) await lockConversation(tx, task.conversationId);
@@ -243,18 +298,82 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       'task finished',
     );
     try {
-      if (partialText.trim()) {
-        await deps.channel.send(target(task), {
-          text: partialText.trim(),
-          role: 'worker',
-          taskId: task.id,
-        });
+      const where = await route(task);
+      const parts = [
+        ...(partialText.trim() ? [{ text: partialText.trim(), role: 'worker' as const }] : []),
+        { text, role },
+      ];
+      if (where.conversation?.chatGroupId && reply.visibility === 'private') {
+        await sendPrivately(task, where, parts, reply.replyTo);
+      } else {
+        for (const part of parts) {
+          await where.adapter.send(where.target, {
+            ...part,
+            taskId: task.id,
+            ...(where.conversation?.chatGroupId && reply.replyTo
+              ? { replyToExternalId: reply.replyTo }
+              : {}),
+          });
+        }
       }
-      await deps.channel.send(target(task), { text, role, taskId: task.id });
     } catch (error) {
       deps.logger.error({ taskId: task.id, error: describe(error) }, 'reply not sent');
     }
     await dispatchNext(task.companyId, task.conversationId);
+  }
+
+  /**
+   * A group request whose answer is not for everyone (#017, design D9): the answer goes to
+   * the requester's 1:1 chat with the same bot; the group only hears that it was sent, or
+   * that it could not be — never the content.
+   */
+  async function sendPrivately(
+    task: TaskRow,
+    where: Route,
+    parts: ReadonlyArray<{ readonly text: string; readonly role: 'worker' | 'notice' }>,
+    replyTo: string | undefined,
+  ): Promise<void> {
+    const channelId = where.conversation?.workerChannelId;
+    const requester = task.requestedByMemberId;
+    const found =
+      channelId && requester
+        ? await withCompany(deps.database, task.companyId, async (tx) => ({
+            directId: await directConversationFor(tx, {
+              companyId: task.companyId,
+              workerId: task.workerId,
+              memberId: requester,
+              workerChannelId: channelId,
+            }),
+            name: await memberName(tx, requester),
+          }))
+        : { directId: null, name: '' };
+    let delivered = Boolean(found.directId);
+    if (found.directId) {
+      for (const part of parts) {
+        const sent = await where.adapter.send(
+          { ...where.target, chatExternalId: found.directId },
+          { ...part, taskId: task.id },
+        );
+        if (sent.delivered === false) {
+          delivered = false;
+          break;
+        }
+      }
+    }
+    const botUsername = await withCompany(
+      deps.database,
+      task.companyId,
+      async (tx) =>
+        (await conversationChannel(tx, where.target.chatExternalId))?.channel.botUsername ?? '',
+    );
+    await where.adapter.send(where.target, {
+      text: delivered
+        ? CHANNEL_TEXTS.sentPrivately(found.name)
+        : CHANNEL_TEXTS.cannotSendPrivately(botUsername),
+      role: 'notice',
+      taskId: task.id,
+      ...(replyTo ? { replyToExternalId: replyTo } : {}),
+    });
   }
 
   async function cancel(task: TaskRow, notice: NoticeKind, workerName: string): Promise<void> {
@@ -263,7 +382,8 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       return finishTask(tx, task.id, 'cancelled', CANCEL_REASON[notice]);
     });
     if (ended) {
-      await deps.channel.send(target(task), {
+      const where = await route(task);
+      await where.adapter.send(where.target, {
         text: noticeText(notice, workerName),
         role: 'notice',
         taskId: task.id,
@@ -303,7 +423,8 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     });
     if (!task) return;
     deps.logger.warn({ companyId, taskId }, 'task lost: runner stopped reporting');
-    await deps.channel.send(target(task), {
+    const where = await route(task);
+    await where.adapter.send(where.target, {
       text: noticeText('runner_lost', ''),
       role: 'notice',
       taskId,

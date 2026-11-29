@@ -56,7 +56,11 @@ export interface ChannelAdapter {
   readonly send: (
     target: ChannelTarget,
     message: OutgoingMessage,
-  ) => Promise<{ readonly externalIds: string[] }>;
+  ) => Promise<{
+    readonly externalIds: string[];
+    /** Chat apps: false when a part could not be delivered (design D1a). */
+    readonly delivered?: boolean;
+  }>;
   /** "Đang làm…" */
   readonly sendTyping: (target: ChannelTarget) => Promise<void>;
 }

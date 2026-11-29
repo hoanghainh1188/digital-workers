@@ -1,4 +1,4 @@
-import { TOOL_MESSAGES, truncatedFileNote, wrapData } from '@dw/core';
+import { TOOL_MESSAGES, truncatedFileNote, type Visibility, wrapData } from '@dw/core';
 import { type CompanyTx, type EffectiveSkill, skillBlobs, skillVersionFiles } from '@dw/db';
 import { and, asc, eq } from '@dw/db/drizzle';
 import { declareTool, type ToolSet } from '@dw/llm';
@@ -48,6 +48,32 @@ export function skillToolSet(): ToolSet {
 }
 
 export const SKILL_TOOL_NAMES = ['load_skill', 'read_skill_file'] as const;
+
+/**
+ * Where each tool's data may be shown (change add-channel-telegram D9, 0.2 #160): a skill's
+ * instructions are how the company works; its attached files (price lists, contracts…) may
+ * not be for everyone in a group, which can include customers.
+ */
+export const TOOL_VISIBILITY: Readonly<Record<(typeof SKILL_TOOL_NAMES)[number], Visibility>> = {
+  load_skill: 'group',
+  read_skill_file: 'private',
+};
+
+/** Offered in group Tasks only: the model asks for the answer to go privately. */
+export const REPLY_PRIVATELY = {
+  name: 'reply_privately',
+  result: 'Câu trả lời sẽ được gửi riêng cho người giao việc.',
+} as const;
+
+export function groupToolSet(): ToolSet {
+  return {
+    ...skillToolSet(),
+    [REPLY_PRIVATELY.name]: declareTool(
+      'Gọi khi câu trả lời có thông tin không nên để cả nhóm thấy: câu trả lời sẽ được gửi riêng cho người giao việc.',
+      { type: 'object', properties: {}, required: [], additionalProperties: false },
+    ),
+  };
+}
 
 /**
  * Runs one tool call against the worker's skills in effect (spec worker-skills "Version

@@ -166,7 +166,14 @@ export function registerWorkerRoutes(app: FastifyInstance, deps: OrgRouteDeps): 
     { preHandler: guards.requireCompany, schema: { params: idParams, body: transitionInput } },
     async (request, reply) =>
       respond(request, reply, request.params.id, (tx, member) =>
-        transitionWorker(tx, member, request.params.id, request.body, new Date()),
+        transitionWorker(
+          tx,
+          member,
+          request.params.id,
+          request.body,
+          new Date(),
+          deps.channelsConfig?.queue,
+        ),
       ),
   );
 

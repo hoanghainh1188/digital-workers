@@ -1,4 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { ChannelQueue } from './queue.ts';
+import { chatGroups, workerChannels } from './schema/channels.ts';
 import { workers, workerTesters } from './schema/workers.ts';
 import { suspendScriptSkillsOnActivation } from './skills.ts';
 import type { CompanyTx } from './tenancy.ts';
@@ -64,7 +66,37 @@ export async function onWorkerActivated(
 }
 
 /**
- * Runs inside the transaction that offboards a worker. Empty in change 2; changes 6, 8
- * and 9 add revoking connector grants, removing bots and stopping schedules.
+ * Runs inside the transaction that offboards a worker. Change 6: its bots leave every group
+ * (design D11): the groups are `left` at once, so nothing more is handled there, and a
+ * leave job per group is enqueued in this transaction (retried if Telegram fails). The bot
+ * keeps answering "… đã nghỉ việc." 1:1 until it is disconnected. Changes 8 and 9 add
+ * stopping schedules and revoking connector grants.
  */
-export async function onWorkerOffboarded(_tx: CompanyTx, _workerId: string): Promise<void> {}
+export async function onWorkerOffboarded(
+  tx: CompanyTx,
+  workerId: string,
+  channels?: ChannelQueue,
+): Promise<void> {
+  const left = await tx
+    .update(chatGroups)
+    .set({ status: 'left', leftReason: 'offboarded', updatedAt: sql`now()` })
+    .where(
+      and(
+        inArray(chatGroups.status, ['pending', 'registered']),
+        inArray(
+          chatGroups.workerChannelId,
+          tx
+            .select({ id: workerChannels.id })
+            .from(workerChannels)
+            .where(eq(workerChannels.workerId, workerId)),
+        ),
+      ),
+    )
+    .returning({ id: chatGroups.id, companyId: chatGroups.companyId });
+  for (const group of left) {
+    await channels?.send(
+      { kind: 'leave_group', companyId: group.companyId, groupId: group.id },
+      { tx },
+    );
+  }
+}

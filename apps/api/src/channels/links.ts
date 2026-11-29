@@ -68,7 +68,7 @@ async function tooManyWrong(tx: CompanyTx, memberId: string): Promise<boolean> {
 }
 
 /** The valid, unused code typed by the member, locked for this transaction; null if none. */
-async function findCode(tx: CompanyTx, actor: Actor, typed: string) {
+async function findCode(tx: CompanyTx, typed: string) {
   const code = normalizeLinkCode(typed);
   if (!code) return null;
   const [row] = await tx
@@ -102,7 +102,7 @@ export async function previewLink(
     if (await tooManyWrong(tx, actor.memberId)) {
       return { ok: false, status: 429, code: 'TOO_MANY_ATTEMPTS' };
     }
-    const row = await findCode(tx, actor, typed);
+    const row = await findCode(tx, typed);
     if (!row) return wrong(tx, actor);
     return {
       ok: true,
@@ -125,7 +125,7 @@ export async function linkAccount(
     if (await tooManyWrong(tx, actor.memberId)) {
       return { ok: false, status: 429, code: 'TOO_MANY_ATTEMPTS' };
     }
-    const code = await findCode(tx, actor, typed);
+    const code = await findCode(tx, typed);
     if (!code) return wrong(tx, actor);
     const [owner] = await tx
       .select({ id: channelIdentities.id, memberId: channelIdentities.memberId })

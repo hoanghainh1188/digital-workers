@@ -1,11 +1,13 @@
 import type { SecretBox } from '@dw/crypto';
 import {
+  type ConversationChannel,
   channelForSend,
   conversationChannel,
   type Database,
   insertMessage,
   lockConversation,
   markChannelError,
+  pendingMessages,
   setDelivery,
   withCompany,
 } from '@dw/db';
@@ -54,7 +56,14 @@ export interface TelegramNotice {
 export type SendFailure = { readonly kind: 'failed'; readonly error: string };
 export type SendOutcome = { readonly kind: 'delivered'; readonly messageId: string } | SendFailure;
 
+interface StoredPart {
+  readonly id: string;
+  readonly content: string;
+}
+
 export interface TelegramChannel extends ChannelAdapter {
+  /** Sends messages already stored `pending` (fixed replies from the webhook, design D1a). */
+  readonly deliverStored: (companyId: string, messageIds: readonly string[]) => Promise<boolean>;
   readonly sendNotice: (notice: TelegramNotice) => Promise<SendOutcome>;
   /** Bot API calls the api makes for Admin actions (getMe, setWebhook …) with a known token. */
   readonly apiFor: (token: string) => Api;
@@ -143,6 +152,74 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
     }
   }
 
+  /** Sends stored `pending` parts in order; stops at the first failure (D1a). */
+  async function deliverRows(
+    companyId: string,
+    where: ConversationChannel,
+    rows: readonly StoredPart[],
+    replyToExternalId: string | undefined,
+    taskId: string | null,
+  ): Promise<boolean> {
+    const gap = where.chatGroupId ? MIN_GAP_MS.group : MIN_GAP_MS.direct;
+    const paceKey = `${where.channel.id}:${where.externalChatId}`;
+    let broken = false;
+    for (const [index, row] of rows.entries()) {
+      if (broken) {
+        // The person would get half an answer: stop at the failed part (D1a).
+        await withCompany(options.database, companyId, (tx) =>
+          setDelivery(tx, row.id, { status: 'failed', attempts: 0, error: 'previous_part_failed' }),
+        );
+        continue;
+      }
+      const replyTo = index === 0 ? replyToExternalId : undefined;
+      const outcome = await deliver(
+        companyId,
+        where.channel.id,
+        (api) =>
+          api.sendMessage(where.externalChatId, row.content, {
+            ...(replyTo
+              ? {
+                  reply_parameters: {
+                    message_id: Number(replyTo),
+                    allow_sending_without_reply: true,
+                  },
+                }
+              : {}),
+            link_preview_options: { is_disabled: true },
+          }),
+        paceKey,
+        gap,
+      );
+      await withCompany(options.database, companyId, (tx) =>
+        setDelivery(
+          tx,
+          row.id,
+          outcome.kind === 'delivered'
+            ? {
+                status: 'delivered',
+                attempts: outcome.attempts,
+                externalMessageId: outcome.messageId,
+              }
+            : { status: 'failed', attempts: outcome.attempts, error: outcome.error },
+        ),
+      );
+      if (outcome.kind === 'failed') {
+        broken = true;
+        options.logger.warn(
+          {
+            companyId,
+            taskId,
+            messageId: row.id,
+            error: outcome.error,
+            attempts: outcome.attempts,
+          },
+          'telegram send failed',
+        );
+      }
+    }
+    return !broken;
+  }
+
   const adapter: TelegramChannel = {
     kind: 'telegram',
     maxTextLength: TELEGRAM_MAX_TEXT_LENGTH,
@@ -156,7 +233,7 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
         const where = await conversationChannel(tx, target.chatExternalId);
         if (!where) return null;
         await lockConversation(tx, target.chatExternalId);
-        const ids: string[] = [];
+        const rows: StoredPart[] = [];
         for (const part of parts) {
           const { message: row } = await insertMessage(tx, {
             companyId: target.companyId,
@@ -166,70 +243,33 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
             content: part,
             deliveryStatus: 'pending',
           });
-          ids.push(row.id);
+          rows.push({ id: row.id, content: part });
         }
-        return { where, ids };
+        return { where, rows };
       });
-      if (!stored) return { externalIds: [] };
-      const { where, ids } = stored;
-      const gap = where.chatGroupId ? MIN_GAP_MS.group : MIN_GAP_MS.direct;
-      const paceKey = `${where.channel.id}:${where.externalChatId}`;
-      let broken: string | null = null;
-      for (const [index, id] of ids.entries()) {
-        if (broken) {
-          // The person would get half an answer: stop at the failed part (D1a).
-          await withCompany(options.database, target.companyId, (tx) =>
-            setDelivery(tx, id, { status: 'failed', attempts: 0, error: 'previous_part_failed' }),
-          );
-          continue;
-        }
-        const replyTo = index === 0 ? message.replyToExternalId : undefined;
-        const outcome = await deliver(
-          target.companyId,
-          where.channel.id,
-          (api) =>
-            api.sendMessage(where.externalChatId, parts[index] ?? '', {
-              ...(replyTo
-                ? {
-                    reply_parameters: {
-                      message_id: Number(replyTo),
-                      allow_sending_without_reply: true,
-                    },
-                  }
-                : {}),
-              link_preview_options: { is_disabled: true },
-            }),
-          paceKey,
-          gap,
-        );
-        await withCompany(options.database, target.companyId, (tx) =>
-          setDelivery(
-            tx,
-            id,
-            outcome.kind === 'delivered'
-              ? {
-                  status: 'delivered',
-                  attempts: outcome.attempts,
-                  externalMessageId: outcome.messageId,
-                }
-              : { status: 'failed', attempts: outcome.attempts, error: outcome.error },
-          ),
-        );
-        if (outcome.kind === 'failed') {
-          broken = outcome.error;
-          options.logger.warn(
-            {
-              companyId: target.companyId,
-              taskId: message.taskId,
-              messageId: id,
-              error: outcome.error,
-              attempts: outcome.attempts,
-            },
-            'telegram send failed',
-          );
-        }
-      }
-      return { externalIds: ids };
+      if (!stored) return { externalIds: [], delivered: false };
+      const delivered = await deliverRows(
+        target.companyId,
+        stored.where,
+        stored.rows,
+        message.replyToExternalId,
+        message.taskId,
+      );
+      return { externalIds: stored.rows.map((row) => row.id), delivered };
+    },
+
+    deliverStored: async (companyId: string, messageIds: readonly string[]) => {
+      const found = await withCompany(options.database, companyId, async (tx) => {
+        const rows = await pendingMessages(tx, messageIds);
+        const conversationId = rows[0]?.conversationId;
+        if (!conversationId) return null;
+        const where = await conversationChannel(tx, conversationId);
+        return where
+          ? { where, rows: rows.filter((row) => row.conversationId === conversationId) }
+          : null;
+      });
+      if (!found) return false;
+      return deliverRows(companyId, found.where, found.rows, undefined, null);
     },
 
     sendTyping: async (target: ChannelTarget) => {

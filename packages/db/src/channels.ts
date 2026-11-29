@@ -1,7 +1,8 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from './client.ts';
-import { workerChannels } from './schema/channels.ts';
+import { channelIdentities, workerChannels } from './schema/channels.ts';
 import { chatConversations, taskMessages } from './schema/tasks.ts';
+import { memberProfiles } from './schema/tenancy.ts';
 import type { CompanyTx } from './tenancy.ts';
 
 /**
@@ -208,4 +209,91 @@ export async function markChannelError(tx: CompanyTx, channelId: string): Promis
     .set({ status: 'error', updatedAt: sql`now()` })
     .where(and(eq(workerChannels.id, channelId), eq(workerChannels.status, 'active')));
   return false;
+}
+
+/** Stored messages still `pending`, oldest first (a deliver job, design D1a). */
+export async function pendingMessages(
+  tx: CompanyTx,
+  messageIds: readonly string[],
+): Promise<
+  Array<{ readonly id: string; readonly conversationId: string; readonly content: string }>
+> {
+  if (messageIds.length === 0) return [];
+  return tx
+    .select({
+      id: taskMessages.id,
+      conversationId: taskMessages.conversationId,
+      content: taskMessages.content,
+    })
+    .from(taskMessages)
+    .where(
+      and(inArray(taskMessages.id, [...messageIds]), eq(taskMessages.deliveryStatus, 'pending')),
+    )
+    .orderBy(taskMessages.seq);
+}
+
+/**
+ * The open 1:1 conversation of `memberId` with the bot of `workerChannelId`, created when
+ * missing (a private answer to a group request, design D9). Null when the member has no
+ * linked account on that channel.
+ */
+export async function directConversationFor(
+  tx: CompanyTx,
+  input: {
+    readonly companyId: string;
+    readonly workerId: string;
+    readonly memberId: string;
+    readonly workerChannelId: string;
+  },
+): Promise<string | null> {
+  const [identity] = await tx
+    .select({ externalUserId: channelIdentities.externalUserId })
+    .from(channelIdentities)
+    .where(
+      and(eq(channelIdentities.memberId, input.memberId), eq(channelIdentities.kind, 'telegram')),
+    );
+  if (!identity) return null;
+  const open = and(
+    eq(chatConversations.workerId, input.workerId),
+    eq(chatConversations.memberId, input.memberId),
+    eq(chatConversations.kind, 'telegram'),
+    eq(chatConversations.status, 'open'),
+    isNull(chatConversations.chatGroupId),
+  );
+  const [existing] = await tx
+    .select({ id: chatConversations.id })
+    .from(chatConversations)
+    .where(open);
+  if (existing) {
+    // In a 1:1 chat with a Telegram user, the chat id is the user's id.
+    await tx
+      .update(chatConversations)
+      .set({ workerChannelId: input.workerChannelId, externalChatId: identity.externalUserId })
+      .where(eq(chatConversations.id, existing.id));
+    return existing.id;
+  }
+  const [created] = await tx
+    .insert(chatConversations)
+    .values({
+      companyId: input.companyId,
+      workerId: input.workerId,
+      memberId: input.memberId,
+      kind: 'telegram',
+      workerChannelId: input.workerChannelId,
+      externalChatId: identity.externalUserId,
+    })
+    .onConflictDoNothing()
+    .returning({ id: chatConversations.id });
+  if (created) return created.id;
+  const [raced] = await tx.select({ id: chatConversations.id }).from(chatConversations).where(open);
+  return raced?.id ?? null;
+}
+
+/** A member's name as shown to colleagues ("Đã gửi riêng cho …"). */
+export async function memberName(tx: CompanyTx, memberId: string): Promise<string> {
+  const [row] = await tx
+    .select({ name: memberProfiles.name })
+    .from(memberProfiles)
+    .where(eq(memberProfiles.id, memberId));
+  return row?.name ?? '';
 }

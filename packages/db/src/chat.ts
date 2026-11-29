@@ -18,6 +18,10 @@ export interface ChatMessage {
   readonly role: MessageRole;
   readonly content: string;
   readonly clientMessageId: string | null;
+  /** Group conversations: who wrote a `user` message (change add-channel-telegram D10). */
+  readonly senderMemberId: string | null;
+  /** The chat app's message id (replies go to it, design D6). */
+  readonly externalMessageId: string | null;
   readonly createdAt: Date;
 }
 
@@ -38,6 +42,8 @@ const messageColumns = {
   role: taskMessages.role,
   content: taskMessages.content,
   clientMessageId: taskMessages.clientMessageId,
+  senderMemberId: taskMessages.senderMemberId,
+  externalMessageId: taskMessages.externalMessageId,
   createdAt: taskMessages.createdAt,
 };
 

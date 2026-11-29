@@ -41,11 +41,11 @@
 
 ## 6. Runner: gửi đúng kênh, nhóm, gửi riêng
 
-- [ ] 6.1 Sổ kênh `{ web, telegram }` chọn theo `chat_conversations.kind`; "đang làm…" lặp mỗi 4 giây cho Telegram; verify test tích hợp: `Task` Telegram 1:1 trả lời qua bot, không vào web chat; `Task` 20 giây có `sendChatAction` liên tục; `Task` công ty A không dùng bot công ty B.
-- [ ] 6.2 Job `telegram.send` (câu cố định từ api, xác nhận ghép), `telegram.group-alert` (email gom theo giờ), job dọn hằng ngày: `channel_updates` 7 ngày, `channel_link_codes` 1 ngày, nhóm `pending` quá 7 ngày, tin `pending` quá 10 phút → `failed`; verify test tích hợp từng job.
-- [ ] 6.3 Lịch sử nhóm: tin người khác + tin được trả lời vào bọc `<data source="telegram-group">` (D10); verify test với mô hình giả: tin chen lệnh của người khác nằm trong phần dữ liệu; lịch sử chỉ có cuộc nhóm đó của công ty A.
-- [ ] 6.4 Gửi riêng (D9): tool giả nhãn `private` → câu trả lời gửi 1:1 cho người giao việc, nhóm nhận "Đã gửi riêng cho …"; mô hình chọn riêng → riêng; mô hình chọn nhóm khi `private` → vẫn riêng; Telegram 403 khi gửi riêng → câu "không gửi riêng được", nội dung không vào nhóm; không có `Approval`;  `load_skill` nhãn `group`, `read_skill_file` nhãn `private` (review #4): đọc file đính kèm trong nhóm → gửi riêng; verify test tích hợp.
-- [ ] 6.5 Nghỉ việc (D11): job rời nhóm khi worker sang Nghỉ việc, thử lại khi lỗi, nhóm `left` ngay; 1:1 trả "đã nghỉ việc"; Nhân viên cho nghỉ việc 403; verify test tích hợp.
+- [x] 6.1 Sổ kênh `{ web, telegram }` chọn theo `chat_conversations.kind`; "đang làm…" lặp mỗi 4 giây cho Telegram; verify test tích hợp: `Task` Telegram 1:1 trả lời qua bot, không vào web chat; `Task` 20 giây có `sendChatAction` liên tục; `Task` công ty A không dùng bot công ty B.
+- [x] 6.2 Job `telegram.send` (câu cố định từ api, xác nhận ghép), `telegram.group-alert` (email gom theo giờ), job dọn hằng ngày: `channel_updates` 7 ngày, `channel_link_codes` 1 ngày, nhóm `pending` quá 7 ngày, tin `pending` quá 10 phút → `failed`; verify test tích hợp từng job.
+- [x] 6.3 Lịch sử nhóm: tin người khác + tin được trả lời vào bọc `<data source="telegram-group">` (D10); verify test với mô hình giả: tin chen lệnh của người khác nằm trong phần dữ liệu; lịch sử chỉ có cuộc nhóm đó của công ty A.
+- [x] 6.4 Gửi riêng (D9): tool giả nhãn `private` → câu trả lời gửi 1:1 cho người giao việc, nhóm nhận "Đã gửi riêng cho …"; mô hình chọn riêng → riêng; mô hình chọn nhóm khi `private` → vẫn riêng; Telegram 403 khi gửi riêng → câu "không gửi riêng được", nội dung không vào nhóm; không có `Approval`;  `load_skill` nhãn `group`, `read_skill_file` nhãn `private` (review #4): đọc file đính kèm trong nhóm → gửi riêng; verify test tích hợp.
+- [x] 6.5 Nghỉ việc (D11): job rời nhóm khi worker sang Nghỉ việc, thử lại khi lỗi, nhóm `left` ngay; 1:1 trả "đã nghỉ việc"; Nhân viên cho nghỉ việc 403; verify test tích hợp.
 
 ## 7. Tài liệu và staging
 

@@ -1,5 +1,11 @@
 import type { Provider } from '@dw/billing';
-import { checkTaskLimits, type LimitReason, type TaskLimits } from '@dw/core';
+import {
+  checkTaskLimits,
+  type LimitReason,
+  type TaskLimits,
+  taskVisibility,
+  type Visibility,
+} from '@dw/core';
 import { type Database, type EffectiveSkill, recordStep, withCompany } from '@dw/db';
 import type { ModelMessage, ToolSet } from '@dw/llm';
 import {
@@ -9,7 +15,7 @@ import {
   ProviderCallError,
   UsageNotRecordedError,
 } from '@dw/llm';
-import { runSkillTool, SKILL_TOOL_NAMES } from './skill-tools.ts';
+import { REPLY_PRIVATELY, runSkillTool, SKILL_TOOL_NAMES, TOOL_VISIBILITY } from './skill-tools.ts';
 
 export interface LoopLogger {
   readonly info: (details: object, message: string) => void;
@@ -25,6 +31,8 @@ export interface LoopInput {
   readonly messages: readonly ModelMessage[];
   readonly skills: readonly EffectiveSkill[];
   readonly tools: ToolSet;
+  /** A group Task: `reply_privately` is offered and answers may go privately (D9). */
+  readonly group?: boolean;
   /** When the Task started (process clock: only for the time limit). */
   readonly startedAtMs: number;
 }
@@ -40,13 +48,20 @@ export interface LoopDeps {
 }
 
 export type LoopResult =
-  | { readonly kind: 'answer'; readonly text: string; readonly steps: number }
+  | {
+      readonly kind: 'answer';
+      readonly text: string;
+      readonly steps: number;
+      /** Where the answer may go, decided in code (change add-channel-telegram D9). */
+      readonly visibility: Visibility;
+    }
   | {
       readonly kind: 'stopped';
       readonly reason: LimitReason | 'credit_exhausted';
       /** Text the model produced in its last step, sent along with the notice (D6). */
       readonly partialText: string;
       readonly steps: number;
+      readonly visibility: Visibility;
     }
   | { readonly kind: 'failed'; readonly steps: number }
   /** Not running any more (ended by the reaper): the caller must not reply. */
@@ -61,6 +76,10 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
   const now = deps.now ?? Date.now;
   const messages: ModelMessage[] = [...input.messages];
   const known = new Set<string>(SKILL_TOOL_NAMES);
+  // Labels of the data the Task has read, and whether the model asked to reply privately.
+  const read: Visibility[] = [];
+  let choice: Visibility | null = null;
+  const visibility = () => taskVisibility(read, choice);
   let steps = 0;
   let chargeVnd = 0;
   let partialText = '';
@@ -80,7 +99,8 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
         deps.limits,
         now(),
       );
-      if (limit) return { kind: 'stopped', reason: limit, partialText, steps };
+      if (limit)
+        return { kind: 'stopped', reason: limit, partialText, steps, visibility: visibility() };
 
       let result: Awaited<ReturnType<Gateway['generate']>>;
       try {
@@ -99,10 +119,22 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
         if (deadline.signal.aborted) {
           // Not charged by us; the provider may have billed it (design Risks).
           deps.logger.warn(log, 'model call aborted');
-          return { kind: 'stopped', reason: 'max_seconds', partialText, steps };
+          return {
+            kind: 'stopped',
+            reason: 'max_seconds',
+            partialText,
+            steps,
+            visibility: visibility(),
+          };
         }
         if (error instanceof CreditExhaustedError) {
-          return { kind: 'stopped', reason: 'credit_exhausted', partialText, steps };
+          return {
+            kind: 'stopped',
+            reason: 'credit_exhausted',
+            partialText,
+            steps,
+            visibility: visibility(),
+          };
         }
         if (error instanceof ModelNotPricedError) {
           deps.logger.warn(
@@ -126,7 +158,9 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
       );
       // The reaper ended this Task (heartbeat lost): stop at once, reply nothing (D9).
       if (!stillOurs) return { kind: 'lost', steps };
-      if (result.toolCalls.length === 0) return { kind: 'answer', text: result.text, steps };
+      if (result.toolCalls.length === 0) {
+        return { kind: 'answer', text: result.text, steps, visibility: visibility() };
+      }
 
       messages.push({
         role: 'assistant',
@@ -143,10 +177,20 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
       const outputs = await withCompany(deps.database, input.companyId, async (tx) => {
         const results = [];
         for (const call of result.toolCalls) {
+          if (input.group && call.toolName === REPLY_PRIVATELY.name) {
+            // The model may make the answer more private, never less (D9).
+            choice = 'private';
+            results.push({ call, output: { ok: true, text: REPLY_PRIVATELY.result } });
+            continue;
+          }
           // A tool outside the list built in code is never run (spec "Tool do code quyết định").
           const output = known.has(call.toolName)
             ? await runSkillTool(tx, input.skills, call.toolName, call.input)
             : await runSkillTool(tx, input.skills, '', call.input);
+          // Only data actually returned counts; the label comes from code, by tool.
+          if (output.ok && known.has(call.toolName)) {
+            read.push(TOOL_VISIBILITY[call.toolName as keyof typeof TOOL_VISIBILITY]);
+          }
           results.push({ call, output });
         }
         return results;
