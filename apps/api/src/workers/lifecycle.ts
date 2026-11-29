@@ -19,6 +19,7 @@ import {
   workers,
 } from '@dw/db';
 import { eq, sql } from '@dw/db/drizzle';
+import type { ChannelQueue } from '@dw/db/queue';
 import { denied, notFound, type Outcome, ok, rejected } from '../org/outcome.ts';
 import { type FreshActor, workerActor } from './people.ts';
 import {
@@ -78,6 +79,8 @@ export async function transitionWorker(
   id: string,
   input: TransitionRequest,
   now: Date,
+  /** Chat-app jobs: the worker's bots leave their groups on offboarding (add-channel-telegram). */
+  channels?: ChannelQueue,
 ): Promise<Outcome<{ id: string; status: WorkerStatus }>> {
   const decided = await decide(tx, member, id, input.event, input);
   if (!decided.ok) return decided;
@@ -137,7 +140,7 @@ export async function transitionWorker(
   );
   if (to === 'active' && input.event === 'activate')
     await onWorkerActivated(tx, id, actor.memberId);
-  if (to === 'offboarded') await onWorkerOffboarded(tx, id);
+  if (to === 'offboarded') await onWorkerOffboarded(tx, id, channels);
   return ok({ id, status: to });
 }
 

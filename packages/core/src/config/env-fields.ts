@@ -40,4 +40,6 @@ export const envFields = {
   host: z.string().min(1),
   logLevel: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   nodeEnv: z.enum(['development', 'test', 'production']).default('development'),
+  /** Telegram Bot API root; tests point it at the fake Bot API (add-channel-telegram D13). */
+  telegramApiRoot: z.url({ protocol: /^https?$/ }).default('https://api.telegram.org'),
 } as const;

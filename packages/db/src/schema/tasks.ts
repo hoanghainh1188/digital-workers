@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { chatGroups, workerChannels } from './channels.ts';
 import { companies, members } from './tenancy.ts';
 import { workers } from './workers.ts';
 
@@ -36,6 +37,14 @@ export const taskStatus = pgEnum('task_status', [
   'cancelled',
 ]);
 export const taskMessageRole = pgEnum('task_message_role', ['user', 'worker', 'notice']);
+/** Where a conversation lives (change add-channel-telegram, design D4). */
+export const conversationKind = pgEnum('chat_conversation_kind', ['web', 'telegram', 'zalo']);
+/** Whether a message reached the chat app (design D1a, 0.2 #159). NULL for web / user rows. */
+export const deliveryStatus = pgEnum('task_message_delivery_status', [
+  'pending',
+  'delivered',
+  'failed',
+]);
 
 /** Why a Task ended as stopped / failed / cancelled (design D5, D6, D9). */
 export const STOP_REASONS = [
@@ -55,7 +64,10 @@ export type StopReason = (typeof STOP_REASONS)[number];
 
 const createdAt = timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
-/** One open conversation per (worker, member); "Cuộc trò chuyện mới" closes it (0.2 #126). */
+/**
+ * One open direct conversation per (worker, member, kind); "Cuộc trò chuyện mới" closes it
+ * (0.2 #126). A Telegram group has one open conversation with member_id NULL (design D4).
+ */
 export const chatConversations = pgTable(
   'chat_conversations',
   {
@@ -64,8 +76,14 @@ export const chatConversations = pgTable(
       .notNull()
       .references(() => companies.id),
     workerId: uuid('worker_id').notNull(),
-    memberId: uuid('member_id').notNull(),
+    /** NULL only for a group conversation (chat_group_id set). */
+    memberId: uuid('member_id'),
     status: conversationStatus('status').notNull().default('open'),
+    kind: conversationKind('kind').notNull().default('web'),
+    /** Bot channels only: the bot and the chat id on the chat app. */
+    workerChannelId: uuid('worker_channel_id'),
+    externalChatId: text('external_chat_id'),
+    chatGroupId: uuid('chat_group_id'),
     createdAt,
     closedAt: timestamp('closed_at', { withTimezone: true }),
   },
@@ -81,9 +99,33 @@ export const chatConversations = pgTable(
       columns: [table.companyId, table.memberId],
       foreignColumns: [members.companyId, members.id],
     }),
-    uniqueIndex('chat_conversations_one_open_uq')
-      .on(table.companyId, table.workerId, table.memberId)
-      .where(sql`${table.status} = 'open'`),
+    foreignKey({
+      name: 'chat_conversations_company_channel_fk',
+      columns: [table.companyId, table.workerChannelId],
+      foreignColumns: [workerChannels.companyId, workerChannels.id],
+    }),
+    foreignKey({
+      name: 'chat_conversations_company_group_fk',
+      columns: [table.companyId, table.chatGroupId],
+      foreignColumns: [chatGroups.companyId, chatGroups.id],
+    }),
+    // Replaces chat_conversations_one_open_uq (design D4): the running release only opens
+    // web conversations, which this index still keeps to one per (worker, member).
+    uniqueIndex('chat_conversations_one_open_direct_uq')
+      .on(table.companyId, table.workerId, table.memberId, table.kind)
+      .where(sql`${table.status} = 'open' AND ${table.chatGroupId} IS NULL`),
+    uniqueIndex('chat_conversations_one_open_group_uq')
+      .on(table.companyId, table.chatGroupId)
+      .where(sql`${table.status} = 'open' AND ${table.chatGroupId} IS NOT NULL`),
+    check(
+      'chat_conversations_shape',
+      sql`CASE ${table.kind}
+        WHEN 'web' THEN ${table.memberId} IS NOT NULL AND ${table.workerChannelId} IS NULL
+          AND ${table.externalChatId} IS NULL AND ${table.chatGroupId} IS NULL
+        ELSE ${table.workerChannelId} IS NOT NULL AND ${table.externalChatId} IS NOT NULL
+          AND ((${table.chatGroupId} IS NULL) = (${table.memberId} IS NOT NULL))
+      END`,
+    ),
     check(
       'chat_conversations_closed_at_matches',
       sql`(${table.status} = 'closed') = (${table.closedAt} IS NOT NULL)`,
@@ -185,6 +227,14 @@ export const taskMessages = pgTable(
     /** Set by the web for messages it sends, so a resend is recognised (0.2 #135). */
     clientMessageId: uuid('client_message_id'),
     content: text('content').notNull(),
+    /** Who wrote a `user` message in a group conversation (design D10). */
+    senderMemberId: uuid('sender_member_id'),
+    /** The chat app's message id: replies and "reply to the bot" detection (design D6). */
+    externalMessageId: text('external_message_id'),
+    deliveryStatus: deliveryStatus('delivery_status'),
+    /** The chat app's error code, never message content (design D1a). */
+    deliveryError: text('delivery_error'),
+    deliveryAttempts: integer('delivery_attempts').notNull().default(0),
     // Taken when the row is written (after the conversation lock), not at transaction
     // start, so created_at follows seq.
     createdAt: timestamp('created_at', { withTimezone: true })
@@ -214,6 +264,19 @@ export const taskMessages = pgTable(
       table.seq,
     ),
     index('task_messages_company_task_idx').on(table.companyId, table.taskId),
+    foreignKey({
+      name: 'task_messages_company_sender_fk',
+      columns: [table.companyId, table.senderMemberId],
+      foreignColumns: [members.companyId, members.id],
+    }),
+    // The reaper looks only at sends still in flight (design D1a).
+    index('task_messages_delivery_pending_idx')
+      .on(table.createdAt)
+      .where(sql`${table.deliveryStatus} = 'pending'`),
+    check(
+      'task_messages_delivery_only_outgoing',
+      sql`${table.deliveryStatus} IS NULL OR ${table.role} <> 'user'`,
+    ),
     check('task_messages_content_length', sql`char_length(${table.content}) BETWEEN 1 AND 8000`),
     check(
       'task_messages_client_id_only_user',

@@ -1,0 +1,17 @@
+{
+  "update_id": 10,
+  "message": {
+    "message_id": 1,
+    "from": {
+      "id": 5001,
+      "is_bot": false,
+      "first_name": "Lan",
+      "last_name": "Nguyễn",
+      "username": "lannguyen"
+    },
+    "chat": { "id": 5001, "type": "private" },
+    "date": 1764387000,
+    "text": "Báo giá 20 thùng nước",
+    "new_field_from_future_bot_api": true
+  }
+}

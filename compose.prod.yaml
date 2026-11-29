@@ -71,6 +71,8 @@ services:
       # Secrets and platform admin (add-llm-gateway-and-credit).
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
       PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
+      # Telegram webhooks are set to ${PUBLIC_URL}/webhooks/telegram/<id> (add-channel-telegram).
+      PUBLIC_BASE_URL: ${PUBLIC_URL}
     depends_on:
       migrate: { condition: service_completed_successfully }
 

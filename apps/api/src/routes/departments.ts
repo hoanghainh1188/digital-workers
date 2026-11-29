@@ -1,5 +1,6 @@
 import { can, departmentInput, departmentPatchInput } from '@dw/core';
 import { type Database, withCompany } from '@dw/db';
+import type { ChannelQueue } from '@dw/db/queue';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -17,6 +18,8 @@ export type OrgRouteDeps = {
   readonly database: Database;
   readonly guards: Guards;
   readonly audit: AuditWriter;
+  /** Chat-app jobs (change add-channel-telegram): offboarding makes bots leave groups. */
+  readonly channelsConfig?: { readonly queue: ChannelQueue };
 };
 
 const idParams = z.object({ id: z.string() });

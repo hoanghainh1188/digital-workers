@@ -41,7 +41,10 @@ export const PERMISSIONS = {
   'skill.approve': ownerAdmin,
   'skill.assign': ownDept,
   'task.assign': { owner: 'all', admin: 'all', manager: 'own-department', member: 'assigned' },
+  // Bot, webhook, groups (change add-channel-telegram, 0.2 #147).
   'channel.connect': ownerAdmin,
+  // A member links / unlinks their own chat account (0.2 #149).
+  'channel.link': { owner: 'all', admin: 'all', manager: 'all', member: 'all' },
   'credit.topup': { owner: 'all', admin: false, manager: false, member: false },
   'credit.view': ownerAdmin,
   'payroll.view': ownDept,

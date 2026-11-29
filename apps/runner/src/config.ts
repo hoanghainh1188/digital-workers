@@ -31,6 +31,8 @@ export const runnerConfigSchema = z.object({
   SMTP_URL: z.url({ protocol: /^smtps?$/ }),
   MAIL_FROM: z.string().min(3),
   WEB_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
+  /** Sends worker answers through each worker's bot (change add-channel-telegram D1). */
+  TELEGRAM_API_ROOT: envFields.telegramApiRoot,
   WORKER_MODEL: workerModel,
   RUNNER_CONCURRENCY: positiveInt(4, 64),
   TASK_MAX_STEPS: positiveInt(12, 100),

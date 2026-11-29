@@ -55,4 +55,48 @@ describe('evaluateIntake (design D5)', () => {
       access: 'forbidden',
     });
   });
+
+  describe('on a chat app (channel real, change add-channel-telegram D7)', () => {
+    const real = { ...base, channel: 'real' } as const;
+
+    it('an active worker with an assigned member accepts', () => {
+      expect(evaluateIntake(real)).toEqual({ kind: 'accept' });
+    });
+
+    it('a probation worker answers "web chat only", even to a tester (#146)', () => {
+      expect(evaluateIntake({ ...real, workerStatus: 'probation', access: 'ok' })).toEqual({
+        kind: 'notice',
+        notice: 'worker_probation_web_only',
+      });
+      expect(evaluateIntake({ ...real, workerStatus: 'probation', access: 'not_tester' })).toEqual({
+        kind: 'notice',
+        notice: 'worker_probation_web_only',
+      });
+    });
+
+    it('a draft worker answers "chưa bắt đầu làm việc"', () => {
+      expect(evaluateIntake({ ...real, workerStatus: 'draft', access: 'draft' })).toEqual({
+        kind: 'notice',
+        notice: 'worker_draft',
+      });
+    });
+
+    it('no access is a "chưa được giao việc" notice, before the worker state', () => {
+      expect(evaluateIntake({ ...real, access: 'forbidden', workerStatus: 'suspended' })).toEqual({
+        kind: 'notice',
+        notice: 'not_assigned',
+      });
+    });
+
+    it('suspended, no credit and no budget behave as in web chat', () => {
+      expect(evaluateIntake({ ...real, workerStatus: 'suspended' })).toEqual({
+        kind: 'notice',
+        notice: 'worker_suspended',
+      });
+      expect(evaluateIntake({ ...real, balanceVnd: 0 })).toEqual({
+        kind: 'notice',
+        notice: 'credit_exhausted',
+      });
+    });
+  });
 });

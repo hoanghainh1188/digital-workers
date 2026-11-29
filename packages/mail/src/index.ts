@@ -6,6 +6,8 @@ export {
   type SentEmail,
 } from './mailer.ts';
 export {
+  botTokenRevokedTemplate,
+  chatGroupsPendingTemplate,
   escapeHtml,
   exhaustedCreditTemplate,
   formatVnd,

@@ -18,6 +18,10 @@ export interface ChatMessage {
   readonly role: MessageRole;
   readonly content: string;
   readonly clientMessageId: string | null;
+  /** Group conversations: who wrote a `user` message (change add-channel-telegram D10). */
+  readonly senderMemberId: string | null;
+  /** The chat app's message id (replies go to it, design D6). */
+  readonly externalMessageId: string | null;
   readonly createdAt: Date;
 }
 
@@ -38,6 +42,8 @@ const messageColumns = {
   role: taskMessages.role,
   content: taskMessages.content,
   clientMessageId: taskMessages.clientMessageId,
+  senderMemberId: taskMessages.senderMemberId,
+  externalMessageId: taskMessages.externalMessageId,
   createdAt: taskMessages.createdAt,
 };
 
@@ -115,6 +121,8 @@ async function findOpen(tx: CompanyTx, workerId: string, memberId: string) {
         eq(chatConversations.workerId, workerId),
         eq(chatConversations.memberId, memberId),
         eq(chatConversations.status, 'open'),
+        // Web chat only: the same member may also have a Telegram conversation (design D4).
+        eq(chatConversations.kind, 'web'),
       ),
     );
   return row ?? null;
@@ -127,6 +135,12 @@ export interface NewMessage {
   readonly role: MessageRole;
   readonly content: string;
   readonly clientMessageId?: string | null;
+  /** Group conversations: who wrote a `user` message (change add-channel-telegram D10). */
+  readonly senderMemberId?: string | null;
+  /** The chat app's id of a received message (D6). */
+  readonly externalMessageId?: string | null;
+  /** Outgoing messages to a chat app start `pending` (D1a). */
+  readonly deliveryStatus?: 'pending' | 'delivered' | 'failed' | null;
 }
 
 /**
@@ -147,6 +161,9 @@ export async function insertMessage(
       role: message.role,
       content: message.content,
       clientMessageId: message.clientMessageId ?? null,
+      senderMemberId: message.senderMemberId ?? null,
+      externalMessageId: message.externalMessageId ?? null,
+      deliveryStatus: message.deliveryStatus ?? null,
     })
     .onConflictDoNothing({
       target: [taskMessages.companyId, taskMessages.conversationId, taskMessages.clientMessageId],

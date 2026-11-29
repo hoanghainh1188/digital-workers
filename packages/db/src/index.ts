@@ -1,4 +1,21 @@
 export {
+  type BotChannelKind,
+  type ChannelCleanupResult,
+  type ConversationChannel,
+  channelCleanup,
+  channelForSend,
+  conversationChannel,
+  type DeliveryUpdate,
+  directConversationFor,
+  markChannelError,
+  memberName,
+  pendingMessages,
+  setDelivery,
+  type WebhookChannel,
+  type WorkerChannelStatus,
+  workerChannelForWebhook,
+} from './channels.ts';
+export {
   CHAT_EVENTS_CHANNEL,
   type ChatEvent,
   type ChatMessage,

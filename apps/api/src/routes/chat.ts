@@ -118,7 +118,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
     const row = isUuid(id)
       ? await withCompany(database, member.companyId, (tx) => conversationById(tx, id))
       : null;
-    if (!row || row.memberId !== member.memberId) {
+    if (row?.kind !== 'web' || row.memberId !== member.memberId) {
       await guards.notFound(request, reply, 'chat_conversation', id);
       return null;
     }

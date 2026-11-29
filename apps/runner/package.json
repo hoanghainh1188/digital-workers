@@ -16,6 +16,7 @@
     "@dw/db": "workspace:*",
     "@dw/llm": "workspace:*",
     "@dw/mail": "workspace:*",
+    "grammy": "^1.48.0",
     "zod": "^4"
   },
   "devDependencies": {

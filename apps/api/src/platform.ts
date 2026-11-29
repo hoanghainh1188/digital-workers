@@ -1,9 +1,9 @@
 import { grantTrial, type Notifier } from '@dw/billing';
 import { createBudgetAlerter } from '@dw/channels';
-import { describeError } from '@dw/core';
+import { DEFAULT_COALESCE_WINDOW, deriveLinkKey, describeError } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { type Database, memberForUser, messageById, recordAudit, withCompany } from '@dw/db';
-import type { TaskQueue } from '@dw/db/queue';
+import type { ChannelQueue, TaskQueue } from '@dw/db/queue';
 import {
   createProviderKeyStore,
   type KeyCheck,
@@ -21,6 +21,7 @@ import {
   isPlatformAdminEmail,
   readSessionUser,
 } from './auth/index.ts';
+import { createReplyThrottle } from './channels/webhook.ts';
 import { createChatHub } from './chat/hub.ts';
 import { type ApiConfig, googleCredentials } from './config.ts';
 import { emailNotifier } from './credit/notifier.ts';
@@ -54,6 +55,15 @@ export type PlatformOptions = {
   /** Web chat messages per member. Default: 20 per minute (0.2 #133). */
   readonly chatSendLimit?: RequestLimit;
   readonly chatRecheckMs?: number;
+  /** Chat-app jobs: pg-boss in production, a recording queue in tests (add-channel-telegram). */
+  readonly channelQueue: ChannelQueue;
+  /** PUBLIC_BASE_URL and TELEGRAM_API_ROOT (design D3, D13). */
+  readonly channels?: {
+    readonly publicBaseUrl?: string;
+    readonly telegramApiRoot?: string;
+    /** Gap between fixed replies to one unlinked person (default 30 s; tests use 0). */
+    readonly linkReplyGapMs?: number;
+  };
 };
 
 /** Wires auth, request context, guards and services for `buildApp` (main and tests). */
@@ -79,9 +89,16 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
   const touchLastSeen = createLastSeenTracker(database);
   const audit: AuditWriter = (companyId, event) =>
     withCompany(database, companyId, (tx) => recordAudit(tx, event));
-  const keys =
-    options.keys ??
-    createProviderKeyStore({ database, box: createSecretBox(config.ENCRYPTION_KEY) });
+  const secrets = createSecretBox(config.ENCRYPTION_KEY);
+  const keys = options.keys ?? createProviderKeyStore({ database, box: secrets });
+  const onBudgetExhausted = createBudgetAlerter({
+    database,
+    mailer: options.mailer,
+    webOrigin: config.WEB_ORIGIN,
+    logger: options.logger,
+  });
+  const onQueueError = (error: unknown) =>
+    options.logger.error({ error: describeError(error) }, 'task job not sent');
   const verifyKey =
     options.verifyKey ??
     ((provider, apiKey): Promise<KeyCheck> => verifyProviderKey(provider, apiKey));
@@ -115,14 +132,8 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
     chat: {
       queue: options.chatQueue,
       sendLimit: options.chatSendLimit ?? { max: 20, windowMs: 60_000 },
-      onBudgetExhausted: createBudgetAlerter({
-        database,
-        mailer: options.mailer,
-        webOrigin: config.WEB_ORIGIN,
-        logger: options.logger,
-      }),
-      onQueueError: (error: unknown) =>
-        options.logger.error({ error: describeError(error) }, 'task job not sent'),
+      onBudgetExhausted,
+      onQueueError,
       hub: createChatHub({
         readMessage: (companyId, messageId) =>
           withCompany(database, companyId, (tx) => messageById(tx, messageId)),
@@ -130,6 +141,24 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
           options.logger.error({ error: describeError(error) }, 'chat push failed'),
       }),
       recheckMs: options.chatRecheckMs,
+    },
+    channelsConfig: {
+      secrets,
+      apiRoot: options.channels?.telegramApiRoot ?? 'https://api.telegram.org',
+      publicBaseUrl: options.channels?.publicBaseUrl,
+      queue: options.channelQueue,
+      webhook: {
+        database,
+        window: DEFAULT_COALESCE_WINDOW,
+        queue: options.chatQueue,
+        channels: options.channelQueue,
+        linkKey: deriveLinkKey(config.ENCRYPTION_KEY),
+        linkReplies: createReplyThrottle(options.channels?.linkReplyGapMs ?? 30_000),
+        logger: options.logger,
+        now: options.now,
+        onBudgetExhausted,
+        onQueueError,
+      },
     },
     resolveContext: async (headers) => {
       const user = await readSessionUser(auth, headers);

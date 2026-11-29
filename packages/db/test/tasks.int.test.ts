@@ -219,7 +219,8 @@ describe('task and chat tables (dw_app, design D1, D2)', () => {
           }),
         ),
       );
-      expect(message).toMatch(/chat_conversations_one_open_uq/);
+      // Renamed by migration 0009 (change add-channel-telegram, design D4).
+      expect(message).toMatch(/chat_conversations_one_open_direct_uq/);
     });
 
     it('a stopped Task must say why', async () => {

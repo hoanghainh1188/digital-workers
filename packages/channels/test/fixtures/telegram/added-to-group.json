@@ -1,0 +1,16 @@
+{
+  "update_id": 14,
+  "my_chat_member": {
+    "chat": { "id": -1007777, "type": "group", "title": "Nhóm lạ" },
+    "from": { "id": 6001, "is_bot": false, "first_name": "Người", "last_name": "Lạ" },
+    "date": 1764387000,
+    "old_chat_member": {
+      "status": "left",
+      "user": { "id": 900, "is_bot": true, "first_name": "Minh" }
+    },
+    "new_chat_member": {
+      "status": "member",
+      "user": { "id": 900, "is_bot": true, "first_name": "Minh" }
+    }
+  }
+}

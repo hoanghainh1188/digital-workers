@@ -1,0 +1,11 @@
+{
+  "update_id": 16,
+  "message": {
+    "message_id": 5,
+    "from": { "id": 5001, "is_bot": false, "first_name": "Lan" },
+    "chat": { "id": 5001, "type": "private" },
+    "date": 1764387000,
+    "photo": [{ "file_id": "x", "file_unique_id": "y", "width": 90, "height": 90 }],
+    "caption": "giá cái này"
+  }
+}

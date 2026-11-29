@@ -46,7 +46,7 @@ Khi gắn hoặc kiểm tra lại bot, hệ thống SHALL báo nếu bot chưa t
 - **THEN** bot vẫn được gắn và phản hồi có cảnh báo hướng dẫn tắt privacy mode bằng BotFather
 
 ### Requirement: Gỡ bot
-Owner và Admin SHALL gỡ được bot của worker. Gỡ bot MUST xoá webhook phía Telegram, xoá token đã lưu và đưa kênh sang trạng thái đã gỡ; tin tới sau đó MUST NOT được xử lý.
+Owner và Admin SHALL gỡ được bot của worker. Gỡ bot MUST cho bot rời các nhóm của nó, xoá webhook phía Telegram, xoá token đã lưu và đưa kênh sang trạng thái đã gỡ; tin tới sau đó MUST NOT được xử lý.
 
 #### Scenario: Gỡ bot
 - **WHEN** Admin gỡ bot Telegram của worker
@@ -85,6 +85,17 @@ Telegram gửi lại một update nhiều lần SHALL chỉ được xử lý m�
 #### Scenario: Lỗi khi xử lý update
 - **WHEN** xử lý một update bị lỗi giữa chừng (vd. DB mất kết nối)
 - **THEN** webhook trả 5xx, không có gì được lưu kể cả dấu đã nhận, và khi Telegram gửi lại thì update được xử lý như lần đầu
+
+### Requirement: Update lỗi không chặn bot
+Một update xử lý lỗi SHALL được Telegram gửi lại; sau 5 lần lỗi, update đó MUST bị bỏ (trả 200, ghi log không nội dung) để các update sau của bot không phải chờ. Ký tự U+0000 trong văn bản, tên nhóm, tên người MUST bị bỏ, không làm update lỗi (0.2 #165).
+
+#### Scenario: Tin có ký tự U+0000
+- **WHEN** người đã ghép gửi tin "Báo\u0000 giá" cho bot
+- **THEN** tin được lưu là "Báo giá" và xử lý bình thường
+
+#### Scenario: Update lỗi mãi
+- **WHEN** một update lỗi khi xử lý 5 lần liên tiếp
+- **THEN** lần gửi thứ 6 nhận 200, update bị bỏ kèm log `telegram update dead_letter`, và update sau của bot được xử lý
 
 ### Requirement: Người giao việc trên Telegram
 Tin 1:1 hay tin gửi cho worker trong nhóm SHALL chỉ tạo `Task` khi người gửi đã ghép tài khoản và có quyền giao việc cho worker như ở web chat. Người đã ghép mà không có quyền MUST nhận câu "Bạn chưa được giao việc cho …", không có `Task`.
@@ -172,11 +183,15 @@ Người chưa ghép tài khoản gọi bot trong nhóm đã đăng ký SHALL nh
 - **THEN** bot trả câu chưa đọc được file và không có `Task`
 
 ### Requirement: Theo dõi việc gửi tin
-Mỗi tin worker gửi lên Telegram SHALL có trạng thái gửi: chờ gửi, đã gửi hoặc gửi lỗi. Telegram từ chối hẳn (người dùng chặn bot, chat không còn, token chết) hoặc vẫn lỗi sau số lần thử lại cho phép MUST làm tin sang gửi lỗi và ghi log (không nội dung), không thử lại vô hạn, không chạy lại `Task`, không trừ credit thêm.
+Mỗi tin worker gửi lên Telegram SHALL có trạng thái gửi: chờ gửi, đã gửi hoặc gửi lỗi. Chỉ lỗi quá tải (429) và lỗi chắc chắn chưa tới Telegram (không kết nối được) SHALL được gửi lại. Lỗi khác — kể cả hết giờ chờ và lỗi 5xx, khi Telegram có thể đã nhận tin — MUST làm tin sang gửi lỗi, không gửi lại, để không có tin trùng (0.2 #164). Gửi lỗi MUST được ghi log (không nội dung), không chạy lại `Task`, không trừ credit thêm.
 
 #### Scenario: Telegram từ chối gửi câu trả lời
 - **WHEN** worker trả lời một người đã chặn bot và Telegram trả lỗi 403
 - **THEN** tin sang gửi lỗi sau đúng một lần gửi, `Task` không chạy lại và có log lỗi gửi kèm id tin
+
+#### Scenario: Telegram lỗi 5xx
+- **WHEN** worker trả lời và Telegram trả lỗi 502
+- **THEN** tin sang gửi lỗi sau đúng một lần gửi, người nhận không bao giờ nhận hai bản
 
 #### Scenario: Gửi thành công
 - **WHEN** worker trả lời và Telegram nhận tin

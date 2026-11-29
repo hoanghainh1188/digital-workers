@@ -2,6 +2,7 @@
 // business tables from ./index.ts and Better Auth tables only inside apps/api/src/auth/.
 export * from './auth.ts';
 export * from './billing.ts';
+export * from './channels.ts';
 export * from './skills.ts';
 export * from './tasks.ts';
 export * from './tenancy.ts';

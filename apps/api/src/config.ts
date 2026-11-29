@@ -43,8 +43,29 @@ export const apiConfigSchema = z
     ENCRYPTION_KEY: envFields.encryptionKey,
     /** Platform admins (design D10, 0.2 #076): not members of any company, TOTP required. */
     PLATFORM_ADMIN_EMAILS: emailList,
+    /**
+     * Public HTTPS origin Telegram posts webhooks to (change add-channel-telegram D3). Empty in
+     * development without a tunnel: connecting a bot is then refused with 503.
+     */
+    PUBLIC_BASE_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.url({ protocol: /^https?$/ }).optional(),
+    ),
+    TELEGRAM_API_ROOT: envFields.telegramApiRoot,
   })
   .superRefine((config, ctx) => {
+    // Telegram only posts webhooks to HTTPS (design D3).
+    if (
+      config.NODE_ENV === 'production' &&
+      config.PUBLIC_BASE_URL !== undefined &&
+      !config.PUBLIC_BASE_URL.startsWith('https://')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUBLIC_BASE_URL'],
+        message: 'must be an https:// URL in production',
+      });
+    }
     // Google needs both values or neither (design D10).
     const hasId = Boolean(config.GOOGLE_CLIENT_ID);
     const hasSecret = Boolean(config.GOOGLE_CLIENT_SECRET);

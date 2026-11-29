@@ -1,0 +1,11 @@
+{
+  "update_id": 17,
+  "edited_message": {
+    "message_id": 1,
+    "from": { "id": 5001, "is_bot": false, "first_name": "Lan" },
+    "chat": { "id": 5001, "type": "private" },
+    "date": 1764387000,
+    "edit_date": 1764387100,
+    "text": "Báo giá 30 thùng"
+  }
+}

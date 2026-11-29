@@ -23,7 +23,15 @@ const queue = startQueueInBackground({
   connectionString: config.DATABASE_URL,
   onError: (error) => logger.error({ error: describeError(error) }, 'queue error'),
 });
-const platform = createPlatform({ config, database, mailer, logger, chatQueue: queue.queue });
+const platform = createPlatform({
+  config,
+  database,
+  mailer,
+  logger,
+  chatQueue: queue.queue,
+  channelQueue: queue.channels,
+  channels: { publicBaseUrl: config.PUBLIC_BASE_URL, telegramApiRoot: config.TELEGRAM_API_ROOT },
+});
 // Runner → api events for web chat (design D3): one dedicated LISTEN connection.
 const listener = startChatListener({
   connectionString: config.DATABASE_URL,
