@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { type FakeTelegram, startFakeTelegram } from '@dw/channels/testing-telegram';
+import { deriveLinkKey, formatLinkCode, linkCodeFor } from '@dw/core';
 import type { ChannelQueue } from '@dw/db/queue';
 import { Api } from 'grammy';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -8,6 +9,7 @@ import {
   type Harness,
   makeApp,
   startHarness,
+  TEST_ENCRYPTION_KEY,
   WEB_ORIGIN,
 } from './support/harness.ts';
 import { call, type OrgTenant, seedOrg, sqlIn } from './support/org.ts';
@@ -831,6 +833,166 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
       });
       expect(await count(a, 'tasks', 'worker_id = $1', [bot.workerId])).toBe(0);
       expect((await notices(a, bot.workerId))[0]?.content).toContain('chưa đọc được file');
+    });
+  });
+
+  describe('linking accounts (5.1)', () => {
+    const key = deriveLinkKey(TEST_ENCRYPTION_KEY);
+
+    /** The unlinked person messages the bot; returns the code the bot would show. */
+    async function codeFor(bot: Bot, telegramId: number): Promise<string> {
+      t.channelQueue.jobs.length = 0;
+      await post(bot, direct(telegramId, 'xin chào'));
+      const job = t.channelQueue.jobs.find((j) => j.kind === 'link_instructions');
+      if (job?.kind !== 'link_instructions' || !job.codeId) throw new Error('no code made');
+      return formatLinkCode(linkCodeFor(key, job.codeId));
+    }
+
+    const preview = (cookie: string, code: string) =>
+      call(app(), 'POST', '/api/me/channel-links/preview', cookie, { code });
+    const linkWith = (cookie: string, code: string) =>
+      call(app(), 'POST', '/api/me/channel-links', cookie, { code });
+    const del = (url: string, cookie: string) =>
+      app().inject({ method: 'DELETE', url, headers: { origin: WEB_ORIGIN, cookie } });
+
+    it('preview shows the Telegram name; linking stores it, confirms on Telegram and the next message is work', async () => {
+      const bot = await connect(a);
+      const code = await codeFor(bot, 5601);
+      const shown = await preview(a.manager.cookie, code.toLowerCase());
+      expect(shown.statusCode).toBe(200);
+      expect(shown.json()).toMatchObject({ kind: 'telegram', displayName: 'Lan' });
+      t.channelQueue.jobs.length = 0;
+      const res = await linkWith(a.manager.cookie, code);
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ kind: 'telegram', displayName: 'Lan' });
+      expect(t.channelQueue.jobs).toEqual([
+        expect.objectContaining({ kind: 'link_confirmed', identityId: res.json().id }),
+      ]);
+      const audit = await auditEventsOf(harness, a.companyId);
+      expect(
+        audit.some(
+          (e) => e.action === 'channel_identity.linked' && e.target_id === a.manager.memberId,
+        ),
+      ).toBe(true);
+      await post(bot, direct(5601, 'Báo giá 20 thùng'));
+      expect(await count(a, 'tasks', 'worker_id = $1', [bot.workerId])).toBe(1);
+    });
+
+    it('a used or expired code → 400', async () => {
+      const bot = await connect(a);
+      const code = await codeFor(bot, 5602);
+      expect((await linkWith(a.manager.cookie, code)).statusCode).toBe(201);
+      const again = await linkWith(a.admin.cookie, code);
+      expect(again.statusCode).toBe(400);
+      expect(again.json().error.code).toBe('CODE_INVALID');
+      const late = await codeFor(bot, 5612);
+      await sqlIn(
+        harness,
+        a.companyId,
+        "update channel_link_codes set expires_at = now() - interval '1 second' where external_user_id = '5612'",
+      );
+      expect((await linkWith(a.admin.cookie, late)).statusCode).toBe(400);
+    });
+
+    it('10 wrong codes in an hour → the 11th try is 429, even with a right code', async () => {
+      // Company B's Trưởng phòng: nobody else's attempts count against them.
+      const bot = await connect(b);
+      const code = await codeFor(bot, 5603);
+      for (let i = 0; i < 10; i += 1) {
+        expect((await linkWith(b.manager.cookie, 'ZZZZ-ZZZZ')).statusCode).toBe(400);
+      }
+      const blocked = await linkWith(b.manager.cookie, code);
+      expect(blocked.statusCode).toBe(429);
+      expect(await count(b, 'channel_identities', "external_user_id = '5603'")).toBe(0);
+    });
+
+    it('a Telegram account already linked to someone else → 409, both links unchanged', async () => {
+      const bot = await connect(a);
+      await link(a, a.owner.memberId, 5604);
+      // A code made earlier, before the owner linked it.
+      const id = (
+        await sqlIn(
+          harness,
+          a.companyId,
+          `insert into channel_link_codes (company_id, worker_channel_id, kind, external_user_id, display_name, code_hash, expires_at)
+         values ($1, $2, 'telegram', '5604', 'Chủ', '\\x00', now() + interval '5 minutes') returning id`,
+          [a.companyId, bot.channelId],
+        )
+      )[0]?.id as string;
+      const code = linkCodeFor(key, id);
+      const { linkCodeHash } = await import('@dw/core');
+      await sqlIn(
+        harness,
+        a.companyId,
+        'update channel_link_codes set code_hash = $1 where id = $2',
+        [linkCodeHash(code), id],
+      );
+      const res = await linkWith(a.admin.cookie, code);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe('ACCOUNT_TAKEN');
+      const [owner] = await sqlIn(
+        harness,
+        a.companyId,
+        "select member_id from channel_identities where external_user_id = '5604'",
+      );
+      expect(owner?.member_id).toBe(a.owner.memberId);
+    });
+
+    it("a new account replaces the member's old one", async () => {
+      const bot = await connect(a);
+      await link(a, a.accountingManager.memberId, 5605);
+      expect(
+        (await linkWith(a.accountingManager.cookie, await codeFor(bot, 5615))).statusCode,
+      ).toBe(201);
+      const rows = await sqlIn(
+        harness,
+        a.companyId,
+        'select external_user_id from channel_identities where member_id = $1',
+        [a.accountingManager.memberId],
+      );
+      expect(rows).toEqual([{ external_user_id: '5615' }]);
+    });
+
+    it("company A's code cannot be used in company B; an account linked in A is a stranger to B's bot", async () => {
+      const botA = await connect(a);
+      const code = await codeFor(botA, 5606);
+      expect((await linkWith(b.member.cookie, code)).statusCode).toBe(400);
+      expect((await linkWith(a.member.cookie, code)).statusCode).toBe(201);
+      const botB = await connect(b);
+      t.channelQueue.jobs.length = 0;
+      await post(botB, direct(5606, 'báo giá'));
+      expect(t.channelQueue.jobs.map((j) => j.kind)).toEqual(['link_instructions']);
+      expect(await count(b, 'tasks')).toBe(0);
+    });
+
+    it('self-unlink → the next message gets a new code; locked rules stay in code', async () => {
+      const bot = await connect(a);
+      const linked = await linkWith(a.manager.cookie, await codeFor(bot, 5607));
+      const list = await call(app(), 'GET', '/api/me/channel-links', a.manager.cookie);
+      expect(list.json().links.map((l: { id: string }) => l.id)).toContain(linked.json().id);
+      expect(
+        (await del(`/api/me/channel-links/${linked.json().id}`, a.manager.cookie)).statusCode,
+      ).toBe(204);
+      t.channelQueue.jobs.length = 0;
+      await post(bot, direct(5607, 'báo giá'));
+      expect(t.channelQueue.jobs.map((j) => j.kind)).toEqual(['link_instructions']);
+    });
+
+    it("Nhân viên cannot see others' links; Admin can and removes them; other company → 404", async () => {
+      const bot = await connect(a);
+      const linked = await linkWith(a.accountingManager.cookie, await codeFor(bot, 5608));
+      const url = `/api/members/${a.accountingManager.memberId}/channel-links`;
+      expect((await call(app(), 'GET', url, a.member.cookie)).statusCode).toBe(403);
+      const seen = await call(app(), 'GET', url, a.admin.cookie);
+      expect(seen.json().links).toHaveLength(1);
+      expect((await del(`${url}/${linked.json().id}`, b.admin.cookie)).statusCode).toBe(404);
+      expect((await del(`${url}/${linked.json().id}`, a.admin.cookie)).statusCode).toBe(204);
+      const audit = await auditEventsOf(harness, a.companyId);
+      expect(
+        audit.some(
+          (e) => e.action === 'channel_identity.unlinked' && e.actor_member_id === a.admin.memberId,
+        ),
+      ).toBe(true);
     });
   });
 });

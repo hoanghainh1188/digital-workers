@@ -37,7 +37,7 @@
 
 ## 5. API: ghép tài khoản
 
-- [ ] 5.1 `POST /api/me/channel-links/preview`, `POST /api/me/channel-links`, `GET /api/me/channel-links`, `DELETE /api/me/channel-links/:id`, `DELETE /api/members/:id/channel-links/:linkId` (D5); verify test tích hợp: ghép thành công + job xác nhận, mã hết hạn / đã dùng 400, 10 lần sai → 429, tài khoản chat của người khác 409, thay tài khoản cũ, Nhân viên xem của người khác 403, Admin gỡ bản ghép công ty khác 404, mã công ty A nhập ở công ty B 400, tài khoản ghép ở A nhắn bot B nhận mã mới.
+- [x] 5.1 `POST /api/me/channel-links/preview`, `POST /api/me/channel-links`, `GET /api/me/channel-links`, `DELETE /api/me/channel-links/:id`, `DELETE /api/members/:id/channel-links/:linkId` (D5); verify test tích hợp: ghép thành công + job xác nhận, mã hết hạn / đã dùng 400, 10 lần sai → 429, tài khoản chat của người khác 409, thay tài khoản cũ, Nhân viên xem của người khác 403, Admin gỡ bản ghép công ty khác 404, mã công ty A nhập ở công ty B 400, tài khoản ghép ở A nhắn bot B nhận mã mới.
 
 ## 6. Runner: gửi đúng kênh, nhóm, gửi riêng
 

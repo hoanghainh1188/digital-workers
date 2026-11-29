@@ -13,6 +13,7 @@ import {
   viewBot,
 } from '../channels/bots.ts';
 import { decideGroup, type GroupAction, listGroups } from '../channels/groups.ts';
+import { type LinkResult, linkAccount, listLinks, previewLink, unlink } from '../channels/links.ts';
 import { handleTelegramUpdate, type WebhookDeps, webhookChannel } from '../channels/webhook.ts';
 import type { ZodTypeProvider } from '../plugins/zod.ts';
 import { type AuditWriter, companyContext, type Guards, sendError } from '../tenancy/index.ts';
@@ -47,6 +48,9 @@ const connectBody = z.strictObject({
   token: z.string().trim().regex(TELEGRAM_TOKEN, 'not a Telegram bot token'),
 });
 const webhookParams = z.object({ workerChannelId: z.string() });
+const codeBody = z.strictObject({ code: z.string().trim().min(1).max(20) });
+const linkParams = z.object({ id: z.string() });
+const memberLinkParams = z.object({ id: z.string(), linkId: z.string() });
 
 export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDeps): void {
   const routes = app.withTypeProvider<ZodTypeProvider>();
@@ -158,6 +162,81 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
       if (result.ok) return reply.send(result.value);
       if (result.status === 404) return guards.notFound(request, reply, 'chat_group', groupId);
       return sendError(reply, 409, result.code, result.code);
+    },
+  );
+
+  // ── Linked chat accounts (design D5, 0.2 #148, #149) ────────────────────────
+  const linkDeps = { database: deps.database, channels: config.queue };
+  const mine = { preHandler: guards.requirePermission('channel.link') };
+  const others = { preHandler: guards.requirePermission('org.manage') };
+  const sendLink = <T>(reply: FastifyReply, result: LinkResult<T>, status = 200) =>
+    result.ok
+      ? reply.status(status).send(result.value)
+      : sendError(reply, result.status, result.code, result.code);
+
+  routes.post(
+    '/api/me/channel-links/preview',
+    { ...mine, schema: { body: codeBody } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      return sendLink(reply, await previewLink(linkDeps, member, request.body.code));
+    },
+  );
+
+  routes.post(
+    '/api/me/channel-links',
+    { ...mine, schema: { body: codeBody } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      return sendLink(reply, await linkAccount(linkDeps, member, request.body.code), 201);
+    },
+  );
+
+  routes.get('/api/me/channel-links', mine, async (request, reply) => {
+    const { member } = companyContext(request);
+    return reply.send({
+      links: (await listLinks(linkDeps, member.companyId, member.memberId)) ?? [],
+    });
+  });
+
+  routes.delete(
+    '/api/me/channel-links/:id',
+    { ...mine, schema: { params: linkParams } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      const { id } = request.params;
+      if (!isUuid(id)) return guards.notFound(request, reply, 'channel_identity', id);
+      const result = await unlink(linkDeps, member, { memberId: member.memberId, linkId: id });
+      if (!result.ok) return guards.notFound(request, reply, 'channel_identity', id);
+      return reply.status(204).send();
+    },
+  );
+
+  // Owner / Admin: see and remove another member's links; others get 403 (spec channel-identity).
+  routes.get(
+    '/api/members/:id/channel-links',
+    { ...others, schema: { params: linkParams } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      const { id } = request.params;
+      if (!isUuid(id)) return guards.notFound(request, reply, 'member', id);
+      const links = await listLinks(linkDeps, member.companyId, id);
+      if (!links) return guards.notFound(request, reply, 'member', id);
+      return reply.send({ links });
+    },
+  );
+
+  routes.delete(
+    '/api/members/:id/channel-links/:linkId',
+    { ...others, schema: { params: memberLinkParams } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      const { id, linkId } = request.params;
+      if (!isUuid(id) || !isUuid(linkId))
+        return guards.notFound(request, reply, 'channel_identity', linkId);
+      const result = await unlink(linkDeps, member, { memberId: id, linkId });
+      if (!result.ok) return guards.notFound(request, reply, 'channel_identity', linkId);
+      return reply.status(204).send();
     },
   );
 
