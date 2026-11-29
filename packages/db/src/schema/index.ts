@@ -2,6 +2,7 @@
 // Better Auth tables (./auth.ts) are deliberately not re-exported here.
 
 export * from './billing.ts';
+export * from './channels.ts';
 export * from './skills.ts';
 export * from './tasks.ts';
 export * from './tenancy.ts';

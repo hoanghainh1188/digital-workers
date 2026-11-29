@@ -109,7 +109,7 @@ export function registerChatSocket(app: FastifyInstance, deps: ChatSocketDeps): 
         const ok = z.uuid().safeParse(conversationId).success
           ? await withCompany(deps.database, member.companyId, async (tx) => {
               const row = await conversationById(tx, conversationId);
-              if (!row || row.memberId !== member.memberId) return false;
+              if (row?.kind !== 'web' || row.memberId !== member.memberId) return false;
               const state = await readIntake(tx, {
                 workerId: row.workerId,
                 memberId: member.memberId,

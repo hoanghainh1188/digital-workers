@@ -183,6 +183,8 @@ describe('tenant isolation in the database (dw_app)', () => {
           order by 1`,
       );
       expect(rows.map((row) => row.proname)).toEqual([
+        // Daily clean-up, apps/runner only (change add-channel-telegram, design D2, D1a).
+        'channel_cleanup',
         'current_company_id',
         'invitation_by_token_hash',
         'member_for_user',
@@ -190,12 +192,16 @@ describe('tenant isolation in the database (dw_app)', () => {
         'platform_company_summaries',
         // Reaper ids, apps/runner only (change add-worker-runtime-webchat, design D9).
         'tasks_needing_attention',
+        // Webhook lookup by channel id (change add-channel-telegram, design D2).
+        'worker_channel_for_webhook',
       ]);
       for (const name of [
         'member_for_user',
         'invitation_by_token_hash',
         'platform_company_summaries',
         'tasks_needing_attention',
+        'channel_cleanup',
+        'worker_channel_for_webhook',
       ]) {
         const definer = rows.find((row) => row.proname === name);
         expect(definer?.prosecdef).toBe(true);

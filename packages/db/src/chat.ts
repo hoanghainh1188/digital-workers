@@ -115,6 +115,8 @@ async function findOpen(tx: CompanyTx, workerId: string, memberId: string) {
         eq(chatConversations.workerId, workerId),
         eq(chatConversations.memberId, memberId),
         eq(chatConversations.status, 'open'),
+        // Web chat only: the same member may also have a Telegram conversation (design D4).
+        eq(chatConversations.kind, 'web'),
       ),
     );
   return row ?? null;

@@ -2,10 +2,10 @@
 
 ## 1. DB: bảng kênh, ghép tài khoản, nhóm
 
-- [ ] 1.1 Migration `0009_channel_telegram.sql` + schema Drizzle: `worker_channels`, `channel_identities`, `channel_link_codes`, `channel_link_attempts`, `chat_groups` (+ `left_reason`), `channel_group_alerts`, `channel_updates` (company_id, khoá ngoại ghép, RLS ENABLE + FORCE, chỉ mục duy nhất theo design D4); verify `pnpm test:int` migration chạy trên DB trống và trên DB có dữ liệu change 5.
-- [ ] 1.2 Cột mới `chat_conversations` (`kind`, `worker_channel_id`, `external_chat_id`, `chat_group_id`, `member_id` NULL + CHECK) và `task_messages` (`sender_member_id`, `external_message_id`, `delivery_status`, `delivery_error`, `delivery_attempts` — D1a); thay chỉ mục mở bằng hai chỉ mục (D4); verify test tích hợp web chat change 5 vẫn xanh và test mới: hai cuộc mở cùng (worker, member) khác `kind` được, cùng `kind` bị từ chối.
-- [ ] 1.3 Hàm `app.worker_channel_for_webhook(uuid)` (`SECURITY DEFINER`, một dòng) + wrapper `packages/db`; verify test tích hợp: trả đúng kênh, id lạ trả null, không liệt kê được kênh công ty khác.
-- [ ] 1.4 Test tách công ty cho mọi bảng mới: phiên công ty A không đọc / sửa dòng công ty B; chỉ mục `(kind, bot_external_id)` chặn trùng giữa hai công ty; verify `pnpm test:int`.
+- [x] 1.1 Migration `0009_channel_telegram.sql` + schema Drizzle: `worker_channels`, `channel_identities`, `channel_link_codes`, `channel_link_attempts`, `chat_groups` (+ `left_reason`), `channel_group_alerts`, `channel_updates` (company_id, khoá ngoại ghép, RLS ENABLE + FORCE, chỉ mục duy nhất theo design D4); verify `pnpm test:int` migration chạy trên DB trống và trên DB có dữ liệu change 5.
+- [x] 1.2 Cột mới `chat_conversations` (`kind`, `worker_channel_id`, `external_chat_id`, `chat_group_id`, `member_id` NULL + CHECK) và `task_messages` (`sender_member_id`, `external_message_id`, `delivery_status`, `delivery_error`, `delivery_attempts` — D1a); thay chỉ mục mở bằng hai chỉ mục (D4); verify test tích hợp web chat change 5 vẫn xanh và test mới: hai cuộc mở cùng (worker, member) khác `kind` được, cùng `kind` bị từ chối.
+- [x] 1.3 Hàm `app.worker_channel_for_webhook(uuid)` (`SECURITY DEFINER`, một dòng) + wrapper `packages/db`; verify test tích hợp: trả đúng kênh, id lạ trả null, không liệt kê được kênh công ty khác.
+- [x] 1.4 Test tách công ty cho mọi bảng mới: phiên công ty A không đọc / sửa dòng công ty B; chỉ mục `(kind, bot_external_id)` chặn trùng giữa hai công ty; verify `pnpm test:int`.
 - [ ] 1.5 Kiểm migration chỉ thêm với `scripts/deploy.sh --rollback` (smoke 5a: bản trước chạy trên schema mới); verify `scripts/deploy-smoke.sh` xanh.
 
 ## 2. Core: luật thuần
