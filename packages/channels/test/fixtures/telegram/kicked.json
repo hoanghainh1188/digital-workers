@@ -1,0 +1,16 @@
+{
+  "update_id": 15,
+  "my_chat_member": {
+    "chat": { "id": -1005001, "type": "supergroup", "title": "Kinh doanh miền Nam" },
+    "from": { "id": 5001, "is_bot": false, "first_name": "Lan" },
+    "date": 1764387000,
+    "old_chat_member": {
+      "status": "member",
+      "user": { "id": 900, "is_bot": true, "first_name": "Minh" }
+    },
+    "new_chat_member": {
+      "status": "kicked",
+      "user": { "id": 900, "is_bot": true, "first_name": "Minh" }
+    }
+  }
+}

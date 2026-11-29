@@ -185,6 +185,9 @@ importers:
       '@dw/core':
         specifier: workspace:*
         version: link:../core
+      '@dw/crypto':
+        specifier: workspace:*
+        version: link:../crypto
       '@dw/db':
         specifier: workspace:*
         version: link:../db
@@ -194,6 +197,9 @@ importers:
       grammy:
         specifier: ^1.48.0
         version: 1.48.0
+      zod:
+        specifier: ^4
+        version: 4.6.7
     devDependencies:
       '@types/pg':
         specifier: ^8.23.1

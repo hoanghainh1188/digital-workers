@@ -1,4 +1,8 @@
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Database } from './client.ts';
+import { workerChannels } from './schema/channels.ts';
+import { chatConversations, taskMessages } from './schema/tasks.ts';
+import type { CompanyTx } from './tenancy.ts';
 
 /**
  * Chat-channel lookups that run before the company is known (change add-channel-telegram,
@@ -78,4 +82,130 @@ export async function channelCleanup(
     attemptsDeleted: Number(row?.attempts_deleted ?? 0),
     sendsFailed: Number(row?.sends_failed ?? 0),
   };
+}
+
+// ── Company-scoped helpers (inside withCompany) ─────────────────────────────
+
+/** The bot and chat a conversation lives in; null for web chat or another company. */
+export interface ConversationChannel {
+  readonly conversationId: string;
+  readonly kind: 'telegram' | 'zalo';
+  readonly externalChatId: string;
+  readonly chatGroupId: string | null;
+  readonly memberId: string | null;
+  readonly channel: {
+    readonly id: string;
+    readonly status: WorkerChannelStatus;
+    readonly tokenCiphertext: string | null;
+    readonly updatedAt: Date;
+    readonly botUsername: string;
+    readonly botExternalId: string;
+  };
+}
+
+export async function conversationChannel(
+  tx: CompanyTx,
+  conversationId: string,
+): Promise<ConversationChannel | null> {
+  const [row] = await tx
+    .select({
+      conversationId: chatConversations.id,
+      kind: chatConversations.kind,
+      externalChatId: chatConversations.externalChatId,
+      chatGroupId: chatConversations.chatGroupId,
+      memberId: chatConversations.memberId,
+      channelId: workerChannels.id,
+      status: workerChannels.status,
+      tokenCiphertext: workerChannels.tokenCiphertext,
+      updatedAt: workerChannels.updatedAt,
+      botUsername: workerChannels.botUsername,
+      botExternalId: workerChannels.botExternalId,
+    })
+    .from(chatConversations)
+    .innerJoin(workerChannels, eq(workerChannels.id, chatConversations.workerChannelId))
+    .where(eq(chatConversations.id, conversationId));
+  if (!row || row.kind === 'web' || row.externalChatId === null) return null;
+  return {
+    conversationId: row.conversationId,
+    kind: row.kind,
+    externalChatId: row.externalChatId,
+    chatGroupId: row.chatGroupId,
+    memberId: row.memberId,
+    channel: {
+      id: row.channelId,
+      status: row.status,
+      tokenCiphertext: row.tokenCiphertext,
+      updatedAt: row.updatedAt,
+      botUsername: row.botUsername,
+      botExternalId: row.botExternalId,
+    },
+  };
+}
+
+/** The channel's current status and token (re-read before every send, design D1 / #162). */
+export async function channelForSend(
+  tx: CompanyTx,
+  channelId: string,
+): Promise<{
+  readonly status: WorkerChannelStatus;
+  readonly tokenCiphertext: string | null;
+  readonly updatedAt: Date;
+} | null> {
+  const [row] = await tx
+    .select({
+      status: workerChannels.status,
+      tokenCiphertext: workerChannels.tokenCiphertext,
+      updatedAt: workerChannels.updatedAt,
+    })
+    .from(workerChannels)
+    .where(eq(workerChannels.id, channelId));
+  return row ?? null;
+}
+
+export interface DeliveryUpdate {
+  readonly status: 'delivered' | 'failed';
+  readonly attempts: number;
+  readonly externalMessageId?: string;
+  /** The chat app's error code or a short reason, never content (D1a). */
+  readonly error?: string;
+}
+
+export async function setDelivery(
+  tx: CompanyTx,
+  messageId: string,
+  update: DeliveryUpdate,
+): Promise<void> {
+  await tx
+    .update(taskMessages)
+    .set({
+      deliveryStatus: update.status,
+      deliveryAttempts: update.attempts,
+      externalMessageId: update.externalMessageId ?? null,
+      deliveryError: update.error ?? null,
+    })
+    .where(eq(taskMessages.id, messageId));
+}
+
+/**
+ * Puts an active channel into `error` (its token stopped working). True the first time, so
+ * Owner / Admin are e-mailed once (spec "Token bị thu hồi").
+ */
+export async function markChannelError(tx: CompanyTx, channelId: string): Promise<boolean> {
+  const rows = await tx
+    .update(workerChannels)
+    .set({ status: 'error', errorNotifiedAt: sql`now()`, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(workerChannels.id, channelId),
+        sql`${workerChannels.status} IN ('active', 'pending')`,
+        isNull(workerChannels.errorNotifiedAt),
+      ),
+    )
+    .returning({ id: workerChannels.id });
+  if (rows.length > 0) return true;
+  await tx
+    .update(workerChannels)
+    .set({ status: 'error', updatedAt: sql`now()` })
+    .where(and(eq(workerChannels.id, channelId), eq(workerChannels.status, 'active')));
+  return false;
 }

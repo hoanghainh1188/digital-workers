@@ -1,0 +1,11 @@
+{
+  "update_id": 11,
+  "message": {
+    "message_id": 2,
+    "from": { "id": 5001, "is_bot": false, "first_name": "Lan" },
+    "chat": { "id": -1005001, "type": "supergroup", "title": "Kinh doanh miền Nam" },
+    "date": 1764387000,
+    "text": "@MinhBaoGiaBot báo giá 20 thùng",
+    "entities": [{ "type": "mention", "offset": 0, "length": 14 }]
+  }
+}

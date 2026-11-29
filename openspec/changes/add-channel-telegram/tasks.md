@@ -19,9 +19,9 @@
 ## 3. Adapter Telegram + Bot API giả
 
 - [x] 3.1 Thêm `grammy` vào `packages/channels`; Bot API giả cho test (`packages/channels/src/testing-telegram.ts`, ghi lời gọi, giả lập 401 / 403 / 429) — D13; verify test của chính server giả.
-- [ ] 3.2 `createTelegramChannel`: `send` (chia 4.096, `reply_parameters`, lưu `external_message_id`), `sendTyping`, khả năng kênh, cache token 5 phút — D1; verify test: 9.000 ký tự → 3 tin, đúng nguyên văn; khả năng khai báo đúng. Mỗi lần gửi đọc lại `worker_channels.status`; khác `active` → không gọi Telegram, tin `failed` (review #6); verify test: gỡ bot trong lúc cache token còn hạn → không có lời gọi `sendMessage`.
-- [ ] 3.3 Giới hạn tốc độ theo chat + `retry_after` khi 429 (tối đa 3 lần); `delivery_status` `pending` → `delivered` / `failed`, lỗi hẳn (400 / 403 / 401 / 404) `failed` ngay không thử lại, câu nhiều phần dừng ở phần lỗi, log `warn` không nội dung (D1a); 401 → kênh `error` + email một lần; verify test với server giả: 403 → `failed` sau đúng một lời gọi, `Task` không chạy lại, không `CostEntry` thêm; 429 ba lần rồi thành công → `delivered`.
-- [ ] 3.4 Parse update → `IncomingMessage` / sự kiện nhóm / tin không hỗ trợ (Zod tối thiểu, bỏ trường lạ, bỏ tin sửa) — D2, D6; verify test đơn vị với mọi fixture.
+- [x] 3.2 `createTelegramChannel`: `send` (chia 4.096, `reply_parameters`, lưu `external_message_id`), `sendTyping`, khả năng kênh, cache token 5 phút — D1; verify test: 9.000 ký tự → 3 tin, đúng nguyên văn; khả năng khai báo đúng. Mỗi lần gửi đọc lại `worker_channels.status`; khác `active` → không gọi Telegram, tin `failed` (review #6); verify test: gỡ bot trong lúc cache token còn hạn → không có lời gọi `sendMessage`.
+- [x] 3.3 Giới hạn tốc độ theo chat + `retry_after` khi 429 (tối đa 3 lần); `delivery_status` `pending` → `delivered` / `failed`, lỗi hẳn (400 / 403 / 401 / 404) `failed` ngay không thử lại, câu nhiều phần dừng ở phần lỗi, log `warn` không nội dung (D1a); 401 → kênh `error` + email một lần; verify test với server giả: 403 → `failed` sau đúng một lời gọi, `Task` không chạy lại, không `CostEntry` thêm; 429 ba lần rồi thành công → `delivered`.
+- [x] 3.4 Parse update → `IncomingMessage` / sự kiện nhóm / tin không hỗ trợ (Zod tối thiểu, bỏ trường lạ, bỏ tin sửa) — D2, D6; verify test đơn vị với mọi fixture.
 
 ## 4. API: gắn bot, nhóm, webhook
 

@@ -1,0 +1,10 @@
+{
+  "update_id": 12,
+  "message": {
+    "message_id": 3,
+    "from": { "id": 5002, "is_bot": false, "first_name": "Tuấn" },
+    "chat": { "id": -1005001, "type": "supergroup", "title": "Kinh doanh miền Nam" },
+    "date": 1764387000,
+    "text": "Trưa nay ăn gì?"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "update_id": 18,
+  "message": {
+    "message_id": 6,
+    "from": { "id": 5001, "is_bot": false, "first_name": "Lan" },
+    "chat": { "id": -5001, "type": "group", "title": "Kinh doanh" },
+    "date": 1764387000,
+    "migrate_to_chat_id": -1005009
+  }
+}

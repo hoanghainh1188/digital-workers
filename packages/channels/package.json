@@ -14,9 +14,11 @@
   "dependencies": {
     "@dw/billing": "workspace:*",
     "@dw/core": "workspace:*",
+    "@dw/crypto": "workspace:*",
     "@dw/db": "workspace:*",
     "@dw/mail": "workspace:*",
-    "grammy": "^1.48.0"
+    "grammy": "^1.48.0",
+    "zod": "^4"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

@@ -1,7 +1,13 @@
 export {
   type BotChannelKind,
   type ChannelCleanupResult,
+  type ConversationChannel,
   channelCleanup,
+  channelForSend,
+  conversationChannel,
+  type DeliveryUpdate,
+  markChannelError,
+  setDelivery,
   type WebhookChannel,
   type WorkerChannelStatus,
   workerChannelForWebhook,

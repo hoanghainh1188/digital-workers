@@ -1,0 +1,307 @@
+import type { SecretBox } from '@dw/crypto';
+import {
+  channelForSend,
+  conversationChannel,
+  type Database,
+  insertMessage,
+  lockConversation,
+  markChannelError,
+  setDelivery,
+  withCompany,
+} from '@dw/db';
+import { Api, GrammyError, HttpError } from 'grammy';
+import { splitText } from './split-text.ts';
+import type { ChannelAdapter, ChannelTarget, OutgoingMessage } from './types.ts';
+
+/**
+ * Telegram adapter (change add-channel-telegram design D1, D1a). grammY is used only as a Bot
+ * API client — no `Bot`, no polling — so one process serves every worker's bot. Each part of
+ * an answer is stored `pending` before it is sent and ends `delivered` or `failed`.
+ */
+
+export const TELEGRAM_MAX_TEXT_LENGTH = 4096;
+const TOKEN_CACHE_MS = 5 * 60 * 1000;
+const MAX_RETRIES = 3;
+/** Telegram: ~1 message / second per chat, 20 / minute per group. */
+const MIN_GAP_MS = { direct: 1_000, group: 3_000 } as const;
+const MAX_RETRY_AFTER_MS = 30_000;
+
+export interface TelegramLogger {
+  readonly warn: (fields: Record<string, unknown>, message: string) => void;
+}
+
+export interface TelegramChannelOptions {
+  readonly database: Pick<Database, 'db'>;
+  readonly secrets: SecretBox;
+  /** `https://api.telegram.org` in production; the fake Bot API in tests. */
+  readonly apiRoot: string;
+  readonly logger: TelegramLogger;
+  /** Called once per channel when its token stops working (spec "Token bị thu hồi"). */
+  readonly onTokenRevoked?: (companyId: string, workerChannelId: string) => Promise<void>;
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly now?: () => number;
+}
+
+/** A fixed reply that is not part of a conversation (link instructions, group notices). */
+export interface TelegramNotice {
+  readonly companyId: string;
+  readonly workerChannelId: string;
+  readonly chatId: string;
+  readonly text: string;
+  readonly replyToMessageId?: string;
+}
+
+export type SendFailure = { readonly kind: 'failed'; readonly error: string };
+export type SendOutcome = { readonly kind: 'delivered'; readonly messageId: string } | SendFailure;
+
+export interface TelegramChannel extends ChannelAdapter {
+  readonly sendNotice: (notice: TelegramNotice) => Promise<SendOutcome>;
+  /** Bot API calls the api makes for Admin actions (getMe, setWebhook …) with a known token. */
+  readonly apiFor: (token: string) => Api;
+}
+
+/** Sealed tokens are bound to their row (packages/crypto aad). */
+export function tokenAad(workerChannelId: string): string {
+  return `worker_channel:${workerChannelId}:token`;
+}
+
+export function createTelegramChannel(options: TelegramChannelOptions): TelegramChannel {
+  const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const now = options.now ?? Date.now;
+  const tokens = new Map<string, { token: string; updatedAt: number; at: number }>();
+  const lastSent = new Map<string, number>();
+  const apis = new Map<string, Api>();
+
+  const apiFor = (token: string): Api => {
+    let api = apis.get(token);
+    if (!api) {
+      api = new Api(token, { apiRoot: options.apiRoot, timeoutSeconds: 15 });
+      apis.set(token, api);
+    }
+    return api;
+  };
+
+  /** The token of an active channel, or null when the channel may not send (#162). */
+  async function activeToken(companyId: string, channelId: string): Promise<string | null> {
+    const row = await withCompany(options.database, companyId, (tx) =>
+      channelForSend(tx, channelId),
+    );
+    if (!row || row.status !== 'active' || !row.tokenCiphertext) {
+      tokens.delete(channelId);
+      return null;
+    }
+    const cached = tokens.get(channelId);
+    const updatedAt = row.updatedAt.getTime();
+    if (cached && cached.updatedAt === updatedAt && now() - cached.at < TOKEN_CACHE_MS) {
+      return cached.token;
+    }
+    const token = options.secrets.open(row.tokenCiphertext, tokenAad(channelId));
+    tokens.set(channelId, { token, updatedAt, at: now() });
+    return token;
+  }
+
+  async function pace(key: string, gapMs: number): Promise<void> {
+    const wait = (lastSent.get(key) ?? 0) + gapMs - now();
+    if (wait > 0) await sleep(wait);
+    lastSent.set(key, now());
+  }
+
+  /** One Bot API send with the retry policy of design D1a. */
+  async function deliver(
+    companyId: string,
+    channelId: string,
+    call: (api: Api) => Promise<{ message_id: number }>,
+    paceKey: string,
+    gapMs: number,
+  ): Promise<SendOutcome & { readonly attempts: number }> {
+    let attempts = 0;
+    for (;;) {
+      const token = await activeToken(companyId, channelId);
+      if (!token) return { kind: 'failed', error: 'channel_inactive', attempts };
+      await pace(paceKey, gapMs);
+      attempts += 1;
+      try {
+        const sent = await call(apiFor(token));
+        return { kind: 'delivered', messageId: String(sent.message_id), attempts };
+      } catch (error) {
+        const verdict = classify(error);
+        if (verdict.kind === 'revoked') {
+          const first = await withCompany(options.database, companyId, (tx) =>
+            markChannelError(tx, channelId),
+          );
+          tokens.delete(channelId);
+          if (first && options.onTokenRevoked) {
+            await options.onTokenRevoked(companyId, channelId).catch(() => undefined);
+          }
+          return { kind: 'failed', error: verdict.code, attempts };
+        }
+        if (verdict.kind === 'permanent' || attempts > MAX_RETRIES) {
+          return { kind: 'failed', error: verdict.code, attempts };
+        }
+        await sleep(verdict.waitMs ?? 1_000 * 2 ** (attempts - 1));
+      }
+    }
+  }
+
+  const adapter: TelegramChannel = {
+    kind: 'telegram',
+    maxTextLength: TELEGRAM_MAX_TEXT_LENGTH,
+    capabilities: Object.freeze({ groups: true, buttons: true, files: false }),
+    apiFor,
+
+    send: async (target: ChannelTarget, message: OutgoingMessage) => {
+      const parts = splitText(message.text, TELEGRAM_MAX_TEXT_LENGTH);
+      // Store every part `pending` first: a crash mid-send leaves a trace (D1a).
+      const stored = await withCompany(options.database, target.companyId, async (tx) => {
+        const where = await conversationChannel(tx, target.chatExternalId);
+        if (!where) return null;
+        await lockConversation(tx, target.chatExternalId);
+        const ids: string[] = [];
+        for (const part of parts) {
+          const { message: row } = await insertMessage(tx, {
+            companyId: target.companyId,
+            conversationId: target.chatExternalId,
+            taskId: message.taskId,
+            role: message.role,
+            content: part,
+            deliveryStatus: 'pending',
+          });
+          ids.push(row.id);
+        }
+        return { where, ids };
+      });
+      if (!stored) return { externalIds: [] };
+      const { where, ids } = stored;
+      const gap = where.chatGroupId ? MIN_GAP_MS.group : MIN_GAP_MS.direct;
+      const paceKey = `${where.channel.id}:${where.externalChatId}`;
+      let broken: string | null = null;
+      for (const [index, id] of ids.entries()) {
+        if (broken) {
+          // The person would get half an answer: stop at the failed part (D1a).
+          await withCompany(options.database, target.companyId, (tx) =>
+            setDelivery(tx, id, { status: 'failed', attempts: 0, error: 'previous_part_failed' }),
+          );
+          continue;
+        }
+        const replyTo = index === 0 ? message.replyToExternalId : undefined;
+        const outcome = await deliver(
+          target.companyId,
+          where.channel.id,
+          (api) =>
+            api.sendMessage(where.externalChatId, parts[index] ?? '', {
+              ...(replyTo
+                ? {
+                    reply_parameters: {
+                      message_id: Number(replyTo),
+                      allow_sending_without_reply: true,
+                    },
+                  }
+                : {}),
+              link_preview_options: { is_disabled: true },
+            }),
+          paceKey,
+          gap,
+        );
+        await withCompany(options.database, target.companyId, (tx) =>
+          setDelivery(
+            tx,
+            id,
+            outcome.kind === 'delivered'
+              ? {
+                  status: 'delivered',
+                  attempts: outcome.attempts,
+                  externalMessageId: outcome.messageId,
+                }
+              : { status: 'failed', attempts: outcome.attempts, error: outcome.error },
+          ),
+        );
+        if (outcome.kind === 'failed') {
+          broken = outcome.error;
+          options.logger.warn(
+            {
+              companyId: target.companyId,
+              taskId: message.taskId,
+              messageId: id,
+              error: outcome.error,
+              attempts: outcome.attempts,
+            },
+            'telegram send failed',
+          );
+        }
+      }
+      return { externalIds: ids };
+    },
+
+    sendTyping: async (target: ChannelTarget) => {
+      const where = await withCompany(options.database, target.companyId, (tx) =>
+        conversationChannel(tx, target.chatExternalId),
+      );
+      if (!where) return;
+      const token = await activeToken(target.companyId, where.channel.id);
+      if (!token) return;
+      // "Đang làm…" is best effort: a failure must not stop the Task.
+      await apiFor(token)
+        .sendChatAction(where.externalChatId, 'typing')
+        .catch(() => undefined);
+    },
+
+    sendNotice: async (notice: TelegramNotice) => {
+      const isGroup = notice.chatId.startsWith('-');
+      const outcome = await deliver(
+        notice.companyId,
+        notice.workerChannelId,
+        (api) =>
+          api.sendMessage(notice.chatId, notice.text.slice(0, TELEGRAM_MAX_TEXT_LENGTH), {
+            ...(notice.replyToMessageId
+              ? {
+                  reply_parameters: {
+                    message_id: Number(notice.replyToMessageId),
+                    allow_sending_without_reply: true,
+                  },
+                }
+              : {}),
+            link_preview_options: { is_disabled: true },
+          }),
+        `${notice.workerChannelId}:${notice.chatId}`,
+        isGroup ? MIN_GAP_MS.group : MIN_GAP_MS.direct,
+      );
+      if (outcome.kind === 'failed') {
+        options.logger.warn(
+          {
+            companyId: notice.companyId,
+            workerChannelId: notice.workerChannelId,
+            error: outcome.error,
+          },
+          'telegram notice failed',
+        );
+        return { kind: 'failed', error: outcome.error };
+      }
+      return { kind: 'delivered', messageId: outcome.messageId };
+    },
+  };
+  return Object.freeze(adapter);
+}
+
+type Verdict =
+  | { readonly kind: 'retry'; readonly code: string; readonly waitMs?: number }
+  | { readonly kind: 'permanent'; readonly code: string }
+  | { readonly kind: 'revoked'; readonly code: string };
+
+/**
+ * Telegram error → what to do (D1a). Only the error code is kept: a GrammyError's payload
+ * holds the message text and must never reach a log.
+ */
+export function classify(error: unknown): Verdict {
+  if (error instanceof GrammyError) {
+    const code = `telegram_${error.error_code}`;
+    if (error.error_code === 429) {
+      const after = Number(error.parameters.retry_after ?? 1);
+      return { kind: 'retry', code, waitMs: Math.min(after * 1000, MAX_RETRY_AFTER_MS) };
+    }
+    if (error.error_code === 401 || error.error_code === 404) return { kind: 'revoked', code };
+    if (error.error_code >= 500) return { kind: 'retry', code };
+    return { kind: 'permanent', code };
+  }
+  if (error instanceof HttpError) return { kind: 'retry', code: 'network' };
+  return { kind: 'retry', code: 'unknown' };
+}
