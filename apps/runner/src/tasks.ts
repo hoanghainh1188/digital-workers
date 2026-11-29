@@ -347,15 +347,19 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
             name: await memberName(tx, requester),
           }))
         : { directId: null, name: '' };
-    let delivered = Boolean(found.directId);
+    // Parts sent to the requester, and whether every part arrived (review: a partial
+    // answer must not be reported as "could not send privately").
+    let arrived = 0;
+    let complete = Boolean(found.directId);
     if (found.directId) {
       for (const part of parts) {
         const sent = await where.adapter.send(
           { ...where.target, chatExternalId: found.directId },
           { ...part, taskId: task.id },
         );
+        arrived += sent.deliveredParts ?? (sent.delivered === false ? 0 : 1);
         if (sent.delivered === false) {
-          delivered = false;
+          complete = false;
           break;
         }
       }
@@ -367,9 +371,11 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
         (await conversationChannel(tx, where.target.chatExternalId))?.channel.botUsername ?? '',
     );
     await where.adapter.send(where.target, {
-      text: delivered
+      text: complete
         ? CHANNEL_TEXTS.sentPrivately(found.name)
-        : CHANNEL_TEXTS.cannotSendPrivately(botUsername),
+        : arrived > 0
+          ? CHANNEL_TEXTS.sentPrivatelyInPart(found.name)
+          : CHANNEL_TEXTS.cannotSendPrivately(botUsername),
       role: 'notice',
       taskId: task.id,
       ...(replyTo ? { replyToExternalId: replyTo } : {}),

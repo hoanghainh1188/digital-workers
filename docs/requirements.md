@@ -187,6 +187,7 @@ Nền tảng để SME Việt **tuyển, đào tạo, giao việc và quản lý
 | 162 | 2026-11-29 | Gửi tin Telegram: **mỗi lần gửi kiểm lại kênh còn `active`** (không chỉ dựa vào cache token 5 phút); bot vừa gỡ → không gửi, tin `failed`. (`add-channel-telegram`, review PR #57) |
 | 163 | 2026-11-29 | Bot trả lời **người chưa ghép** (hướng dẫn ghép 1:1, câu "nhắn riêng" trong nhóm) **tối đa 1 lần / 30 giây** mỗi bot mỗi người; tin trong khoảng đó không được trả lời. Chống người lạ nhắn dồn dập làm đầy hàng đợi. Bổ sung #148. (`add-channel-telegram`, security review khi apply) |
 | 164 | 2026-11-29 | Sửa #159: chỉ **429** và lỗi mạng **chắc chắn chưa gửi** (không kết nối được) được gửi lại. **Hết giờ chờ, 5xx, lỗi lạ → `failed`, không gửi lại**, vì Telegram có thể đã nhận tin (thà mất một tin hơn gửi trùng). (`add-channel-telegram`, security review khi apply) |
+| 165 | 2026-11-29 | **Update Telegram lỗi mãi không chặn bot**: lỗi đếm theo `(worker_channel_id, update_id)` ngoài giao dịch xử lý; **sau 5 lần lỗi** update bị bỏ (trả 200, log `telegram update dead_letter`, không nội dung). Ký tự **U+0000** bị bỏ khỏi văn bản và tên khi nhận. Câu trả lời riêng chỉ tới **một phần** → nhóm nhận "đã gửi riêng nhưng chưa gửi được hết", không phải "không gửi riêng được". (`add-channel-telegram`, review PR #58) |
 
 ### 0.3. Đề xuất chờ chốt
 

@@ -86,6 +86,17 @@ Telegram gửi lại một update nhiều lần SHALL chỉ được xử lý m�
 - **WHEN** xử lý một update bị lỗi giữa chừng (vd. DB mất kết nối)
 - **THEN** webhook trả 5xx, không có gì được lưu kể cả dấu đã nhận, và khi Telegram gửi lại thì update được xử lý như lần đầu
 
+### Requirement: Update lỗi không chặn bot
+Một update xử lý lỗi SHALL được Telegram gửi lại; sau 5 lần lỗi, update đó MUST bị bỏ (trả 200, ghi log không nội dung) để các update sau của bot không phải chờ. Ký tự U+0000 trong văn bản, tên nhóm, tên người MUST bị bỏ, không làm update lỗi (0.2 #165).
+
+#### Scenario: Tin có ký tự U+0000
+- **WHEN** người đã ghép gửi tin "Báo\u0000 giá" cho bot
+- **THEN** tin được lưu là "Báo giá" và xử lý bình thường
+
+#### Scenario: Update lỗi mãi
+- **WHEN** một update lỗi khi xử lý 5 lần liên tiếp
+- **THEN** lần gửi thứ 6 nhận 200, update bị bỏ kèm log `telegram update dead_letter`, và update sau của bot được xử lý
+
 ### Requirement: Người giao việc trên Telegram
 Tin 1:1 hay tin gửi cho worker trong nhóm SHALL chỉ tạo `Task` khi người gửi đã ghép tài khoản và có quyền giao việc cho worker như ở web chat. Người đã ghép mà không có quyền MUST nhận câu "Bạn chưa được giao việc cho …", không có `Task`.
 

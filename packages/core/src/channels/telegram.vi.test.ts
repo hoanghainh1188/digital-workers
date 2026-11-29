@@ -22,6 +22,7 @@ describe('chat-app fixed replies (design D8)', () => {
       group: CHANNEL_TEXTS.groupNotRegistered('Minh'),
       textOnly: CHANNEL_TEXTS.textOnly(),
       sent: CHANNEL_TEXTS.sentPrivately('Lan'),
+      sentInPart: CHANNEL_TEXTS.sentPrivatelyInPart('Lan'),
       cannot: CHANNEL_TEXTS.cannotSendPrivately('MinhBot'),
     }).toMatchSnapshot();
   });

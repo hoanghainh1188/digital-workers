@@ -182,30 +182,38 @@ export function parseTelegramUpdate(raw: unknown, bot: BotIdentity): ParsedUpdat
     sender: toSender(msg.from),
     messageId: String(msg.message_id),
     receivedAt: new Date(msg.date * 1000),
-    text: msg.text === undefined ? '' : addressed.text,
+    text: msg.text === undefined ? '' : dropNul(addressed.text).trim(),
     addressed: addressed.addressed,
     hasMedia,
     replyTo: msg.reply_to_message
       ? {
           messageId: String(msg.reply_to_message.message_id),
-          text: msg.reply_to_message.text ?? null,
+          text: msg.reply_to_message.text === undefined ? null : dropNul(msg.reply_to_message.text),
         }
       : null,
   };
+}
+
+/**
+ * PostgreSQL text cannot hold U+0000: an update carrying it would fail on every redelivery and
+ * hold up the bot's later updates (0.2 #165). Removed after mentions are found (offsets).
+ */
+export function dropNul(value: string): string {
+  return value.includes('\u0000') ? value.replaceAll('\u0000', '') : value;
 }
 
 function toChat(value: z.infer<typeof chat>): TelegramChat {
   return {
     id: String(value.id),
     type: isGroupChat(value.type) ? 'group' : 'direct',
-    title: value.title ?? '',
+    title: dropNul(value.title ?? ''),
   };
 }
 
 function toSender(value: z.infer<typeof user>): TelegramSender {
   return {
     id: String(value.id),
-    displayName: [value.first_name, value.last_name].filter(Boolean).join(' '),
-    username: value.username ?? null,
+    displayName: dropNul([value.first_name, value.last_name].filter(Boolean).join(' ')),
+    username: value.username ? dropNul(value.username) : null,
   };
 }

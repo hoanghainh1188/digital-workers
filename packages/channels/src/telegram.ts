@@ -152,17 +152,18 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
     }
   }
 
-  /** Sends stored `pending` parts in order; stops at the first failure (D1a). */
+  /** Sends stored `pending` parts in order; stops at the first failure (D1a). Returns how many arrived. */
   async function deliverRows(
     companyId: string,
     where: ConversationChannel,
     rows: readonly StoredPart[],
     replyToExternalId: string | undefined,
     taskId: string | null,
-  ): Promise<boolean> {
+  ): Promise<number> {
     const gap = where.chatGroupId ? MIN_GAP_MS.group : MIN_GAP_MS.direct;
     const paceKey = `${where.channel.id}:${where.externalChatId}`;
     let broken = false;
+    let delivered = 0;
     for (const [index, row] of rows.entries()) {
       if (broken) {
         // The person would get half an answer: stop at the failed part (D1a).
@@ -203,6 +204,7 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
             : { status: 'failed', attempts: outcome.attempts, error: outcome.error },
         ),
       );
+      if (outcome.kind === 'delivered') delivered += 1;
       if (outcome.kind === 'failed') {
         broken = true;
         options.logger.warn(
@@ -217,7 +219,7 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
         );
       }
     }
-    return !broken;
+    return broken ? delivered : rows.length;
   }
 
   const adapter: TelegramChannel = {
@@ -247,15 +249,19 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
         }
         return { where, rows };
       });
-      if (!stored) return { externalIds: [], delivered: false };
-      const delivered = await deliverRows(
+      if (!stored) return { externalIds: [], delivered: false, deliveredParts: 0 };
+      const deliveredParts = await deliverRows(
         target.companyId,
         stored.where,
         stored.rows,
         message.replyToExternalId,
         message.taskId,
       );
-      return { externalIds: stored.rows.map((row) => row.id), delivered };
+      return {
+        externalIds: stored.rows.map((row) => row.id),
+        delivered: deliveredParts === stored.rows.length,
+        deliveredParts,
+      };
     },
 
     deliverStored: async (companyId: string, messageIds: readonly string[]) => {
@@ -269,7 +275,10 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
           : null;
       });
       if (!found) return false;
-      return deliverRows(companyId, found.where, found.rows, undefined, null);
+      return (
+        (await deliverRows(companyId, found.where, found.rows, undefined, null)) ===
+        found.rows.length
+      );
     },
 
     sendTyping: async (target: ChannelTarget) => {

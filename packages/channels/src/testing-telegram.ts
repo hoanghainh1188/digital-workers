@@ -37,6 +37,8 @@ export interface FakeTelegram {
   readonly revoke: (token: string) => void;
   /** The next `times` calls of `method` fail with `failure`. */
   readonly failNext: (method: string, failure: FakeFailure, times?: number) => void;
+  /** The `nth` call (1-based, from now) of `method` fails; the ones before succeed. */
+  readonly failNth: (method: string, nth: number, failure: FakeFailure) => void;
   /** Delays every answer, e.g. to make getMe time out. */
   readonly setDelay: (ms: number) => void;
   readonly reset: () => void;
@@ -46,7 +48,7 @@ export interface FakeTelegram {
 export async function startFakeTelegram(): Promise<FakeTelegram> {
   const bots = new Map<string, FakeBot>();
   const calls: FakeCall[] = [];
-  const failures = new Map<string, FakeFailure[]>();
+  const failures = new Map<string, Array<FakeFailure | null>>();
   const webhooks = new Map<string, string>();
   let delayMs = 0;
   let nextMessageId = 1000;
@@ -55,7 +57,8 @@ export async function startFakeTelegram(): Promise<FakeTelegram> {
     const bot = bots.get(token);
     if (!bot) return { status: 401, body: error(401, 'Unauthorized') };
     const queued = failures.get(method);
-    const failure = queued?.shift();
+    // `null` = a call that succeeds before a planned failure (failNth).
+    const failure = queued?.shift() ?? undefined;
     if (failure) {
       return {
         status: failure.errorCode,
@@ -139,6 +142,12 @@ export async function startFakeTelegram(): Promise<FakeTelegram> {
     },
     revoke: (token) => {
       bots.delete(token);
+    },
+    failNth: (method, nth, failure) => {
+      const queued = failures.get(method) ?? [];
+      for (let i = 1; i < nth; i += 1) queued.push(null);
+      queued.push(failure);
+      failures.set(method, queued);
     },
     failNext: (method, failure, times = 1) => {
       const queued = failures.get(method) ?? [];

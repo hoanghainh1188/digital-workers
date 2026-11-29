@@ -6,6 +6,7 @@ import {
   customType,
   foreignKey,
   index,
+  integer,
   pgEnum,
   pgTable,
   primaryKey,
@@ -297,5 +298,35 @@ export const channelUpdates = pgTable(
       foreignColumns: [workerChannels.companyId, workerChannels.id],
     }),
     index('channel_updates_received_idx').on(table.receivedAt),
+  ],
+);
+
+/**
+ * Failed tries of an update, written outside the transaction that failed (0.2 #165). After
+ * 5 failures the update is dropped with a dead-letter log, so one bad update cannot hold up
+ * the bot's later ones for Telegram's 24 hours of redelivery. Kept 7 days.
+ */
+export const channelUpdateFailures = pgTable(
+  'channel_update_failures',
+  {
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    workerChannelId: uuid('worker_channel_id').notNull(),
+    updateId: bigint('update_id', { mode: 'number' }).notNull(),
+    failures: integer('failures').notNull().default(1),
+    lastFailedAt: timestamp('last_failed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'channel_update_failures_pk',
+      columns: [table.workerChannelId, table.updateId],
+    }),
+    foreignKey({
+      name: 'channel_update_failures_company_channel_fk',
+      columns: [table.companyId, table.workerChannelId],
+      foreignColumns: [workerChannels.companyId, workerChannels.id],
+    }),
+    check('channel_update_failures_positive', sql`${table.failures} > 0`),
   ],
 );

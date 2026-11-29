@@ -71,6 +71,13 @@
       "when": 1795914514006,
       "tag": "0009_channel_telegram",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795918371035,
+      "tag": "0010_channel_update_failures",
+      "breakpoints": true
     }
   ]
 }

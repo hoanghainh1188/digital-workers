@@ -20,6 +20,7 @@ import {
   type CompanyTx,
   channelIdentities,
   channelLinkCodes,
+  channelUpdateFailures,
   channelUpdates,
   chatConversations,
   chatGroups,
@@ -59,7 +60,12 @@ export interface WebhookDeps {
    * flood of messages cannot fill the job queue (security review, 0.2 #163).
    */
   readonly linkReplies?: ReplyThrottle;
+  /** Logs a dropped update (ids and counts only, never content). */
+  readonly logger?: { readonly error: (fields: Record<string, unknown>, message: string) => void };
 }
+
+/** Failed tries after which an update is dropped (0.2 #165). */
+export const MAX_UPDATE_FAILURES = 5;
 
 /** In memory: there is one api process (NFR-10). Keys are dropped once their gap ends. */
 export interface ReplyThrottle {
@@ -121,15 +127,49 @@ export async function handleTelegramUpdate(
   });
   if (parsed.updateId === null) return { status: 200, handled: 'invalid' };
   const updateId = parsed.updateId;
-  const outcome = await withCompany(deps.database, channel.companyId, async (tx) => {
-    const seen = await tx
-      .insert(channelUpdates)
-      .values({ companyId: channel.companyId, workerChannelId: channel.id, updateId })
-      .onConflictDoNothing()
-      .returning({ updateId: channelUpdates.updateId });
-    if (seen.length === 0) return { handled: 'duplicate', budget: null };
-    return dispatch(deps, tx, channel, parsed);
-  });
+  const key = and(
+    eq(channelUpdateFailures.workerChannelId, channel.id),
+    eq(channelUpdateFailures.updateId, updateId),
+  );
+  let outcome: Dispatched;
+  try {
+    outcome = await withCompany(deps.database, channel.companyId, async (tx) => {
+      const seen = await tx
+        .insert(channelUpdates)
+        .values({ companyId: channel.companyId, workerChannelId: channel.id, updateId })
+        .onConflictDoNothing()
+        .returning({ updateId: channelUpdates.updateId });
+      if (seen.length === 0) return done('duplicate');
+      const [failed] = await tx
+        .select({ failures: channelUpdateFailures.failures })
+        .from(channelUpdateFailures)
+        .where(key);
+      if ((failed?.failures ?? 0) >= MAX_UPDATE_FAILURES) {
+        // Keep the "seen" row and nothing else: Telegram stops redelivering it (#165).
+        deps.logger?.error(
+          { workerChannelId: channel.id, updateId, failures: failed?.failures },
+          'telegram update dead_letter',
+        );
+        return done('dead_letter');
+      }
+      return dispatch(deps, tx, channel, parsed);
+    });
+  } catch (error) {
+    // Counted outside the failed transaction, which rolled back (#165).
+    await withCompany(deps.database, channel.companyId, (tx) =>
+      tx
+        .insert(channelUpdateFailures)
+        .values({ companyId: channel.companyId, workerChannelId: channel.id, updateId })
+        .onConflictDoUpdate({
+          target: [channelUpdateFailures.workerChannelId, channelUpdateFailures.updateId],
+          set: {
+            failures: sql`${channelUpdateFailures.failures} + 1`,
+            lastFailedAt: sql`now()`,
+          },
+        }),
+    ).catch(() => undefined);
+    throw error;
+  }
   // Only a committed reply counts against the throttle: a rolled-back update is answered on retry.
   if (outcome.throttled) deps.linkReplies?.record(outcome.throttled, nowMs(deps));
   if (outcome.budget) {

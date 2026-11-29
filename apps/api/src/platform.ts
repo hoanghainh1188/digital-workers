@@ -154,6 +154,7 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
         channels: options.channelQueue,
         linkKey: deriveLinkKey(config.ENCRYPTION_KEY),
         linkReplies: createReplyThrottle(options.channels?.linkReplyGapMs ?? 30_000),
+        logger: options.logger,
         now: options.now,
         onBudgetExhausted,
         onQueueError,

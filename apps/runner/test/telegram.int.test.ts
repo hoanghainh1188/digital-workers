@@ -313,6 +313,26 @@ describe('runner on Telegram (change add-channel-telegram group 6)', () => {
       ).toEqual([expect.stringMatching(/^Đã gửi riêng cho /)]);
     });
 
+    it('only part of a private answer arrives → the group hears "chưa gửi được hết", not "không gửi riêng được"', async () => {
+      const s = await setUp(db.app, fake, 'tg-partial');
+      const rt = runtime();
+      rt.fake.script.push({
+        inputTokens: 1,
+        outputTokens: 1,
+        toolCalls: [{ toolName: 'reply_privately', input: {} }],
+      });
+      rt.fake.script.push({
+        text: `${'a'.repeat(4000)}\n\n${'b'.repeat(500)}`,
+        inputTokens: 1,
+        outputTokens: 1,
+      });
+      fake.failNth('sendMessage', 2, { errorCode: 400, description: 'Bad Request' });
+      await say(rt, s, s.groupConversationId, s.tenant.ownerMemberId, 'Báo cáo dài');
+      await rt.drain();
+      const inGroup = sent().filter((m) => m.chat === GROUP_CHAT);
+      expect(inGroup.map((m) => m.text)).toEqual([expect.stringMatching(/chưa gửi được hết/)]);
+    });
+
     it('Telegram refuses the private message → the group is told, the content never goes there', async () => {
       const s = await setUp(db.app, fake, 'tg-cannot');
       const rt = runtime();

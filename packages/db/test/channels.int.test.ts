@@ -10,6 +10,7 @@ import {
   channelIdentities,
   channelLinkAttempts,
   channelLinkCodes,
+  channelUpdateFailures,
   channelUpdates,
   chatConversations,
   chatGroups,
@@ -112,6 +113,11 @@ describe('channel tables (migration 0009, design D4)', () => {
         workerChannelId: channelId,
         updateId: 1,
       });
+      await tx.insert(channelUpdateFailures).values({
+        companyId: tenant.companyId,
+        workerChannelId: channelId,
+        updateId: 1,
+      });
       await tx.insert(channelGroupAlerts).values({
         companyId: tenant.companyId,
         hour: new Date('2026-11-29T03:00:00Z'),
@@ -143,6 +149,7 @@ describe('channel tables (migration 0009, design D4)', () => {
       ['chat_groups', chatGroups],
       ['channel_group_alerts', channelGroupAlerts],
       ['channel_updates', channelUpdates],
+      ['channel_update_failures', channelUpdateFailures],
     ] as const;
 
     it('company A reads only its own rows', async () => {
@@ -404,7 +411,11 @@ describe('channel tables (migration 0009, design D4)', () => {
         await withCompany(app, a.companyId, (tx) =>
           handle.queue.sendStart({ companyId: a.companyId, taskId: randomUUID() }, 0, { tx }),
         );
-        expect(await handle.boss.fetch('task.start')).toHaveLength(1);
+        // Counted in the table: its start time comes from this process's clock, not the DB's.
+        const { rows: started } = await owner.pool.query(
+          "select count(*)::int as n from pgboss.job where name = 'task.start'",
+        );
+        expect(started[0].n).toBe(1);
       } finally {
         await handle.stop(1_000);
       }

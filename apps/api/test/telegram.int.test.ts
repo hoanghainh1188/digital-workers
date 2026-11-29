@@ -543,6 +543,51 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
       expect(t.channelQueue.jobs.filter((j) => j.kind === 'link_instructions')).toHaveLength(1);
     });
 
+    it('NUL characters in text and names are dropped, not a failure (#165)', async () => {
+      const bot = await connect(a);
+      await link(a, a.manager.memberId, 5107);
+      const update = direct(5107, 'Báo\u0000 giá');
+      (update.message.from as { first_name: string }).first_name = 'L\u0000an';
+      expect((await post(bot, update)).statusCode).toBe(200);
+      expect(await count(a, 'task_messages', "content = 'Báo giá'")).toBe(1);
+      expect((await post(bot, added(bot, -1006700001, 'Nh\u0000óm'))).statusCode).toBe(200);
+      expect(await count(a, 'chat_groups', "title = 'Nhóm'")).toBe(1);
+    });
+
+    it('an update that keeps failing is dropped after 5 tries with a dead-letter log (#165)', async () => {
+      const bot = await connect(a);
+      const failing: ChannelQueue = {
+        send: async () => {
+          throw new Error('always');
+        },
+        deliver: async () => {
+          throw new Error('always');
+        },
+      };
+      const broken = makeTelegramApp(failing);
+      const update = direct(5108, 'xin chào');
+      const once = () =>
+        broken.app.inject({
+          method: 'POST',
+          url: `/webhooks/telegram/${bot.channelId}`,
+          headers: { 'x-telegram-bot-api-secret-token': bot.secret },
+          payload: update,
+        });
+      try {
+        for (let i = 0; i < 5; i += 1) expect((await once()).statusCode).toBe(500);
+        expect((await once()).statusCode).toBe(200);
+        expect(broken.logs()).toContain('telegram update dead_letter');
+        expect(broken.logs()).not.toContain('xin chào');
+        expect(await count(a, 'channel_updates', 'worker_channel_id = $1', [bot.channelId])).toBe(
+          1,
+        );
+        // The next update of the bot is handled normally.
+        expect((await post(bot, direct(5108, 'lần sau'))).statusCode).toBe(200);
+      } finally {
+        await broken.app.close();
+      }
+    });
+
     it("an update naming company B's id is still handled in company A", async () => {
       const bot = await connect(a);
       await link(a, a.manager.memberId, 5106);

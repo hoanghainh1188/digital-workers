@@ -16,6 +16,8 @@ export const CHANNEL_TEXTS = {
     `Nhóm này chưa được đăng ký cho ${workerName}. Admin của công ty cần đăng ký nhóm trên web.`,
   textOnly: () => 'Mình chưa đọc được file, ảnh hay tin thoại. Vui lòng gửi văn bản.',
   sentPrivately: (memberName: string) => `Đã gửi riêng cho ${memberName}.`,
+  sentPrivatelyInPart: (memberName: string) =>
+    `Đã gửi riêng cho ${memberName} nhưng chưa gửi được hết. Vui lòng hỏi lại.`,
   cannotSendPrivately: (botUsername: string) =>
     `Không gửi riêng được. Hãy nhắn riêng cho @${botUsername} rồi hỏi lại.`,
 } as const;
