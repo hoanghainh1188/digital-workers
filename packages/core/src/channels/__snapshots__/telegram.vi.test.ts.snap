@@ -1,0 +1,14 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`chat-app fixed replies (design D8) > match the agreed wording 1`] = `
+{
+  "cannot": "Không gửi riêng được. Hãy nhắn riêng cho @MinhBot rồi hỏi lại.",
+  "confirmed": "Đã ghép tài khoản Telegram này với Lan (la***@x.vn). Không phải bạn? Hãy báo Admin của công ty.",
+  "group": "Nhóm này chưa được đăng ký cho Minh. Admin của công ty cần đăng ký nhóm trên web.",
+  "link": "Chào bạn, mình là Minh. Để mình nhận việc từ bạn, hãy ghép tài khoản: vào https://app.example.vn/account/channels và nhập mã ABCD-EFGH trong 10 phút.",
+  "linkInGroup": "Bạn chưa ghép tài khoản. Hãy nhắn riêng cho @MinhBot để ghép.",
+  "linkNoCode": "Chào bạn, mình là Minh. Bạn đã xin nhiều mã ghép trong giờ qua; hãy dùng mã gần nhất hoặc thử lại sau ít phút tại https://app.example.vn/account/channels.",
+  "sent": "Đã gửi riêng cho Lan.",
+  "textOnly": "Mình chưa đọc được file, ảnh hay tin thoại. Vui lòng gửi văn bản.",
+}
+`;

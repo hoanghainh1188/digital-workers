@@ -8,6 +8,9 @@ export type NoticeKind =
   | 'credit_exhausted'
   | 'budget_exhausted'
   | 'no_access'
+  | 'not_assigned'
+  | 'worker_draft'
+  | 'worker_probation_web_only'
   | 'max_steps'
   | 'max_seconds'
   | 'max_charge'
@@ -21,6 +24,9 @@ const NOTICES: Readonly<Record<NoticeKind, (workerName: string) => string>> = {
   credit_exhausted: () => 'Công ty đã hết credit. Vui lòng báo Owner nạp thêm.',
   budget_exhausted: (name) => `${name} đã dùng hết ngân sách tháng này. Đã báo người quản lý.`,
   no_access: () => 'Bạn không còn quyền giao việc cho nhân viên số này.',
+  not_assigned: (name) => `Bạn chưa được giao việc cho ${name}.`,
+  worker_draft: (name) => `${name} chưa bắt đầu làm việc.`,
+  worker_probation_web_only: (name) => `${name} đang thử việc, chỉ nhận việc qua web chat.`,
   max_steps: () => 'Việc này cần nhiều bước hơn giới hạn nên đã dừng. Hãy chia nhỏ yêu cầu.',
   max_seconds: () => 'Việc này chạy lâu hơn thời gian cho phép nên đã dừng. Hãy chia nhỏ yêu cầu.',
   max_charge: () =>

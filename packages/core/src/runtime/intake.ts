@@ -9,7 +9,15 @@ export interface IntakeSnapshot {
   readonly balanceVnd: number;
   readonly monthSpendVnd: number;
   readonly monthlyBudgetVnd: number;
+  /**
+   * `real`: a chat app (Telegram, Zalo). Only an active (Chính thức) worker takes work there
+   * (FR-02-03, 0.2 #146), and refusals become fixed replies: a chat app has no 403
+   * (change add-channel-telegram, design D7). Defaults to `web`.
+   */
+  readonly channel?: ChannelClass;
 }
+
+export type ChannelClass = 'web' | 'real';
 
 /**
  * - `accept`: the message becomes (part of) a Task;
@@ -27,7 +35,12 @@ export type IntakeDecision =
  * worker's state, then money.
  */
 export function evaluateIntake(snapshot: IntakeSnapshot): IntakeDecision {
-  if (snapshot.access !== 'ok') return { kind: 'refuse', access: snapshot.access };
+  if (snapshot.channel === 'real') {
+    const gate = realChannelGate(snapshot);
+    if (gate) return gate;
+  } else if (snapshot.access !== 'ok') {
+    return { kind: 'refuse', access: snapshot.access };
+  }
   if (snapshot.workerStatus === 'suspended') return { kind: 'notice', notice: 'worker_suspended' };
   if (snapshot.workerStatus === 'offboarded') {
     return { kind: 'notice', notice: 'worker_offboarded' };
@@ -37,4 +50,18 @@ export function evaluateIntake(snapshot: IntakeSnapshot): IntakeDecision {
     return { kind: 'notice', notice: 'budget_exhausted' };
   }
   return { kind: 'accept' };
+}
+
+/**
+ * On a chat app: no access → "chưa được giao việc" (still access first, so a member who may
+ * not assign work is not told the worker's state); draft / probation → their notice, even
+ * for a tester — probation works through web chat only (#146).
+ */
+function realChannelGate(snapshot: IntakeSnapshot): IntakeDecision | null {
+  if (snapshot.access === 'forbidden') return { kind: 'notice', notice: 'not_assigned' };
+  if (snapshot.workerStatus === 'draft') return { kind: 'notice', notice: 'worker_draft' };
+  if (snapshot.workerStatus === 'probation') {
+    return { kind: 'notice', notice: 'worker_probation_web_only' };
+  }
+  return null;
 }
