@@ -35,7 +35,7 @@
 
 ### D2. Webhook `/webhooks/telegram/{workerChannelId}` + `secret_token` riêng
 
-1. Route không cần đăng nhập, `bodyLimit` 1 MB. **Chỉ yêu cầu sai secret / kênh không tồn tại bị đếm**: 30 lần / phút theo `(IP, workerChannelId)` → 429 (review #2). Yêu cầu đúng secret **không giới hạn** — privacy mode tắt (#151) nên nhóm đông có thể gửi hàng trăm update / phút, và tin không gọi worker bị bỏ ngay nên rẻ. Bộ đếm tự viết trên `@fastify/rate-limit` (`keyGenerator` + chỉ tăng khi xác thực hỏng), không thêm thư viện.
+1. Route không cần đăng nhập, `bodyLimit` 1 MB. **Chỉ yêu cầu sai secret / kênh không tồn tại bị đếm**: 30 lần / phút theo `(IP, workerChannelId)` → 429 (review #2). Yêu cầu đúng secret **không giới hạn** — privacy mode tắt (#151) nên nhóm đông có thể gửi hàng trăm update / phút, và tin không gọi worker bị bỏ ngay nên rẻ. Bộ đếm trong bộ nhớ (dùng lại `createFailedLoginLimiter` của đăng nhập: chỉ lỗi mới đếm; một tiến trình api, NFR-10), kiểm **sau** khi xác thực để update đúng secret không bao giờ bị chặn.
 2. Gọi `app.worker_channel_for_webhook(id)` (`SECURITY DEFINER`, trả đúng một dòng: `company_id`, `worker_id`, `status`, `webhook_secret_hash`, `bot_external_id`, `bot_username`). Không có / `disconnected` / sai secret → **401**, không lưu gì. So header `X-Telegram-Bot-Api-Secret-Token`: SHA-256 rồi `timingSafeEqual` với hash lưu.
 3. Chèn `channel_updates (worker_channel_id, update_id)` `ON CONFLICT DO NOTHING` và **toàn bộ xử lý update (bước 4) nằm trong cùng một giao dịch** `withCompany(company_id)` (review #5). Trùng → trả 200 ngay. Lỗi bất kỳ → rollback (mất cả dấu `channel_updates`) → trả **500** để Telegram gửi lại và lần sau không bị coi là trùng. Job gửi đưa vào pg-boss **trong cùng giao dịch** (tuỳ chọn `db` của `boss.send` gắn vào client của giao dịch) nên rollback không để lại job mồ côi. Task 4.5 kiểm tuỳ chọn này với Drizzle; nếu không dùng được thì theo cách của change 5: gửi job sau commit, reaper gửi lại job còn thiếu sau 2 phút (#137) — khi đó lỗi sau commit không còn trả 5xx được, chỉ log.
 4. Phân loại update (D5–D8) → `receiveMessage` (nhận tin) hoặc ghi nhóm / mã ghép. Câu cố định cần gửi (hướng dẫn ghép, nhóm chưa đăng ký, file…) được **đưa vào hàng đợi** `telegram.send` (pg-boss, gửi sau commit); runner gửi. Webhook trả 200 trong vài chục ms, không gọi Telegram trong request.
@@ -46,7 +46,7 @@
 
 ### D3. Mỗi worker một bot (#013): luồng gắn bot
 
-`POST /api/workers/:id/channels/telegram { token }` (Owner / Admin, permission mới `channel.manage`):
+`POST /api/workers/:id/channels/telegram { token }` (Owner / Admin, permission `channel.connect` — đã có sẵn cho hàng "Kết nối kênh chat, connector" của ma trận, nên dùng lại thay vì thêm `channel.manage`):
 
 1. Zod: `^\d{5,16}:[A-Za-z0-9_-]{30,64}$`. Worker phải thuộc công ty (404 nếu không), chưa Nghỉ việc (409), chưa có kênh Telegram đang gắn (409).
 2. `getMe` (timeout 10 giây). Lỗi 401 → 400 "token không hợp lệ"; hết giờ / mạng → 502 "chưa kiểm tra được token, thử lại". `is_bot` phải true.
@@ -128,7 +128,7 @@ Mọi câu bot gửi (hướng dẫn ghép, nhóm chưa đăng ký, chưa giao v
 
 ### D10. Lịch sử nhóm đưa cho mô hình (FR-05-07)
 
-30 tin gần nhất của cuộc trò chuyện nhóm (#126) chỉ gồm tin đã lưu (tin gửi cho worker + câu trả lời). Tin `user` có `sender_member_id` ≠ người giao `Task` → bọc `<data source="telegram-group">` (dùng hàm bọc + vô hiệu `</data>` của change 5). Tin được trả lời vào (`reply_to_message.text`) cũng là dữ liệu.
+30 tin gần nhất của cuộc trò chuyện nhóm (#126) chỉ gồm tin đã lưu (tin gửi cho worker + câu trả lời). Tin `user` có `sender_member_id` ≠ người giao `Task` → bọc `<data source="telegram-group">` (dùng hàm bọc + vô hiệu `</data>` của change 5). Tin được trả lời vào (`reply_to_message.text`) **chưa đưa cho mô hình ở change 6**: khi trả lời tin của bot, tin đó đã nằm trong lịch sử; trả lời tin của người khác (không lưu, #151) để sau nếu khách cần.
 
 ### D11. Worker Nghỉ việc
 

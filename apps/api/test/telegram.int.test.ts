@@ -1,4 +1,7 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { type FakeTelegram, startFakeTelegram } from '@dw/channels/testing-telegram';
 import { deriveLinkKey, formatLinkCode, linkCodeFor } from '@dw/core';
 import type { ChannelQueue } from '@dw/db/queue';
@@ -1043,6 +1046,49 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
       );
       expect(notice?.content).toContain('đã nghỉ việc');
       expect(await count(a, 'tasks', 'worker_id = $1', [bot.workerId])).toBe(0);
+    });
+  });
+
+  describe('scripts/telegram-connect.sh (7.2)', () => {
+    it('connects a bot with the token from stdin and never prints it', async () => {
+      const script = fileURLToPath(
+        new URL('../../../scripts/telegram-connect.sh', import.meta.url),
+      );
+      const server = makeTelegramApp();
+      await server.app.listen({ port: 0, host: '127.0.0.1' });
+      try {
+        const { port } = server.app.server.address() as AddressInfo;
+        const workerId = await workerIn(t, a, 'active');
+        const { token, botId } = newToken();
+        fake.addBot(token, {
+          id: botId,
+          username: `Script${botId}`,
+          firstName: 'Minh',
+          canReadAllGroupMessages: true,
+        });
+        const output = await new Promise<{ code: number; stdout: string; stderr: string }>(
+          (resolve) => {
+            const child = execFile(
+              script,
+              [`http://127.0.0.1:${port}`, workerId],
+              { env: { ...process.env, DW_SESSION_COOKIE: a.owner.cookie, DW_ORIGIN: WEB_ORIGIN } },
+              (error, stdout, stderr) =>
+                resolve({
+                  code: error ? Number((error as { code?: number }).code ?? 1) : 0,
+                  stdout,
+                  stderr,
+                }),
+            );
+            child.stdin?.end(`${token}\n`);
+          },
+        );
+        expect(output.code).toBe(0);
+        expect(output.stdout).toContain(`Script${botId}`);
+        expect(`${output.stdout}${output.stderr}`).not.toContain(token);
+        expect(fake.callsOf('setWebhook').some((c) => c.token === token)).toBe(true);
+      } finally {
+        await server.app.close();
+      }
     });
   });
 });

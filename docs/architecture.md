@@ -136,14 +136,24 @@ interface ChannelAdapter {
 - `parseWebhook` là việc của từng kênh ở biên api; đầu ra luôn là `IncomingMessage`. Runtime chỉ biết `IncomingMessage` và `ChannelAdapter`.
 - `splitText(text, max)`: tách ở đoạn → dòng → câu → khoảng trắng, không cắt giữa ký tự (emoji, chữ có dấu tổ hợp).
 
-- **Telegram** (#014): Bot API qua `grammY`, chế độ webhook. Nút duyệt = inline keyboard + callback.
+- **Telegram** (#014, change 6): Bot API qua `grammY` — chỉ dùng `Api` (client), không `Bot`, không polling; chế độ webhook. Nút duyệt = inline keyboard + callback (change 7).
+  - Webhook `/webhooks/telegram/{workerChannelId}`: tra kênh bằng `app.worker_channel_for_webhook` (SECURITY DEFINER), so `X-Telegram-Bot-Api-Secret-Token` (chỉ lưu SHA-256) thời gian hằng; chỉ yêu cầu **sai secret** bị giới hạn (30 / phút theo IP + kênh, #158). Dấu "đã nhận" (`channel_updates`), tin, mã ghép, nhóm và job pg-boss (`fromDrizzle`) nằm **trong một giao dịch**; lỗi → 500, Telegram gửi lại (#161).
+  - **Privacy mode** phải tắt để mention bằng chữ tới bot (#151) → bot nhận mọi tin nhóm; tin không gửi cho worker bị bỏ ngay, không lưu nội dung.
+  - Gửi: mỗi phần lưu `delivery_status = pending` trước, rồi `delivered` / `failed` (#159); 429 thử lại ≤ 3 lần theo `retry_after`; lỗi hẳn không thử lại; mỗi lần gửi kiểm lại kênh còn `active` (#162). `pending` quá 10 phút → `failed`, không gửi lại.
+  - Job chat-app mang **id, không mang nội dung**: mã ghép dựng lại bằng HMAC từ id dòng mã (`deriveLinkKey(ENCRYPTION_KEY)`); queue `channel.work` (thử lại) và `channel.deliver` (không thử lại).
 - **Zalo** (#014): client riêng gọi Zalo Bot Platform API bằng `fetch` (API kiểu Telegram: `sendMessage`, `sendPhoto`, `sendChatAction`, webhook). Kiểm tra header `X-Bot-Api-Secret-Token` bằng so sánh thời gian hằng. MVP chỉ 1:1. Không có nút → duyệt theo #021.
 - **Web chat**: gửi tin bằng REST (`POST /api/chat/conversations/:id/messages`, `clientMessageId` để gửi lại an toàn, 20 tin / phút), nhận bằng WebSocket `/api/chat/ws` (`@fastify/websocket`, kiểm `Origin`, kiểm lại phiên mỗi 60 giây, tối đa 5 kết nối mỗi người). Màn hình ở change 5b `add-webchat-ui`.
 
 ### Nhiều bot (mỗi worker một bot — #013)
 - Mỗi `WorkerChannel` giữ: loại kênh, token (mã hoá), `webhook_secret` riêng, trạng thái.
 - URL webhook: `/webhooks/{kind}/{workerChannelId}`. Tra `WorkerChannel` → kiểm tra secret → biết ngay công ty và worker.
-- Khi Admin dán token: gọi API kênh để kiểm tra token, lấy tên bot, đăng ký webhook. Khi worker nghỉ việc: gỡ webhook.
+- Khi Admin dán token: gọi API kênh để kiểm tra token, lấy tên bot, đăng ký webhook (secret mới). Gỡ bot: xoá webhook, **xoá token**. Khi worker nghỉ việc: bot **rời mọi nhóm**, 1:1 trả "đã nghỉ việc" tới khi gỡ bot (#154).
+- Runtime chọn adapter theo `chat_conversations.kind` (sổ kênh `{ web, telegram }`); runner không biết SDK kênh.
+
+### Nhóm và gửi riêng (#017, change 6)
+- Nhóm phải được Owner / Admin đăng ký (`chat_groups`); tối đa 10 nhóm chờ mỗi bot, email gom 1 lần / giờ / công ty, chờ quá 7 ngày bot tự rời (#157).
+- Trong lịch sử nhóm, chỉ tin của người giao `Task` là yêu cầu; tin người khác bọc `<data source="telegram-group">`.
+- **Gửi riêng do code quyết định** theo nhãn nguồn dữ liệu của tool: `load_skill` = `group`, `read_skill_file` = `private` (#160), connector (change 9) mặc định `private`. Mô hình chỉ được nâng lên riêng (tool `reply_privately`, chỉ có ở `Task` nhóm), không hạ được. Nhóm chỉ nhận "Đã gửi riêng cho …"; gửi riêng không được → "Không gửi riêng được…", nội dung không vào nhóm.
 - Một tiến trình phục vụ mọi bot; không mở kết nối polling cho từng bot.
 
 ### Vì sao không dùng Chat SDK (MVP)
@@ -238,4 +248,4 @@ interface ChannelAdapter {
 - Duyệt trên Zalo (#021) — cần thử thực tế khả năng của Zalo Bot API.
 - Code execution của từng nhà cung cấp: giới hạn thời gian, dung lượng file, cách tính phí — kiểm tra ở change `add-skill-scripts`.
 - Điều khoản Anthropic / OpenAI về việc tính phí lại cho khách dưới dạng credit — kiểm tra trước change `add-credit-topup`.
-- Giới hạn số bot mỗi tài khoản trên Telegram / Zalo khi một công ty có nhiều worker — kiểm tra ở change 6 và 12.
+- Giới hạn số bot mỗi tài khoản trên Zalo khi một công ty có nhiều worker — kiểm tra ở change 12. (Telegram: đã chốt ở #153 — BotFather 20 bot / tài khoản, bot tạo trên tài khoản của khách.)
