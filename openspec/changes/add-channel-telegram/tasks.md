@@ -25,8 +25,8 @@
 
 ## 4. API: gắn bot, nhóm, webhook
 
-- [ ] 4.1 Config `PUBLIC_BASE_URL`, `TELEGRAM_API_ROOT` (Zod, bắt buộc https cho `PUBLIC_BASE_URL` ở production); `.env.example`; verify test config.
-- [ ] 4.2 Permission `channel.manage` (Owner, Admin) map vào hàng "Kết nối kênh chat, connector" của ma trận; thêm hàng "Ghép / gỡ tài khoản chat của mình" (mọi vai trò, #149) vào bảng mục 1 requirements **cùng** mapping trong `permissions.test.ts`; verify `pnpm test` (test đối chiếu ma trận).
+- [x] 4.1 Config `PUBLIC_BASE_URL`, `TELEGRAM_API_ROOT` (Zod, bắt buộc https cho `PUBLIC_BASE_URL` ở production); `.env.example`; verify test config.
+- [x] 4.2 Permission `channel.manage` (Owner, Admin) map vào hàng "Kết nối kênh chat, connector" của ma trận; thêm hàng "Ghép / gỡ tài khoản chat của mình" (mọi vai trò, #149) vào bảng mục 1 requirements **cùng** mapping trong `permissions.test.ts`; verify `pnpm test` (test đối chiếu ma trận).
 - [ ] 4.3 `POST/GET/DELETE /api/workers/:id/channels/telegram`, `POST …/check` theo D3 (getMe, unique bot, setWebhook, mã hoá token, `AuditEvent`, không trả token); verify test tích hợp: thành công, token sai 400, trùng bot 409 (không lộ công ty), 403 Trưởng phòng / Nhân viên, 404 worker công ty khác, gỡ khi Telegram lỗi, cảnh báo privacy mode, log không chứa token.
 - [ ] 4.4 Route nhóm: liệt kê, đăng ký, từ chối, huỷ đăng ký (D6); verify test tích hợp: Admin đăng ký → mention được xử lý; từ chối → `leaveChat`; Trưởng phòng 403; nhóm công ty khác 404.
 - [ ] 4.5 `POST /webhooks/telegram/:workerChannelId` (D2): secret hash + `timingSafeEqual`, bodyLimit, rate limit **chỉ cho yêu cầu sai secret** (30 / phút theo IP + kênh), `channel_updates` + xử lý + đưa job **trong một giao dịch** (kiểm tuỳ chọn `db` của `boss.send`, ghi kết quả vào design); verify test tích hợp: sai / thiếu secret 401 không lưu gì; 31 lần sai / phút → 429 trong khi update đúng secret vẫn 200; 300 update đúng secret / phút đều 200 và tin mention có `Task`; lỗi DB giả giữa chừng → 500, không còn dấu `channel_updates`, gửi lại được xử lý; kênh đã gỡ 401; update trùng chỉ một tin; update ghi id công ty B vẫn xử lý ở công ty A.

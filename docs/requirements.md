@@ -239,6 +239,7 @@ Hiện không có đề xuất chờ chốt.
 | Giao việc cho worker | ✓ | ✓ | ✓ (phòng mình) | ✓ (nếu được gán: có tên trong danh sách người được giao việc) |
 | Duyệt việc của worker | theo quy tắc duyệt của worker |||
 | Kết nối kênh chat, connector | ✓ | ✓ | — | — |
+| Ghép / gỡ tài khoản chat của mình (#149) | ✓ | ✓ | ✓ | ✓ |
 | Nạp credit, xem sao kê | ✓ | ✓ (xem) | — | — |
 | Xem bảng lương | ✓ (cả công ty) | ✓ (cả công ty) | ✓ (phòng mình) | — |
 
