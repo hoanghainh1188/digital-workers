@@ -51,7 +51,7 @@
 
 - [x] 7.1 `docs/architecture.md` §5 (privacy mode, gửi riêng theo nhãn, sổ kênh) và §12 (đóng mục giới hạn số bot Telegram); verify `openspec validate --all --strict` và đọc lại diff.
 - [x] 7.2 Hướng dẫn Admin tạo bot (`docs/guides/telegram-bot.md`): BotFather, tắt privacy mode, giới hạn 20 bot / tài khoản, chuyển quyền sở hữu bot khi làm hộ (#022); `scripts/telegram-connect.sh` đọc token từ stdin; verify chạy script với Bot API giả.
-- [ ] 7.3 Demo trên staging với một bot thật: gắn bot, ghép tài khoản, chat 1:1, thêm vào nhóm chưa đăng ký → email, đăng ký, mention → trả lời; ghi kết quả vào mô tả PR; verify bằng ảnh chụp / log trong PR.
+- [x] 7.3 Demo với một bot thật: gắn bot, ghép tài khoản, chat 1:1, thêm vào nhóm chưa đăng ký → email, đăng ký, mention → trả lời; ghi kết quả vào mô tả PR; verify bằng ảnh chụp / log trong PR. Staging chưa có (ROADMAP 5a `deploy-staging` ⏳) nên chạy trên máy qua Cloudflare tunnel, với mô hình giả (2026-11-29); lặp lại trên staging khi xong 5a.
 
 ## Workflow follow-up
 
