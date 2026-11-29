@@ -1,11 +1,14 @@
 export { type AlertLogger, createBudgetAlerter } from './budget-alert.ts';
 export {
+  afterCommit,
   type IntakeState,
   type IntakeWorker,
   type ReceiveDeps,
   type ReceiveInput,
+  type ReceiveOutcome,
   type ReceiveResult,
   readIntake,
+  receiveInTransaction,
   receiveMessage,
   vnMonthKey,
 } from './intake.ts';

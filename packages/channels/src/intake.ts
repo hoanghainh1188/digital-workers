@@ -1,5 +1,6 @@
 import { vnMonthRange, workerMonthSpend } from '@dw/billing';
 import {
+  type ChannelClass,
   type ChatAccess,
   type CoalesceWindow,
   canChatWith,
@@ -57,7 +58,12 @@ export interface IntakeState {
  */
 export async function readIntake(
   tx: CompanyTx,
-  input: { readonly workerId: string; readonly memberId: string },
+  input: {
+    readonly workerId: string;
+    readonly memberId: string;
+    /** `real` for a chat app (change add-channel-telegram design D7). */
+    readonly channel?: ChannelClass;
+  },
 ): Promise<IntakeState | null> {
   const [worker] = await tx
     .select({
@@ -99,6 +105,7 @@ export async function readIntake(
     balanceVnd: account?.balance ?? 0,
     monthSpendVnd: await workerMonthSpend(tx, worker.id, now),
     monthlyBudgetVnd: worker.monthlyBudgetVnd,
+    channel: input.channel ?? 'web',
   });
   return {
     worker: {
@@ -122,6 +129,12 @@ export interface ReceiveInput {
   readonly text: string;
   readonly clientMessageId: string;
   readonly source: TaskSource;
+  /** Chat apps (change add-channel-telegram D7): fixed replies instead of refusals. */
+  readonly channel?: ChannelClass;
+  /** Group conversations: who wrote it (D10). */
+  readonly senderMemberId?: string;
+  /** The chat app's message id (D6). */
+  readonly externalMessageId?: string;
 }
 
 export type ReceiveResult =
@@ -151,118 +164,157 @@ export interface ReceiveDeps {
  * one transaction under the conversation lock. Jobs are sent after commit; if sending
  * fails, the reaper re-sends after 2 minutes (0.2 #137).
  */
+/** What `receiveInTransaction` decided, and what must happen once it commits. */
+export interface ReceiveOutcome {
+  readonly result: ReceiveResult;
+  /** A new Task to start after `afterMs` (the coalescing window). */
+  readonly start: { readonly taskId: string; readonly afterMs: number } | null;
+  readonly budget: IntakeWorker | null;
+}
+
+/**
+ * Stores a message and either joins / creates a Task or answers with a fixed notice, inside
+ * the caller's transaction under the conversation lock. A chat-app webhook runs it in the same
+ * transaction as its "update seen" row (0.2 #161); web chat uses `receiveMessage`.
+ */
+export async function receiveInTransaction(
+  tx: CompanyTx,
+  window: CoalesceWindow,
+  input: ReceiveInput,
+): Promise<ReceiveOutcome> {
+  const real = input.channel === 'real';
+  await lockConversation(tx, input.conversationId);
+  const existing = await messageByClientId(tx, input.conversationId, input.clientMessageId);
+  const conversation = existing ? null : await conversationById(tx, input.conversationId);
+  if (!existing && conversation?.status !== 'open') {
+    return { result: { kind: 'closed' }, start: null, budget: null };
+  }
+  if (existing) {
+    return {
+      result: {
+        kind: 'stored',
+        created: false,
+        message: existing,
+        notice: null,
+        taskId: existing.taskId,
+      },
+      start: null,
+      budget: null,
+    };
+  }
+  const state = await readIntake(tx, {
+    workerId: input.workerId,
+    memberId: input.memberId,
+    channel: input.channel,
+  });
+  if (!state)
+    return { result: { kind: 'refused', access: 'forbidden' }, start: null, budget: null };
+  if (state.decision.kind === 'refuse') {
+    return {
+      result: { kind: 'refused', access: state.decision.access },
+      start: null,
+      budget: null,
+    };
+  }
+  const userFields = {
+    senderMemberId: input.senderMemberId ?? null,
+    externalMessageId: input.externalMessageId ?? null,
+  };
+  if (state.decision.kind === 'notice') {
+    const { message } = await insertMessage(tx, {
+      companyId: input.companyId,
+      conversationId: input.conversationId,
+      taskId: null,
+      role: 'user',
+      content: input.text,
+      clientMessageId: input.clientMessageId,
+      ...userFields,
+    });
+    const { message: notice } = await insertMessage(tx, {
+      companyId: input.companyId,
+      conversationId: input.conversationId,
+      taskId: null,
+      role: 'notice',
+      content: noticeText(state.decision.notice, state.worker.name),
+      // A chat app gets it through a deliver job (design D1a); web chat through NOTIFY.
+      deliveryStatus: real ? 'pending' : null,
+    });
+    for (const stored of [message, notice]) {
+      await notifyChat(tx, {
+        companyId: input.companyId,
+        conversationId: input.conversationId,
+        event: 'message',
+        messageId: stored.id,
+      });
+    }
+    return {
+      result: { kind: 'stored', created: true, message, notice, taskId: null },
+      start: null,
+      budget: state.decision.notice === 'budget_exhausted' ? state.worker : null,
+    };
+  }
+  const { task, created, closeNow } = await joinOrCreateTask(tx, {
+    companyId: input.companyId,
+    workerId: input.workerId,
+    conversationId: input.conversationId,
+    memberId: input.memberId,
+    source: input.source,
+    window,
+  });
+  const { message } = await insertMessage(tx, {
+    companyId: input.companyId,
+    conversationId: input.conversationId,
+    taskId: task.id,
+    role: 'user',
+    content: input.text,
+    clientMessageId: input.clientMessageId,
+    ...userFields,
+  });
+  await notifyChat(tx, {
+    companyId: input.companyId,
+    conversationId: input.conversationId,
+    event: 'message',
+    messageId: message.id,
+  });
+  const start = closeNow ? 0 : created ? window.gapMs : null;
+  return {
+    result: { kind: 'stored', created: true, message, notice: null, taskId: task.id },
+    start: start === null ? null : { taskId: task.id, afterMs: start },
+    budget: null,
+  };
+}
+
+/**
+ * Web chat: `receiveInTransaction` in its own transaction. Jobs are sent after commit; if
+ * sending fails, the reaper re-sends after 2 minutes (0.2 #137).
+ */
 export async function receiveMessage(
   deps: ReceiveDeps,
   input: ReceiveInput,
 ): Promise<ReceiveResult> {
-  const outcome = await withCompany(deps.database, input.companyId, async (tx) => {
-    await lockConversation(tx, input.conversationId);
-    const existing = await messageByClientId(tx, input.conversationId, input.clientMessageId);
-    const conversation = existing ? null : await conversationById(tx, input.conversationId);
-    if (!existing && conversation?.status !== 'open') {
-      return { result: { kind: 'closed' }, start: null, budget: null } as const;
-    }
-    if (existing) {
-      return {
-        result: {
-          kind: 'stored',
-          created: false,
-          message: existing,
-          notice: null,
-          taskId: existing.taskId,
-        },
-        start: null,
-        budget: null,
-      } as const;
-    }
-    const state = await readIntake(tx, { workerId: input.workerId, memberId: input.memberId });
-    if (!state)
-      return {
-        result: { kind: 'refused', access: 'forbidden' },
-        start: null,
-        budget: null,
-      } as const;
-    if (state.decision.kind === 'refuse') {
-      return {
-        result: { kind: 'refused', access: state.decision.access },
-        start: null,
-        budget: null,
-      } as const;
-    }
-    if (state.decision.kind === 'notice') {
-      const { message } = await insertMessage(tx, {
-        companyId: input.companyId,
-        conversationId: input.conversationId,
-        taskId: null,
-        role: 'user',
-        content: input.text,
-        clientMessageId: input.clientMessageId,
-      });
-      const { message: notice } = await insertMessage(tx, {
-        companyId: input.companyId,
-        conversationId: input.conversationId,
-        taskId: null,
-        role: 'notice',
-        content: noticeText(state.decision.notice, state.worker.name),
-      });
-      for (const stored of [message, notice]) {
-        await notifyChat(tx, {
-          companyId: input.companyId,
-          conversationId: input.conversationId,
-          event: 'message',
-          messageId: stored.id,
-        });
-      }
-      return {
-        result: { kind: 'stored', created: true, message, notice, taskId: null },
-        start: null,
-        budget: state.decision.notice === 'budget_exhausted' ? state.worker : null,
-      } as const;
-    }
-    const { task, created, closeNow } = await joinOrCreateTask(tx, {
-      companyId: input.companyId,
-      workerId: input.workerId,
-      conversationId: input.conversationId,
-      memberId: input.memberId,
-      source: input.source,
-      window: deps.window,
-    });
-    const { message } = await insertMessage(tx, {
-      companyId: input.companyId,
-      conversationId: input.conversationId,
-      taskId: task.id,
-      role: 'user',
-      content: input.text,
-      clientMessageId: input.clientMessageId,
-    });
-    await notifyChat(tx, {
-      companyId: input.companyId,
-      conversationId: input.conversationId,
-      event: 'message',
-      messageId: message.id,
-    });
-    const start = closeNow ? 0 : created ? deps.window.gapMs : null;
-    return {
-      result: { kind: 'stored', created: true, message, notice: null, taskId: task.id },
-      start: start === null ? null : { taskId: task.id, afterMs: start },
-      budget: null,
-    } as const;
-  });
+  const outcome = await withCompany(deps.database, input.companyId, (tx) =>
+    receiveInTransaction(tx, deps.window, input),
+  );
+  await afterCommit(deps, input.companyId, outcome);
+  return outcome.result;
+}
 
+/** Jobs and alerts that wait for the commit (web chat). */
+export async function afterCommit(
+  deps: Pick<ReceiveDeps, 'queue' | 'onBudgetExhausted' | 'onQueueError'>,
+  companyId: string,
+  outcome: Pick<ReceiveOutcome, 'start' | 'budget'>,
+): Promise<void> {
   if (outcome.start) {
     await deps.queue
-      .sendStart(
-        { companyId: input.companyId, taskId: outcome.start.taskId },
-        outcome.start.afterMs,
-      )
+      .sendStart({ companyId, taskId: outcome.start.taskId }, outcome.start.afterMs)
       .catch((error: unknown) => deps.onQueueError?.(error));
   }
   if (outcome.budget && deps.onBudgetExhausted) {
     await deps
-      .onBudgetExhausted(input.companyId, outcome.budget)
+      .onBudgetExhausted(companyId, outcome.budget)
       .catch((error: unknown) => deps.onQueueError?.(error));
   }
-  return outcome.result;
 }
 
 /** `YYYY-MM` of the Vietnam calendar month containing `at`. */

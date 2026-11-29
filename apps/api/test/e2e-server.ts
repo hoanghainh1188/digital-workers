@@ -6,7 +6,7 @@
 import type { AddressInfo } from 'node:net';
 import { createLogger, loadConfigOrExit, onShutdown } from '@dw/core';
 import { createDatabase } from '@dw/db';
-import { createRecordingQueue } from '@dw/db/queue';
+import { createRecordingChannelQueue, createRecordingQueue } from '@dw/db/queue';
 import { createMemoryMailer } from '@dw/mail';
 import { buildApp } from '../src/app.ts';
 import { apiConfigSchema } from '../src/config.ts';
@@ -31,6 +31,7 @@ const app = buildApp({
     invitationLimit: { max: 1_000, windowMs: 60_000 },
     // Web chat has no screen yet (change 5b): jobs are recorded, not run.
     chatQueue: createRecordingQueue(),
+    channelQueue: createRecordingChannelQueue(),
   }),
 });
 app.get('/__e2e/emails', async (request) => {

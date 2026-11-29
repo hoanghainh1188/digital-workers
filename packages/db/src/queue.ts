@@ -1,5 +1,7 @@
-import { PgBoss } from 'pg-boss';
+import { sql } from 'drizzle-orm';
+import { fromDrizzle, PgBoss } from 'pg-boss';
 import { z } from 'zod';
+import type { CompanyTx } from './tenancy.ts';
 
 /**
  * Task queue on pg-boss (design D2), schema `pgboss` (installed by migration 0007). Jobs carry
@@ -11,7 +13,63 @@ export const QUEUE_NAMES = {
   start: 'task.start',
   run: 'task.run',
   reap: 'task.reap',
+  /** Chat-app jobs that may retry (change add-channel-telegram design D2, D6, D11). */
+  channel: 'channel.work',
+  /** Sends stored `pending` messages; never retried, so nothing is sent twice (D1a). */
+  deliver: 'channel.deliver',
 } as const;
+
+/**
+ * Chat-app jobs carry ids only — never message text or link codes (a code is rebuilt from
+ * its row id with HMAC, design D5).
+ */
+const uuid = z.uuid();
+export const channelJobSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('link_instructions'),
+    companyId: uuid,
+    workerChannelId: uuid,
+    chatId: z.string().max(32),
+    codeId: uuid.nullable(),
+  }),
+  z.strictObject({
+    kind: z.literal('link_in_group'),
+    companyId: uuid,
+    workerChannelId: uuid,
+    chatId: z.string().max(32),
+    replyTo: z.string().max(32),
+  }),
+  z.strictObject({
+    kind: z.literal('link_confirmed'),
+    companyId: uuid,
+    identityId: uuid,
+    workerChannelId: uuid,
+  }),
+  z.strictObject({ kind: z.literal('group_not_registered'), companyId: uuid, groupId: uuid }),
+  z.strictObject({ kind: z.literal('group_alert'), companyId: uuid }),
+  z.strictObject({ kind: z.literal('group_expire'), companyId: uuid, groupId: uuid }),
+  z.strictObject({ kind: z.literal('leave_group'), companyId: uuid, groupId: uuid }),
+  z.strictObject({ kind: z.literal('cleanup') }),
+]);
+export type ChannelJob = z.infer<typeof channelJobSchema>;
+export const deliverJobSchema = z.strictObject({
+  companyId: uuid,
+  messageIds: z.array(uuid).min(1).max(20),
+});
+export type DeliverJob = z.infer<typeof deliverJobSchema>;
+
+export interface SendOptions {
+  /** Enqueue inside this transaction: rolled back with it (0.2 #161). */
+  readonly tx?: CompanyTx;
+  readonly startAfter?: Date;
+  /** pg-boss singleton key: one job per key while it is queued. */
+  readonly singletonKey?: string;
+}
+
+export interface ChannelQueue {
+  readonly send: (job: ChannelJob, options?: SendOptions) => Promise<void>;
+  readonly deliver: (job: DeliverJob, options?: SendOptions) => Promise<void>;
+}
 
 export const taskJobSchema = z.strictObject({ companyId: z.uuid(), taskId: z.uuid() });
 export type TaskJob = z.infer<typeof taskJobSchema>;
@@ -19,13 +77,14 @@ export type TaskJob = z.infer<typeof taskJobSchema>;
 /** What api and runner send. The runner also works the queues (apps/runner). */
 export interface TaskQueue {
   /** task.start after `afterMs` (the coalescing window, design D4). */
-  readonly sendStart: (job: TaskJob, afterMs: number) => Promise<void>;
+  readonly sendStart: (job: TaskJob, afterMs: number, options?: SendOptions) => Promise<void>;
   readonly sendRun: (job: TaskJob) => Promise<void>;
 }
 
 export interface QueueHandle {
   readonly boss: PgBoss;
   readonly queue: TaskQueue;
+  readonly channels: ChannelQueue;
   /** Stops fetching, waits up to `timeoutMs` for running handlers (design D9). */
   readonly stop: (timeoutMs: number) => Promise<void>;
 }
@@ -61,11 +120,18 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
     expireInSeconds: options.runExpireSeconds ?? 600,
   });
   await ensureQueue(boss, QUEUE_NAMES.reap, { retryLimit: 0 });
+  await ensureQueue(boss, QUEUE_NAMES.channel, {
+    retryLimit: 5,
+    retryDelay: 5,
+    retryBackoff: true,
+  });
+  await ensureQueue(boss, QUEUE_NAMES.deliver, { retryLimit: 0 });
 
   const queue: TaskQueue = {
-    sendStart: async (job, afterMs) => {
+    sendStart: async (job, afterMs, sendOptions) => {
       await boss.send(QUEUE_NAMES.start, taskJobSchema.parse(job), {
         startAfter: new Date(Date.now() + Math.max(0, afterMs)),
+        ...dbOption(sendOptions),
       });
     },
     sendRun: async (job) => {
@@ -74,17 +140,39 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
       await boss.send(QUEUE_NAMES.run, taskJobSchema.parse(job));
     },
   };
+  const channels: ChannelQueue = {
+    send: async (job, sendOptions) => {
+      await boss.send(QUEUE_NAMES.channel, channelJobSchema.parse(job), {
+        ...dbOption(sendOptions),
+        ...(sendOptions?.startAfter ? { startAfter: sendOptions.startAfter } : {}),
+        ...(sendOptions?.singletonKey ? { singletonKey: sendOptions.singletonKey } : {}),
+      });
+    },
+    deliver: async (job, sendOptions) => {
+      await boss.send(QUEUE_NAMES.deliver, deliverJobSchema.parse(job), dbOption(sendOptions));
+    },
+  };
   return Object.freeze({
     boss,
     queue,
+    channels,
     stop: (timeoutMs: number) => boss.stop({ graceful: true, timeout: timeoutMs }),
   });
+}
+
+function dbOption(options: SendOptions | undefined) {
+  return options?.tx ? { db: fromDrizzle(options.tx, sql) } : {};
 }
 
 async function ensureQueue(
   boss: PgBoss,
   name: string,
-  options: { retryLimit: number; retryDelay?: number; expireInSeconds?: number },
+  options: {
+    retryLimit: number;
+    retryDelay?: number;
+    retryBackoff?: boolean;
+    expireInSeconds?: number;
+  },
 ): Promise<void> {
   const existing = await boss.getQueue(name);
   if (existing) {
@@ -92,6 +180,33 @@ async function ensureQueue(
     return;
   }
   await boss.createQueue(name, options);
+}
+
+/** A channel queue that records jobs, for tests that do not run pg-boss. */
+export function createRecordingChannelQueue(): ChannelQueue & {
+  readonly jobs: ChannelJob[];
+  readonly deliveries: DeliverJob[];
+  /** Options of each `send`, same order as `jobs` (no transaction object). */
+  readonly options: Array<{ readonly startAfter?: Date; readonly singletonKey?: string }>;
+} {
+  const jobs: ChannelJob[] = [];
+  const deliveries: DeliverJob[] = [];
+  const options: Array<{ readonly startAfter?: Date; readonly singletonKey?: string }> = [];
+  return {
+    jobs,
+    deliveries,
+    options,
+    send: async (job, sendOptions) => {
+      jobs.push(channelJobSchema.parse(job));
+      options.push({
+        startAfter: sendOptions?.startAfter,
+        singletonKey: sendOptions?.singletonKey,
+      });
+    },
+    deliver: async (job) => {
+      deliveries.push(deliverJobSchema.parse(job));
+    },
+  };
 }
 
 /** A queue that records jobs, for tests that do not run pg-boss. */
@@ -120,6 +235,7 @@ export function createRecordingQueue(): TaskQueue & {
  */
 export function startQueueInBackground(options: QueueOptions & { readonly retryMs?: number }): {
   readonly queue: TaskQueue;
+  readonly channels: ChannelQueue;
   readonly stop: (timeoutMs: number) => Promise<void>;
 } {
   let handle: QueueHandle | null = null;
@@ -139,14 +255,19 @@ export function startQueueInBackground(options: QueueOptions & { readonly retryM
     );
   };
   attempt();
-  const current = (): TaskQueue => {
+  const started = (): QueueHandle => {
     if (!handle) throw new Error('task queue not started yet');
-    return handle.queue;
+    return handle;
   };
   return {
     queue: {
-      sendStart: (job, afterMs) => current().sendStart(job, afterMs),
-      sendRun: (job) => current().sendRun(job),
+      sendStart: (job, afterMs, sendOptions) =>
+        started().queue.sendStart(job, afterMs, sendOptions),
+      sendRun: (job) => started().queue.sendRun(job),
+    },
+    channels: {
+      send: (job, sendOptions) => started().channels.send(job, sendOptions),
+      deliver: (job, sendOptions) => started().channels.deliver(job, sendOptions),
     },
     stop: async (timeoutMs) => {
       stopped = true;

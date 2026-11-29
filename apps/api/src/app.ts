@@ -5,6 +5,7 @@ import type { ChatHub } from './chat/hub.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
 import { registerOriginCheck } from './plugins/request-guards.ts';
 import { zodSerializerCompiler, zodValidatorCompiler } from './plugins/zod.ts';
+import { type ChannelRouteDeps, registerChannelRoutes } from './routes/channels.ts';
 import { type ChatRouteDeps, registerChatRoutes } from './routes/chat.ts';
 import { registerChatSocket } from './routes/chat-ws.ts';
 import { type CreditRouteDeps, registerCreditRoutes } from './routes/credit.ts';
@@ -22,7 +23,8 @@ import { type ContextResolver, registerRequestContext } from './tenancy/index.ts
 export type PlatformDeps = TenancyRouteDeps &
   InvitationRouteDeps &
   CreditRouteDeps &
-  PlatformRouteDeps & {
+  PlatformRouteDeps &
+  Pick<ChannelRouteDeps, 'channelsConfig'> & {
     readonly auth: Auth;
     readonly resolveContext: ContextResolver;
     /** Origins allowed to send state-changing requests (CSRF). */
@@ -60,6 +62,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerCreditRoutes(app, deps.platform);
     registerPlatformRoutes(app, deps.platform);
     registerChatRoutes(app, deps.platform);
+    registerChannelRoutes(app, deps.platform);
     const platform = deps.platform;
     void app.register(websocket, { options: { maxPayload: 4_096 } });
     void app.register(async (scoped) =>

@@ -1,5 +1,5 @@
 import { createDatabase, type Database } from '@dw/db';
-import { createRecordingQueue } from '@dw/db/queue';
+import { createRecordingChannelQueue, createRecordingQueue } from '@dw/db/queue';
 import { startTestPostgres, type TestPostgres } from '@dw/db/testing';
 import { createMemoryMailer, type SentEmail } from '@dw/mail';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
@@ -59,8 +59,12 @@ export type TestApp = {
 export function makeApp(
   harness: Harness,
   overrides: Partial<PlatformOptions> & Pick<AppDeps, 'trustProxy'> = {},
-): TestApp & { readonly queue: ReturnType<typeof createRecordingQueue> } {
+): TestApp & {
+  readonly queue: ReturnType<typeof createRecordingQueue>;
+  readonly channelQueue: ReturnType<typeof createRecordingChannelQueue>;
+} {
   const queue = createRecordingQueue();
+  const channelQueue = createRecordingChannelQueue();
   const capture = captureLogger();
   const { mailer, sent } = createMemoryMailer();
   const platform = createPlatform({
@@ -72,6 +76,7 @@ export function makeApp(
     signupLimit: { max: 10_000, windowMs: 60_000 },
     invitationLimit: { max: 10_000, windowMs: 60_000 },
     chatQueue: queue,
+    channelQueue,
     ...overrides,
   });
   const app = buildApp({
@@ -80,7 +85,7 @@ export function makeApp(
     checkDatabase: async () => true,
     platform,
   });
-  return { app, platform, sent, logs: capture.text, queue };
+  return { app, platform, sent, logs: capture.text, queue, channelQueue };
 }
 
 /** "name=value; name2=value2" from a response's Set-Cookie headers. */

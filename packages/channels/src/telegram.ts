@@ -86,7 +86,7 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
     const row = await withCompany(options.database, companyId, (tx) =>
       channelForSend(tx, channelId),
     );
-    if (!row || row.status !== 'active' || !row.tokenCiphertext) {
+    if (row?.status !== 'active' || !row.tokenCiphertext) {
       tokens.delete(channelId);
       return null;
     }

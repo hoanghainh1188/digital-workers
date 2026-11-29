@@ -56,6 +56,9 @@ importers:
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
+      grammy:
+        specifier: ^1.48.0
+        version: 1.48.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1

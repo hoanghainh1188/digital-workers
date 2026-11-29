@@ -23,6 +23,7 @@ import {
   workerChannels,
 } from '../src/index.ts';
 import { migrationsFolder, runMigrations } from '../src/migrate.ts';
+import { startQueue } from '../src/queue.ts';
 import { addWorker, seedTenant, type TenantFixture } from './fixtures.ts';
 import { startTestPostgres, type TestPostgres } from './pg.ts';
 
@@ -379,6 +380,50 @@ describe('channel tables (migration 0009, design D4)', () => {
       expect(await workerChannelForWebhook(app, randomUUID())).toBeNull();
       const { rows } = await app.pool.query('select count(*)::int as n from worker_channels');
       expect(rows[0].n).toBe(0);
+    });
+  });
+
+  describe('jobs sent inside a company transaction (0.2 #161)', () => {
+    it('are rolled back with it, and kept when it commits', async () => {
+      const handle = await startQueue({
+        connectionString: pgTest.appUrl,
+        onError: (error) => {
+          throw error;
+        },
+      });
+      try {
+        const job = { kind: 'group_alert', companyId: a.companyId } as const;
+        await withCompany(app, a.companyId, async (tx) => {
+          await handle.channels.send(job, { tx });
+          throw new Error('rollback');
+        }).catch(() => undefined);
+        expect(await handle.boss.fetch('channel.work')).toEqual([]);
+        await withCompany(app, a.companyId, (tx) => handle.channels.send(job, { tx }));
+        const fetched = await handle.boss.fetch('channel.work');
+        expect(fetched?.[0]?.data).toEqual(job);
+        await withCompany(app, a.companyId, (tx) =>
+          handle.queue.sendStart({ companyId: a.companyId, taskId: randomUUID() }, 0, { tx }),
+        );
+        expect(await handle.boss.fetch('task.start')).toHaveLength(1);
+      } finally {
+        await handle.stop(1_000);
+      }
+    });
+
+    it('carry ids only: text in a job is refused', async () => {
+      const handle = await startQueue({ connectionString: pgTest.appUrl, onError: () => {} });
+      try {
+        await expect(
+          handle.channels.send({
+            kind: 'group_alert',
+            companyId: a.companyId,
+            // @ts-expect-error — not part of the job
+            text: 'Mã ghép ABCD-EFGH',
+          }),
+        ).rejects.toThrow();
+      } finally {
+        await handle.stop(1_000);
+      }
     });
   });
 

@@ -11,7 +11,12 @@ export const LINK_CODE_TTL_MS = 10 * 60 * 1000;
 export const LINK_CODES_PER_HOUR = 5;
 export const LINK_WRONG_ATTEMPTS_PER_HOUR = 10;
 
-/** The 8-character code for `codeId` under `key` (the platform master key material). */
+/** A key for link codes only, derived from the platform master key (ENCRYPTION_KEY). */
+export function deriveLinkKey(masterKey: Buffer): Buffer {
+  return createHmac('sha256', masterKey).update('dw:channel-link-code:v1').digest();
+}
+
+/** The 8-character code for `codeId` under `key` (from `deriveLinkKey`). */
 export function linkCodeFor(key: Buffer, codeId: string): string {
   const digest = createHmac('sha256', key).update(`channel-link:${codeId}`).digest();
   // 5 bytes = 40 bits = 8 symbols of 5 bits.
