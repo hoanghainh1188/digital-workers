@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./testing-telegram": "./src/testing-telegram.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
@@ -14,7 +15,8 @@
     "@dw/billing": "workspace:*",
     "@dw/core": "workspace:*",
     "@dw/db": "workspace:*",
-    "@dw/mail": "workspace:*"
+    "@dw/mail": "workspace:*",
+    "grammy": "^1.48.0"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

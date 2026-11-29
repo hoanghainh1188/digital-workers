@@ -65,6 +65,10 @@ const CANCEL_REASON: Readonly<Record<NoticeKind, StopReason>> = {
   credit_exhausted: 'credit_exhausted',
   budget_exhausted: 'budget_exhausted',
   no_access: 'no_access',
+  // Chat-app refusals (change add-channel-telegram, design D7).
+  not_assigned: 'no_access',
+  worker_draft: 'worker_unavailable',
+  worker_probation_web_only: 'worker_unavailable',
   max_steps: 'max_steps',
   max_seconds: 'max_seconds',
   max_charge: 'max_charge',
