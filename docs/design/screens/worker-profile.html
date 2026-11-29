@@ -84,7 +84,29 @@
     .btn-destructive { background: var(--destructive); color: white; }
     .btn-destructive[disabled] { opacity: 0.45; }
 
+
+    /* Approval rules (change 7): one readable sentence per rule. */
+    .arules { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.625rem; }
+    .arule { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.875rem; align-items: center; padding: 0.875rem 1rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--background); }
+    .arule:hover { border-color: var(--border-strong); }
+    .arule p { font-size: var(--text-sm); line-height: 1.55; }
+    .arule em { font-style: normal; color: var(--primary-ink); background: var(--primary-soft); padding: 0.05rem 0.35rem; border-radius: 4px; }
+    .arule .who-now { color: var(--muted-foreground); }
+    .arule-icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 8px; background: var(--muted); color: var(--foreground); }
+    .arule-icon svg { width: 1.125rem; height: 1.125rem; }
+    .arule-tags { display: flex; gap: 0.375rem; align-items: center; }
+    .lock { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.6875rem; font-weight: 600; color: var(--destructive-ink); }
+    .lock svg { width: 0.8rem; height: 0.8rem; }
+    .conds { display: grid; gap: 0.5rem; }
+    .cond { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.5rem; padding: 0.625rem 0.75rem; border-radius: var(--radius); border: 1px solid var(--border); font-size: var(--text-sm); cursor: pointer; }
+    .cond:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+    .cond .select { width: auto; height: 2rem; }
+    .cond .money .input { width: 9rem; height: 2rem; }
+    .rule-preview { padding: 0.75rem 0.875rem; border-radius: var(--radius); background: var(--canvas); border: 1px dashed var(--border-strong); font-size: var(--text-sm); }
+
     @media (max-width: 900px) {
+      .arule { grid-template-columns: auto minmax(0, 1fr); }
+      .arule-tags, .arule .btn { grid-column: 2; justify-self: start; }
       .hero { grid-template-columns: auto 1fr; }
       .hero-actions { grid-column: 1 / -1; justify-content: flex-start; }
       .cols, .form-grid { grid-template-columns: minmax(0, 1fr); }
@@ -110,6 +132,12 @@
       <label><input type="radio" name="state" value="offboard"><span>Cho nghỉ việc</span></label>
       <label><input type="radio" name="state" value="off"><span>Đã nghỉ việc</span></label>
     </fieldset>
+    <fieldset>
+      <legend>Tab</legend>
+      <label><input type="radio" name="tab" value="profile" checked><span>Hồ sơ</span></label>
+      <label><input type="radio" name="tab" value="rules"><span>Quy tắc duyệt</span></label>
+      <label><input type="radio" name="tab" value="rule-add"><span>Thêm quy tắc</span></label>
+    </fieldset>
     <a href="org-chart.html">← Sơ đồ</a>
   </div>
 
@@ -120,7 +148,7 @@
       <div class="nav-group">
         <h2>Làm việc</h2>
         <a class="nav-link" href="org-chart.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-3h14v3"/></svg>Sơ đồ nhân sự số</a>
-        <a class="nav-link" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg>Hộp duyệt việc<span class="soon">SẮP CÓ</span></a>
+        <a class="nav-link" href="approval-inbox.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg>Hộp duyệt việc</a>
         <a class="nav-link" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/></svg>Thư viện kỹ năng<span class="soon">SẮP CÓ</span></a>
       </div>
       <div class="nav-group">
@@ -207,16 +235,18 @@
       </section>
 
       <div class="tabs" role="tablist" aria-label="Hồ sơ nhân viên số">
-        <button class="tab" role="tab" aria-selected="true" type="button">Hồ sơ</button>
+        <button class="tab" role="tab" aria-selected="true" type="button" data-show="tab:profile">Hồ sơ</button>
+        <button class="tab" role="tab" aria-selected="false" type="button" data-show="tab:rules,rule-add" hidden>Hồ sơ</button>
         <button class="tab" role="tab" aria-selected="false" type="button">Kỹ năng <span class="soon-tag">3</span></button>
         <button class="tab" role="tab" aria-selected="false" type="button">Kênh chat <span class="soon-tag">6</span></button>
         <button class="tab" role="tab" aria-selected="false" type="button">Quyền dữ liệu <span class="soon-tag">9</span></button>
         <button class="tab" role="tab" aria-selected="false" type="button">Lịch <span class="soon-tag">8</span></button>
-        <button class="tab" role="tab" aria-selected="false" type="button">Quy tắc duyệt <span class="soon-tag">7</span></button>
+        <button class="tab" role="tab" aria-selected="false" type="button" data-show="tab:profile">Quy tắc duyệt <span class="soon-tag">3</span></button>
+        <button class="tab" role="tab" aria-selected="true" type="button" data-show="tab:rules,rule-add" hidden>Quy tắc duyệt <span class="soon-tag">3</span></button>
         <button class="tab" role="tab" aria-selected="false" type="button">Việc đã làm <span class="soon-tag">5</span></button>
       </div>
 
-      <div class="cols">
+      <div class="cols" data-show="tab:profile">
         <!-- Profile form -->
         <section class="card panel" aria-labelledby="pf">
           <h2 id="pf">Hồ sơ <span class="hint" data-show="role:member">Chỉ xem</span></h2>
@@ -274,7 +304,75 @@
         </aside>
       </div>
 
-      <details class="notes" open>
+
+      <!-- APPROVAL RULES (change 7 add-approval-inbox, FR-08-01) -->
+      <div class="cols" data-show="tab:rules,rule-add" hidden>
+        <section class="card panel" aria-labelledby="ar">
+          <h2 id="ar">Quy tắc duyệt
+            <button class="btn btn-outline" type="button" style="height:2.25rem" data-show="role:owner,manager state:draft,probation,active,paused"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Thêm quy tắc</button>
+            <span class="hint" data-show="role:member" hidden>Chỉ xem</span>
+          </h2>
+
+          <div class="callout callout-warning" style="margin-bottom:1rem" data-show="state:draft,probation,offboard">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+            <span><b>An chưa chính thức: mọi hành động đều cần Nguyễn Thị Lan (người quản lý) duyệt</b>, kể cả hành động không có quy tắc dưới đây. Các quy tắc này áp dụng từ khi An lên chính thức.</span>
+          </div>
+
+          <ol class="arules">
+            <li class="arule">
+              <span class="arule-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
+              <p>Khi An <b>gửi email</b> <em>cho người ngoài công ty</em> thì cần <b>người quản lý</b> <span class="who-now">(Nguyễn Thị Lan)</span> duyệt.</p>
+              <span class="arule-tags"><span class="lock" title="Hành động rủi ro cao luôn cần một quy tắc (#010)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Bắt buộc</span><span class="soon-tag">10</span></span>
+              <button class="btn btn-ghost" type="button" data-show="role:owner,manager">Sửa</button>
+            </li>
+            <li class="arule">
+              <span class="arule-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg></span>
+              <p>Khi An <b>ghi Google Sheets</b> <em>(luôn luôn)</em> thì cần <b>người quản lý</b> <span class="who-now">(Nguyễn Thị Lan)</span> duyệt.</p>
+              <span class="arule-tags"><span class="lock" title="Hành động rủi ro cao luôn cần một quy tắc (#010)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Bắt buộc</span><span class="soon-tag">9</span></span>
+              <button class="btn btn-ghost" type="button" data-show="role:owner,manager">Sửa</button>
+            </li>
+            <li class="arule">
+              <span class="arule-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg></span>
+              <p>Khi An <b>ghi Google Sheets</b> <em>vào bảng "Công nợ đại lý", cột "Số tiền" lớn hơn 50.000.000đ</em> thì cần <b>Owner hoặc Admin</b> duyệt.</p>
+              <span class="arule-tags"><span class="soon-tag">9</span></span>
+              <button class="btn btn-ghost" type="button" data-show="role:owner,manager">Sửa</button>
+            </li>
+          </ol>
+          <p class="hint" style="margin-top:0.875rem">Đọc dữ liệu, soạn nháp và trả lời trong chat không cần duyệt. Số trên thẻ là change sẽ có hành động đó.</p>
+        </section>
+
+        <aside style="display:grid; gap:1.25rem">
+          <section class="card panel" aria-labelledby="ar-how">
+            <h2 id="ar-how">Duyệt diễn ra thế nào</h2>
+            <ol class="timeline">
+              <li><i></i><div><b>An dừng trước việc rủi ro</b><small>Báo người giao việc "đang chờ duyệt". Chưa làm gì cả.</small></div></li>
+              <li><i></i><div><b>Người duyệt nhận nút</b><small>Telegram (nhắn riêng với bot An) và hộp duyệt web.</small></div></li>
+              <li><i></i><div><b>24 giờ chưa ai bấm → nhắc lại một lần</b><small>Cố định ở MVP.</small></div></li>
+              <li class="muted"><i></i><div><b>72 giờ → việc tự hủy</b><small>Báo người giao việc và người duyệt.</small></div></li>
+            </ol>
+            <a class="btn btn-outline btn-block" href="approval-inbox.html">Mở hộp duyệt việc</a>
+          </section>
+        </aside>
+      </div>
+      <details class="notes" open data-show="tab:rules,rule-add" hidden>
+        <summary>Ghi chú cho change add-approval-inbox (tab Quy tắc duyệt)</summary>
+        <ul>
+          <li><b>FR-08-01</b>: mỗi quy tắc là một câu "Khi [worker] [hành động] [điều kiện] thì cần [người duyệt] duyệt." — trưởng phòng đọc được, không có biểu thức.</li>
+          <li>Hành động là tool có thật của worker (email change 10, Sheets change 9; số change ghi trên thẻ). Điều kiện do <b>code</b> kiểm tra trên dữ liệu của tool (người nhận, tên bảng, giá trị ô), không hỏi mô hình.</li>
+          <li><b>#010</b>: hành động ghi / gửi ra ngoài luôn có ít nhất một quy tắc ("Bắt buộc", không xoá được). Mặc định khi gắn tool: "luôn luôn → người quản lý".</li>
+          <li><b>FR-02-03</b>: Nháp / Thử việc → mọi hành động cần người quản lý duyệt, quy tắc chỉ có hiệu lực từ Chính thức.</li>
+          <li>Sửa quy tắc: Owner / Admin và Trưởng phòng của phòng; Nhân viên chỉ xem. Mỗi lần sửa có <code>AuditEvent</code>.</li>
+        </ul>
+        <h3>Câu hỏi cho PR propose</h3>
+        <ul>
+          <li>Quy tắc bắt buộc có được <b>thu hẹp điều kiện</b> (vd. chỉ khi người nhận ngoài công ty) không, hay phải "luôn luôn"? Bản vẽ: được thu hẹp.</li>
+          <li>Nhiều quy tắc cùng khớp một hành động: cần tất cả người duyệt, hay người "cao nhất" là đủ?</li>
+          <li>Người quản lý (là Nhân viên, #053) có sửa quy tắc được không? Bản vẽ: không.</li>
+          <li>Hạn 24 / 72 giờ có cho chỉnh theo worker không? Bản vẽ: không, cố định.</li>
+        </ul>
+      </details>
+
+      <details class="notes" open data-show="tab:profile">
         <summary>Ghi chú cho change add-worker-profile</summary>
         <h3>Yêu cầu</h3>
         <ul>
@@ -325,6 +423,37 @@
       <footer class="dialog-foot">
         <button class="btn btn-ghost" type="button">Huỷ</button>
         <button class="btn btn-destructive" type="button" disabled>Cho nghỉ việc</button>
+      </footer>
+    </section>
+  </div>
+
+
+  <!-- ADD APPROVAL RULE DIALOG (change 7) -->
+  <div class="scrim" data-show="tab:rule-add role:owner,manager" hidden>
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="ra-title" aria-describedby="ra-desc">
+      <header class="dialog-head">
+        <h2 id="ra-title">Thêm quy tắc duyệt cho An</h2>
+        <p id="ra-desc">An sẽ dừng lại và chờ duyệt mỗi khi việc khớp quy tắc.</p>
+      </header>
+      <div class="dialog-body">
+        <div class="field"><label for="ra-act">Khi An…</label>
+          <select class="select" id="ra-act"><option>gửi email</option><option selected>ghi Google Sheets</option></select>
+          <span class="hint">Chỉ hiện hành động An đang có (theo quyền dữ liệu).</span></div>
+        <fieldset class="field" style="border:0;margin:0;padding:0">
+          <legend class="field-label" style="margin-bottom:0.375rem">…trong trường hợp</legend>
+          <div class="conds">
+            <label class="cond"><input type="radio" name="ra-cond">Luôn luôn</label>
+            <label class="cond"><input type="radio" name="ra-cond">Chỉ với bảng <select class="select" aria-label="Bảng"><option>Công nợ đại lý</option><option>Tồn kho tháng 12</option></select></label>
+            <label class="cond"><input type="radio" name="ra-cond" checked>Bảng <select class="select" aria-label="Bảng"><option selected>Công nợ đại lý</option></select>, cột <select class="select" aria-label="Cột"><option selected>Số tiền</option></select> lớn hơn <span class="money"><input class="input" aria-label="Ngưỡng" inputmode="numeric" value="50.000.000"></span></label>
+          </div>
+        </fieldset>
+        <div class="field"><label for="ra-who">…thì cần ai duyệt</label>
+          <select class="select" id="ra-who"><option>Người quản lý của An (Nguyễn Thị Lan)</option><option>Trưởng phòng Kinh doanh</option><option selected>Owner hoặc Admin (ai bấm trước)</option><option>Một người cụ thể…</option></select></div>
+        <p class="rule-preview">Khi An <b>ghi Google Sheets</b> vào bảng "Công nợ đại lý", cột "Số tiền" lớn hơn <b>50.000.000đ</b> thì cần <b>Owner hoặc Admin</b> duyệt.</p>
+      </div>
+      <footer class="dialog-foot">
+        <button class="btn btn-ghost" type="button">Huỷ</button>
+        <button class="btn btn-primary" type="button">Thêm quy tắc</button>
       </footer>
     </section>
   </div>
