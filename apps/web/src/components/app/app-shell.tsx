@@ -8,6 +8,7 @@ import {
   CircleDollarSign,
   House,
   LogOut,
+  MessageSquare,
   Users,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
@@ -20,6 +21,7 @@ import { t } from '@/i18n/t';
 import { authClient } from '@/lib/auth-client';
 import type { Me } from '@/lib/queries';
 import { meQuery } from '@/lib/queries';
+import { cn } from '@/lib/utils';
 import { CreditExhaustedBanner } from './credit-banner.tsx';
 import { VerifyEmailBanner } from './verify-banner.tsx';
 
@@ -33,7 +35,16 @@ const navGroupClass =
   'hidden px-2.5 pt-3 pb-1 text-[0.6875rem] font-semibold tracking-[0.06em] text-muted-foreground uppercase min-[901px]:block';
 
 /** App frame with sidebar (from _shared.css .app / .sidebar). */
-export function AppShell({ me, children }: { me: SignedInMe; children: ReactNode }) {
+export function AppShell({
+  me,
+  children,
+  fullBleed = false,
+}: {
+  me: SignedInMe;
+  children: ReactNode;
+  /** Web chat: one viewport, no page padding; only the message log scrolls (change 5b D2). */
+  fullBleed?: boolean;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -52,8 +63,14 @@ export function AppShell({ me, children }: { me: SignedInMe; children: ReactNode
   }
 
   return (
-    <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] bg-canvas min-[901px]:grid-cols-[15.5rem_minmax(0,1fr)]">
-      <aside className="flex min-w-0 items-center gap-3 overflow-x-auto border-b bg-background px-4 py-3 min-[901px]:sticky min-[901px]:top-0 min-[901px]:h-dvh min-[901px]:flex-col min-[901px]:items-stretch min-[901px]:gap-5 min-[901px]:overflow-visible min-[901px]:border-r min-[901px]:border-b-0 min-[901px]:px-3.5 min-[901px]:py-5">
+    <div
+      className={cn(
+        'grid min-h-dvh grid-cols-[minmax(0,1fr)] bg-canvas min-[901px]:grid-cols-[15.5rem_minmax(0,1fr)]',
+        fullBleed &&
+          'h-dvh grid-rows-[auto_minmax(0,1fr)] overflow-hidden min-[901px]:grid-rows-[minmax(0,1fr)]',
+      )}
+    >
+      <aside className="relative flex min-w-0 items-center gap-3 overflow-x-auto border-b bg-background px-4 py-3 min-[901px]:sticky min-[901px]:top-0 min-[901px]:h-dvh min-[901px]:flex-col min-[901px]:items-stretch min-[901px]:gap-5 min-[901px]:overflow-visible min-[901px]:border-r min-[901px]:border-b-0 min-[901px]:px-3.5 min-[901px]:py-5">
         <div className="flex items-center gap-2.5 px-2 font-bold tracking-tight whitespace-nowrap">
           <BrandMark />
           <span className="hidden min-[901px]:inline">{t('app.name')}</span>
@@ -82,6 +99,10 @@ export function AppShell({ me, children }: { me: SignedInMe; children: ReactNode
           >
             <House aria-hidden="true" className="size-4.25 shrink-0" />
             <span className="max-[560px]:sr-only">{t('shell.nav.home')}</span>
+          </Link>
+          <Link to="/chat" className={navLinkClass} activeProps={{ className: navActiveClass }}>
+            <MessageSquare aria-hidden="true" className="size-4.25 shrink-0" />
+            <span className="max-[560px]:sr-only">{t('shell.nav.chat')}</span>
           </Link>
           <Link to="/workers" className={navLinkClass} activeProps={{ className: navActiveClass }}>
             <Bot aria-hidden="true" className="size-4.25 shrink-0" />
@@ -135,7 +156,7 @@ export function AppShell({ me, children }: { me: SignedInMe; children: ReactNode
           </Button>
         </div>
       </aside>
-      <div className="min-w-0">
+      <div className={cn('min-w-0', fullBleed && 'flex min-h-0 flex-col')}>
         {signOutFailed ? (
           <Callout tone="danger" role="alert" className="rounded-none">
             {t('shell.signOut.failed')}
@@ -145,9 +166,13 @@ export function AppShell({ me, children }: { me: SignedInMe; children: ReactNode
           <CreditExhaustedBanner showLink={can(me.member.role, 'credit.view') !== false} />
         ) : null}
         {me.user.emailVerified ? null : <VerifyEmailBanner email={me.user.email} />}
-        <main className="w-full max-w-[76rem] px-[clamp(1rem,0.5rem+3vw,3rem)] pt-[clamp(1.25rem,1rem+2vw,2.5rem)] pb-16">
-          {children}
-        </main>
+        {fullBleed ? (
+          <main className="min-h-0 w-full flex-1">{children}</main>
+        ) : (
+          <main className="w-full max-w-[76rem] px-[clamp(1rem,0.5rem+3vw,3rem)] pt-[clamp(1.25rem,1rem+2vw,2.5rem)] pb-16">
+            {children}
+          </main>
+        )}
       </div>
     </div>
   );

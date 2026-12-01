@@ -4,7 +4,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 const apiTarget = process.env.API_URL ?? 'http://localhost:3000';
-const apiProxy = { '/api': apiTarget, '/health': apiTarget };
+// ws: true — /api/chat/ws goes through the same proxy as the session cookie (change 5b D3).
+const apiProxy = { '/api': { target: apiTarget, ws: true }, '/health': apiTarget };
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

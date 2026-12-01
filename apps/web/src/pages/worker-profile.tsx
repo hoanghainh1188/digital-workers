@@ -2,6 +2,7 @@ import { can } from '@dw/core/permissions';
 import type { WorkerEvent, WorkerStatus } from '@dw/core/workers';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { MessageSquare } from 'lucide-react';
 import { useState } from 'react';
 import type { SignedInMe } from '@/components/app/app-shell';
 import { WorkerSkillsTab } from '@/components/skills/assignments';
@@ -155,8 +156,17 @@ export function WorkerProfilePage({ me, id }: { me: SignedInMe; id: string }) {
             </span>
           </div>
         </div>
-        {heroEvents.length > 0 ? (
+        {heroEvents.length > 0 || worker.canChat ? (
           <div className="flex flex-wrap content-start gap-2 min-[901px]:justify-end">
+            {/* Only when the viewer may chat (same `canChatWith` as the API, change 5b). */}
+            {worker.canChat ? (
+              <Button asChild variant="outline">
+                <Link to="/chat/$workerId" params={{ workerId: worker.id }}>
+                  <MessageSquare aria-hidden="true" />
+                  {t('worker.profile.chat')}
+                </Link>
+              </Button>
+            ) : null}
             {heroEvents.map((event) => (
               <Button
                 key={event}

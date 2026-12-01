@@ -108,5 +108,9 @@ onShutdown(async () => {
   await database.close();
 }, logger);
 
+// Answers reach the page only through LISTEN: be ready before Playwright's first test.
+for (let waited = 0; !listener.healthy() && waited < 10_000; waited += 50) {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
 await app.listen({ port: config.PORT, host: config.HOST });
 logger.info({ port: (app.server.address() as AddressInfo).port }, 'started');
