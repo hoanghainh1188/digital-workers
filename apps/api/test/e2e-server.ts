@@ -33,13 +33,15 @@ import { createPlatform } from '../src/platform.ts';
 export const E2E_WORKER_ANSWER = 'Dạ, em đã nhận việc. Báo giá 100 bát cơm là 1.200.000đ.';
 /** Short enough that Playwright sees "đang làm…" before the answer. */
 const ANSWER_DELAY_MS = 700;
+/** Its own price row, so the platform pricing e2e still owns `claude-sonnet-5-5`. */
+const FAKE_MODEL = 'e2e-fake-model';
 const WINDOW: CoalesceWindow = { gapMs: 0, maxMs: 0, maxMessages: 20 };
 
 const config = loadConfigOrExit(apiConfigSchema);
 const logger = createLogger(config.LOG_LEVEL);
 const database = createDatabase(config.DATABASE_URL);
 const { mailer, sent } = createMemoryMailer();
-await addModelPrice(database);
+await addModelPrice(database, FAKE_MODEL);
 
 // Runs jobs in this process, after the request that sent them has committed.
 let handlers: TaskHandlers | null = null;
@@ -69,7 +71,7 @@ handlers = createTaskHandlers({
   }),
   channel: createWebChannel(database),
   queue: chatQueue,
-  model: { provider: 'anthropic', id: 'claude-sonnet-5-5' },
+  model: { provider: 'anthropic', id: FAKE_MODEL },
   limits: DEFAULT_TASK_LIMITS,
   window: WINDOW,
   logger,
