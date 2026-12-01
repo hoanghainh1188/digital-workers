@@ -75,6 +75,8 @@ Bản vẽ giao diện đã có trong `docs/design/screens/web-chat.html`. Chang
 - Gửi tin đi qua HTTP (`POST`), **không phụ thuộc WebSocket** (0.2 #169): socket đang nối lại vẫn gửi bình thường. Chỉ giữ ở `queued` ("Đang chờ mạng…") khi `navigator.onLine === false`; khi có sự kiện `online`, gửi tuần tự từng tin `queued` với **đúng `clientMessageId` đã sinh**.
 - Khi gọi `POST /api/chat/conversations/:id/messages`:
   - **200 / 201**: xoá bản ghi cục bộ, hợp nhất `message` (và `notice` nếu có) từ response vào danh sách tin chính thức (khử trùng theo `id` nếu WebSocket cũng vừa đẩy tới).
+  - DTO tin trả kèm `clientMessageId` (rỗng với tin không phải của người dùng): bản sao của server tới qua WebSocket / tải bù trước phản hồi `POST` thì gỡ ngay bản ghi cục bộ cùng `clientMessageId`, không hiện tin 2 lần (review PR #62).
+  - Tin đang chờ / lỗi và chữ đang gõ được giữ theo cuộc trò chuyện khi người dùng chuyển sang worker khác; khi có mạng trở lại, mọi tin `queued` vẫn được gửi dù màn đã đổi (review PR #62).
   - **Lỗi mạng / 5xx**: chuyển sang `failed` ("Chưa gửi được · Gửi lại"); bấm **Gửi lại** gửi lại đúng `clientMessageId` đó (0.2 #135).
   - **400** (rỗng / quá 4.000 ký tự) hoặc **429** (vượt 20 tin / phút): xoá bản ghi cục bộ, giữ nguyên nội dung trong ô nhập và hiện thông báo lỗi `role="alert"` ngay trên ô nhập.
   - **403** (`NOT_A_TESTER`, `WORKER_NOT_STARTED`, `FORBIDDEN`): thay khung nhập bằng câu báo không còn quyền giao việc cho worker này.

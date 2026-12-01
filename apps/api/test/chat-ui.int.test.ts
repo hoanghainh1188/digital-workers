@@ -187,6 +187,30 @@ describe('web chat screens: API additions (change 5b)', () => {
       ]);
     });
 
+    it('a user message carries its clientMessageId (GET and POST); a notice has none', async () => {
+      const workerId = await workerIn(t, a, 'suspended');
+      const conversationId = await open(a.owner.cookie, workerId);
+      const clientMessageId = randomUUID();
+      const res = await call(
+        t.app,
+        'POST',
+        `/api/chat/conversations/${conversationId}/messages`,
+        a.owner.cookie,
+        { text: 'Có ai không', clientMessageId },
+      );
+      expect(res.json().message.clientMessageId).toBe(clientMessageId);
+      expect(res.json().notice.clientMessageId).toBeNull();
+      const list = (
+        await call(
+          t.app,
+          'GET',
+          `/api/chat/conversations/${conversationId}/messages`,
+          a.owner.cookie,
+        )
+      ).json().messages as Array<{ clientMessageId: string | null }>;
+      expect(list.map((m) => m.clientMessageId)).toEqual([clientMessageId, null]);
+    });
+
     it('a Task stopped at the time limit → notice "stop"; worker / user → null', async () => {
       const workerId = await workerIn(t, a, 'active');
       const conversationId = await open(a.owner.cookie, workerId);

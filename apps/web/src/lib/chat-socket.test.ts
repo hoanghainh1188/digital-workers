@@ -38,6 +38,7 @@ const msg = (seq: number, role: ChatMessage['role'] = 'worker'): ChatMessage => 
   content: `tin ${seq}`,
   createdAt: '2026-12-01T03:00:00.000Z',
   taskId: null,
+  clientMessageId: null,
   noticeKind: null,
 });
 
@@ -241,6 +242,36 @@ describe('chat socket controller (design D3, 0.2 #168)', () => {
     expect(t.state()?.connection).toBe('reconnecting');
     t.controller.online();
     expect(t.sockets).toHaveLength(2);
+  });
+
+  it('offline → online with the socket never closed: replaced, back to connected, catches up', async () => {
+    const server = [msg(1)];
+    const t = setUp(server);
+    t.controller.start();
+    await flush();
+    const first = t.sockets[0] as FakeSocket;
+    first.open();
+    first.frame({ type: 'subscribed', conversationId: 'c1' });
+    await flush();
+    expect(t.state()?.connection).toBe('connected');
+
+    t.controller.offline();
+    expect(t.state()?.connection).toBe('reconnecting');
+    server.push(msg(2));
+    t.controller.online();
+    expect(first.closed).toBe(true);
+    expect(t.sockets).toHaveLength(2);
+    // A late close of the old socket must not schedule another reconnect.
+    first.drop();
+    vi.advanceTimersByTime(60_000);
+    expect(t.sockets).toHaveLength(2);
+
+    const second = t.sockets[1] as FakeSocket;
+    second.open();
+    second.frame({ type: 'subscribed', conversationId: 'c1' });
+    await flush();
+    expect(t.state()?.connection).toBe('connected');
+    expect(t.held().map((m) => m.seq)).toEqual([1, 2]);
   });
 
   it('error NOT_FOUND reports the conversation as lost', () => {

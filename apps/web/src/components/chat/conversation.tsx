@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronLeft, Info, LoaderCircle, Plus, UserRound } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { WorkerAvatar, WorkerStatusBadge } from '@/components/workers/worker-badges';
@@ -17,13 +17,28 @@ import {
   type RosterWorker,
   sendChatMessage,
 } from '@/lib/chat';
-import { createChatSender, type PendingMessage } from '@/lib/chat-send';
+import {
+  type ChatSender,
+  createSenderRegistry,
+  type PendingMessage,
+  type SenderHooks,
+} from '@/lib/chat-send';
 import { type Connection, useChatSocket } from '@/lib/chat-socket';
 import { Composer } from './composer.tsx';
 import { MessageList, shortName } from './message-list.tsx';
 import { NewConversationDialog } from './new-conversation-dialog.tsx';
 
 type Load = 'loading' | 'ready' | 'failed' | 'forbidden';
+
+/** One registry for the page: queued messages are sent when back online, shown or not. */
+const senders = createSenderRegistry({
+  send: sendChatMessage,
+  isOnline: () => navigator.onLine,
+  newId: () => crypto.randomUUID(),
+});
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => void senders.flushAll());
+}
 
 /** Right pane: one conversation with one worker (design D3–D6). */
 export function Conversation({ worker }: { readonly worker: RosterWorker }) {
@@ -32,6 +47,7 @@ export function Conversation({ worker }: { readonly worker: RosterWorker }) {
   const [load, setLoad] = useState<Load>('loading');
   const [messages, setMessages] = useState<readonly ChatMessage[]>([]);
   const held = useRef<ChatMessage[]>([]);
+  const senderRef = useRef<ChatSender | null>(null);
   const [pending, setPending] = useState<readonly PendingMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +66,6 @@ export function Conversation({ worker }: { readonly worker: RosterWorker }) {
     current.current = id;
     held.current = [];
     setMessages([]);
-    setPending([]);
     setConversationId(id);
   }, []);
 
@@ -76,6 +91,9 @@ export function Conversation({ worker }: { readonly worker: RosterWorker }) {
     (incoming: readonly ChatMessage[]) => {
       held.current = mergeMessages(held.current, incoming);
       setMessages(held.current);
+      // The server copy of a message still shown as pending (socket before POST answer).
+      const ids = incoming.flatMap((message) => message.clientMessageId ?? []);
+      if (ids.length) senderRef.current?.acknowledge(ids);
       if (incoming.some((message) => message.role !== 'user')) refreshRoster();
     },
     [refreshRoster],
@@ -87,40 +105,56 @@ export function Conversation({ worker }: { readonly worker: RosterWorker }) {
     onLost: () => void open(),
   });
 
-  const sender = useMemo(() => {
-    if (!conversationId) return null;
-    return createChatSender({
-      send: (text, clientMessageId) => sendChatMessage(conversationId, text, clientMessageId),
-      isOnline: () => navigator.onLine,
-      newId: () => crypto.randomUUID(),
-      onChange: setPending,
-      onSent: (result) => {
-        receive(result.notice ? [result.message, result.notice] : [result.message]);
-        refreshRoster();
-      },
-      onRejected: (text, reason) => {
-        setDraft((current) => current || text);
-        setError(
-          reason === 'rate'
-            ? t('chat.composer.rateLimited')
-            : tf('chat.composer.invalid', { max: formatCount(MAX_MESSAGE_LENGTH) }),
-        );
-      },
-      onForbidden: () => setLoad('forbidden'),
-      onClosed: (text) => {
-        setDraft((current) => current || text);
-        setError(t('chat.composer.closed'));
-        void open();
-      },
-    });
-  }, [conversationId, receive, refreshRoster, open]);
+  // Sender and draft live in the registry, keyed by conversation: they outlive this screen
+  // when the person switches worker (review #62). The hooks read the latest callbacks.
+  const [sender, setSender] = useState<ChatSender | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const hooks = useRef<SenderHooks | null>(null);
+  hooks.current = {
+    onChange: setPending,
+    onSent: (result) => {
+      receive(result.notice ? [result.message, result.notice] : [result.message]);
+      refreshRoster();
+    },
+    onRejected: (text, reason) => {
+      setDraft((current) => current || text);
+      setError(
+        reason === 'rate'
+          ? t('chat.composer.rateLimited')
+          : tf('chat.composer.invalid', { max: formatCount(MAX_MESSAGE_LENGTH) }),
+      );
+    },
+    onForbidden: () => setLoad('forbidden'),
+    onClosed: (text) => {
+      setDraft((current) => current || text);
+      setError(t('chat.composer.closed'));
+      void open();
+    },
+  };
 
   useEffect(() => {
-    if (!sender) return;
-    const flush = () => void sender.flushQueued();
-    window.addEventListener('online', flush);
-    return () => window.removeEventListener('online', flush);
-  }, [sender]);
+    if (!conversationId) return;
+    const attached = senders.attach(conversationId, {
+      onChange: (list) => hooks.current?.onChange(list),
+      onSent: (result) => hooks.current?.onSent(result),
+      onRejected: (text, reason) => hooks.current?.onRejected(text, reason),
+      onForbidden: () => hooks.current?.onForbidden(),
+      onClosed: (text) => hooks.current?.onClosed(text),
+    });
+    senderRef.current = attached;
+    setSender(attached);
+    // Sent while this screen was away: drop what the server already holds.
+    attached.acknowledge(held.current.flatMap((message) => message.clientMessageId ?? []));
+    setPending(attached.pending());
+    const saved = senders.draft(conversationId);
+    setDraft((current) => saved || current);
+    return () => {
+      senderRef.current = null;
+      senders.setDraft(conversationId, draftRef.current);
+      senders.detach(conversationId);
+    };
+  }, [conversationId]);
 
   const send = (text: string) => {
     if (!sender) return;
@@ -142,6 +176,7 @@ export function Conversation({ worker }: { readonly worker: RosterWorker }) {
   };
 
   const name = shortName(worker.name);
+  const stored = new Set(messages.flatMap((message) => message.clientMessageId ?? []));
   return (
     <section className="chat-convo" aria-labelledby="chat-convo-title">
       <header className="chat-convo-head">
@@ -189,7 +224,7 @@ export function Conversation({ worker }: { readonly worker: RosterWorker }) {
         <MessageList
           worker={worker}
           messages={messages}
-          pending={pending}
+          pending={pending.filter((entry) => !stored.has(entry.clientMessageId))}
           working={socket.working}
           onRetry={(id) => void sender?.retry(id)}
         />

@@ -228,10 +228,16 @@ export function createChatSocket(deps: ChatSocketDeps): ChatSocketController {
       current?.close();
     },
     online() {
-      if (stopped || socket) return;
+      if (stopped) return;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       reconnectTimer = null;
       attempt = 0;
+      // A short network loss may leave the old socket open but stale: replace it, so the
+      // new `subscribed` brings the state back to connected and catches up (review #62).
+      const stale = socket;
+      socket = null;
+      clearPing();
+      stale?.close();
       connect();
     },
     offline() {

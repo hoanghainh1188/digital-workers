@@ -276,6 +276,28 @@ describe('worker runtime (groups 5–6)', () => {
       expect(rt.log.text()).not.toContain('SECRET-KEY');
     });
 
+    it('an empty answer fails the Task (red notice), never succeeds (review #62)', async () => {
+      const rt = makeRuntime(app);
+      rt.fake.reply = { text: '   ', inputTokens: 1, outputTokens: 1 };
+      const workerId = await addWorker(app, tenant);
+      const { result, conversationId } = await rt.say(
+        tenant.companyId,
+        workerId,
+        tenant.ownerMemberId,
+        'Báo giá',
+      );
+      if (result.kind !== 'stored' || !result.taskId) throw new Error('not accepted');
+      await rt.drain();
+      expect(await taskOf(app, tenant.companyId, result.taskId)).toMatchObject({
+        status: 'failed',
+        stopReason: 'error',
+      });
+      expect((await messagesOf(tenant.companyId, conversationId)).map((m) => m.role)).toEqual([
+        'user',
+        'notice',
+      ]);
+    });
+
     it('a provider error fails the Task without leaking the key', async () => {
       const rt = makeRuntime(app);
       rt.fake.reply = { inputTokens: 1, outputTokens: 1, failWithStatus: 500 };

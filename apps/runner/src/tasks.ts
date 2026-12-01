@@ -235,16 +235,17 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       const replyTo = context.taskMessages.at(-1)?.externalMessageId ?? undefined;
       if (result.kind === 'lost') {
         deps.logger.warn({ companyId: task.companyId, taskId: task.id }, 'task ended elsewhere');
+      } else if (result.kind === 'answer' && result.text.trim()) {
+        await end(task, 'succeeded', null, result.text.trim(), 'worker', '', {
+          visibility: result.visibility,
+          replyTo,
+        });
       } else if (result.kind === 'answer') {
-        await end(
-          task,
-          'succeeded',
-          null,
-          result.text.trim() || noticeText('error', name),
-          result.text.trim() ? 'worker' : 'notice',
-          '',
-          { visibility: result.visibility, replyTo },
-        );
+        // An empty answer is a failure: the notice is "stop" (red), not neutral (review #62).
+        await end(task, 'failed', 'error', noticeText('error', name), 'notice', '', {
+          visibility: result.visibility,
+          replyTo,
+        });
       } else if (result.kind === 'stopped') {
         const notice: NoticeKind =
           result.reason === 'credit_exhausted' ? 'credit_exhausted_midway' : result.reason;

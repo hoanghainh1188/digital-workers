@@ -16,6 +16,8 @@ export interface MessageView {
   readonly content: string;
   readonly createdAt: string;
   readonly taskId: string | null;
+  /** The sender's id for a web message, so a page can drop its pending copy (review #62). */
+  readonly clientMessageId: string | null;
   /** Colour of a notice, decided by the server (0.2 #166). Null for other roles. */
   readonly noticeKind: NoticeKindView;
 }
@@ -28,6 +30,7 @@ export function messageView(message: ChatMessageWithTask): MessageView {
     content: message.content,
     createdAt: message.createdAt.toISOString(),
     taskId: message.taskId,
+    clientMessageId: message.clientMessageId,
     noticeKind: noticeKindOf(message.role, message.taskStatus, message.taskId !== null),
   };
 }

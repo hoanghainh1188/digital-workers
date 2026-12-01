@@ -46,6 +46,8 @@ export interface ChatSender {
   retry(clientMessageId: string): Promise<void>;
   /** Browser back online: sends queued messages in order, with their own ids. */
   flushQueued(): Promise<void>;
+  /** The server copy arrived (socket or catch-up): drop these local copies (review #62). */
+  acknowledge(clientMessageIds: readonly string[]): void;
   pending(): readonly PendingMessage[];
 }
 
@@ -104,6 +106,97 @@ export function createChatSender(deps: ChatSenderDeps): ChatSender {
         await deliver(item);
       }
     },
+    acknowledge(clientMessageIds) {
+      const known = new Set(clientMessageIds);
+      if (list.some((item) => known.has(item.clientMessageId))) {
+        update(list.filter((item) => !known.has(item.clientMessageId)));
+      }
+    },
     pending: () => list,
+  };
+}
+
+/** What a mounted conversation listens to; null while no conversation screen shows it. */
+export type SenderHooks = Pick<
+  ChatSenderDeps,
+  'onChange' | 'onSent' | 'onRejected' | 'onForbidden' | 'onClosed'
+>;
+
+export interface SenderRegistry {
+  /** The conversation's sender (created once), now reporting to `hooks`. */
+  attach(conversationId: string, hooks: SenderHooks): ChatSender;
+  /** The screen left: queued / failed messages and the draft stay for when it comes back. */
+  detach(conversationId: string): void;
+  draft(conversationId: string): string;
+  setDraft(conversationId: string, text: string): void;
+  /** Browser back online: every conversation's queued messages, shown or not. */
+  flushAll(): Promise<void>;
+}
+
+/**
+ * Senders and drafts per conversation, outliving the conversation screen: switching to
+ * another worker keeps "Đang chờ mạng…" messages and the typed text (review #62).
+ */
+export function createSenderRegistry(
+  base: Pick<ChatSenderDeps, 'isOnline' | 'newId' | 'now'> & {
+    readonly send: (
+      conversationId: string,
+      text: string,
+      clientMessageId: string,
+    ) => Promise<SendResult>;
+  },
+): SenderRegistry {
+  interface Entry {
+    readonly sender: ChatSender;
+    hooks: SenderHooks | null;
+    draft: string;
+  }
+  const entries = new Map<string, Entry>();
+
+  function entryFor(conversationId: string): Entry {
+    const existing = entries.get(conversationId);
+    if (existing) return existing;
+    const entry: Entry = {
+      hooks: null,
+      draft: '',
+      sender: createChatSender({
+        ...base,
+        send: (text, id) => base.send(conversationId, text, id),
+        onChange: (pending) => entry.hooks?.onChange(pending),
+        onSent: (result) => entry.hooks?.onSent(result),
+        onRejected: (text, reason) => {
+          if (entry.hooks) entry.hooks.onRejected(text, reason);
+          else entry.draft ||= text;
+        },
+        onForbidden: () => entry.hooks?.onForbidden(),
+        onClosed: (text) => {
+          if (entry.hooks) entry.hooks.onClosed(text);
+          else entry.draft ||= text;
+        },
+      }),
+    };
+    entries.set(conversationId, entry);
+    return entry;
+  }
+
+  return {
+    attach(conversationId, hooks) {
+      const entry = entryFor(conversationId);
+      entry.hooks = hooks;
+      return entry.sender;
+    },
+    detach(conversationId) {
+      const entry = entries.get(conversationId);
+      if (!entry) return;
+      entry.hooks = null;
+      if (entry.sender.pending().length === 0 && entry.draft === '') entries.delete(conversationId);
+    },
+    draft: (conversationId) => entries.get(conversationId)?.draft ?? '',
+    setDraft(conversationId, text) {
+      entryFor(conversationId).draft = text;
+    },
+    async flushAll() {
+      for (const entry of [...entries.values()]) await entry.sender.flushQueued();
+    },
   };
 }

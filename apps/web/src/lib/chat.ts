@@ -11,6 +11,8 @@ export interface ChatMessage {
   readonly content: string;
   readonly createdAt: string;
   readonly taskId: string | null;
+  /** The sender's id of a user message (0.2 #135): drops the pending copy. */
+  readonly clientMessageId: string | null;
   /** Colour of a notice, decided by the server (0.2 #166); null for other roles. */
   readonly noticeKind: 'stop' | 'warn' | null;
 }

@@ -17,6 +17,7 @@ const msg = (seq: number, overrides: Partial<ChatMessage> = {}): ChatMessage => 
   content: `tin ${seq}`,
   createdAt: '2026-12-01T03:00:00.000Z',
   taskId: null,
+  clientMessageId: null,
   noticeKind: null,
   ...overrides,
 });

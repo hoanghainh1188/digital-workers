@@ -45,6 +45,8 @@ const message = z.strictObject({
   content: z.string(),
   createdAt: z.string(),
   taskId: z.uuid().nullable(),
+  /** The sender's own id of a user message (0.2 #135); null for other roles. */
+  clientMessageId: z.string().nullable(),
   /** Colour of a notice (design D1, 0.2 #166); null for user / worker messages. */
   noticeKind: z.enum(['stop', 'warn']).nullable(),
 });

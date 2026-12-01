@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api.ts';
 import type { SendResult } from './chat.ts';
-import { classifySendError, createChatSender, type PendingMessage } from './chat-send.ts';
+import {
+  classifySendError,
+  createChatSender,
+  createSenderRegistry,
+  type PendingMessage,
+  type SenderHooks,
+} from './chat-send.ts';
 
 const ok = (text: string, id: string): SendResult => ({
   message: {
@@ -11,6 +17,7 @@ const ok = (text: string, id: string): SendResult => ({
     content: text,
     createdAt: '2026-12-01T03:00:00.000Z',
     taskId: null,
+    clientMessageId: null,
     noticeKind: null,
   },
   notice: null,
@@ -111,5 +118,85 @@ describe('sending (design D4)', () => {
     await t.sender.submit('Đã đóng');
     expect(t.events.forbidden).toHaveBeenCalledOnce();
     expect(t.events.closed).toHaveBeenCalledWith('Đã đóng');
+  });
+});
+
+describe('acknowledge (review #62)', () => {
+  it('drops the local copy when the server copy arrives before the POST answer', async () => {
+    let finish: (() => void) | null = null;
+    const changes: Array<readonly PendingMessage[]> = [];
+    const sender = createChatSender({
+      send: (text, id) =>
+        new Promise((resolve) => {
+          finish = () => resolve(ok(text, id));
+        }),
+      isOnline: () => true,
+      newId: () => 'client-1',
+      onChange: (pending) => changes.push(pending),
+      onSent: () => {},
+      onRejected: () => {},
+      onForbidden: () => {},
+      onClosed: () => {},
+    });
+    const sending = sender.submit('Báo giá');
+    expect(sender.pending()).toHaveLength(1);
+    sender.acknowledge(['client-1']); // the WebSocket `message` came first
+    expect(sender.pending()).toEqual([]);
+    (finish as (() => void) | null)?.();
+    await sending;
+    expect(sender.pending()).toEqual([]);
+  });
+});
+
+describe('sender registry (review #62)', () => {
+  const hooks = (): SenderHooks & { seen: Array<readonly PendingMessage[]> } => {
+    const seen: Array<readonly PendingMessage[]> = [];
+    return {
+      seen,
+      onChange: (pending) => seen.push(pending),
+      onSent: () => {},
+      onRejected: () => {},
+      onForbidden: () => {},
+      onClosed: () => {},
+    };
+  };
+
+  it('keeps queued messages and the draft when the screen switches worker, sends them later', async () => {
+    let online = false;
+    const sent: Array<[string, string, string]> = [];
+    let counter = 0;
+    const registry = createSenderRegistry({
+      send: async (conversationId, text, id) => {
+        sent.push([conversationId, text, id]);
+        return ok(text, id);
+      },
+      isOnline: () => online,
+      newId: () => `client-${++counter}`,
+    });
+    const first = registry.attach('c1', hooks());
+    await first.submit('Đang chờ mạng');
+    registry.setDraft('c1', 'Chữ đang gõ');
+    registry.detach('c1'); // the person opens another worker
+
+    const again = registry.attach('c1', hooks());
+    expect(again).toBe(first);
+    expect(again.pending().map((p) => [p.text, p.state])).toEqual([['Đang chờ mạng', 'queued']]);
+    expect(registry.draft('c1')).toBe('Chữ đang gõ');
+    registry.detach('c1');
+
+    online = true;
+    await registry.flushAll();
+    expect(sent).toEqual([['c1', 'Đang chờ mạng', 'client-1']]);
+  });
+
+  it('forgets a conversation with nothing pending and no draft', () => {
+    const registry = createSenderRegistry({
+      send: async (_c, text, id) => ok(text, id),
+      isOnline: () => true,
+      newId: () => 'x',
+    });
+    const first = registry.attach('c1', hooks());
+    registry.detach('c1');
+    expect(registry.attach('c1', hooks())).not.toBe(first);
   });
 });

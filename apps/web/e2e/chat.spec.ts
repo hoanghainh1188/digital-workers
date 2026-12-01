@@ -193,6 +193,33 @@ test.describe('web chat (change 5b)', () => {
     expect(bubbles[1]).toBe(ANSWER);
   });
 
+  test('mất mạng ngắn: dải "Mất kết nối" tự hết, tin chờ mạng được gửi (review #62)', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(90_000);
+    const departmentId = await ownerCompany(page);
+    const workerId = await worker(page, departmentId, 'Gia · Báo giá', 'active');
+    await page.goto(`/chat/${workerId}`);
+    await expect(
+      page.getByRole('heading', { name: fill(vi['chat.hello.title'], { name: 'Gia' }) }),
+    ).toBeVisible();
+    const strip = page.getByRole('status').filter({ hasText: vi['chat.strip.offline'] });
+
+    // Offline does not close the open WebSocket: the strip must still clear when back online.
+    await context.setOffline(true);
+    await expect(strip).toBeVisible();
+    await box(page).fill('Gửi khi có mạng');
+    await box(page).press('Enter');
+    await expect(log(page).getByText(vi['chat.message.queued'])).toBeVisible();
+
+    await context.setOffline(false);
+    await expect(strip).toHaveCount(0);
+    await expect(log(page).getByText(vi['chat.message.queued'])).toHaveCount(0);
+    await expect(log(page).getByText(ANSWER)).toBeVisible();
+    await expect(log(page).getByText('Gửi khi có mạng')).toHaveCount(1);
+  });
+
   test('nút Trò chuyện và gợi ý thử việc theo vai trò', async ({ page, browser }) => {
     test.setTimeout(90_000);
     const departmentId = await ownerCompany(page);
