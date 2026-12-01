@@ -41,6 +41,7 @@ import { loadTaskContext } from './runtime/context.ts';
 import { type LoopLogger, runLoop } from './runtime/loop.ts';
 import { toModelMessages } from './runtime/messages.ts';
 import { groupToolSet, skillToolSet } from './runtime/skill-tools.ts';
+import { repeatTyping } from './runtime/typing.ts';
 
 export interface TaskHandlerDeps {
   readonly database: Pick<Database, 'db' | 'pool'>;
@@ -51,6 +52,11 @@ export interface TaskHandlerDeps {
   readonly channels?: Partial<Record<ChannelKind, ChannelAdapter>>;
   /** "Đang làm…" is repeated this often on chat apps (Telegram keeps it ~5 s). */
   readonly typingRepeatMs?: number;
+  /**
+   * "Đang làm…" is repeated this often on web chat (change 5b D9, 0.2 #167): the page hides
+   * it after 20 s without one, so a long Task stays visible and a reloaded page sees it.
+   */
+  readonly webTypingRepeatMs?: number;
   readonly queue: TaskQueue;
   readonly model: { readonly provider: Provider; readonly id: string };
   readonly limits: TaskLimits;
@@ -171,7 +177,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       return;
     }
 
-    let typingTimer: NodeJS.Timeout | null = null;
+    let stopTyping: (() => void) | null = null;
     const beat = setInterval(() => {
       void withCompany(deps.database, task.companyId, (tx) => heartbeat(tx, task.id)).catch(
         (error: unknown) =>
@@ -194,10 +200,9 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
             deps.logger.warn({ taskId: task.id, error: describe(error) }, 'typing failed'),
           );
       await typing();
-      // Telegram shows "typing" for ~5 s only: repeat until the answer (spec channel-adapter).
-      if (where.adapter.kind !== 'web') {
-        typingTimer = setInterval(() => void typing(), deps.typingRepeatMs ?? 4_000);
-      }
+      // Telegram shows "typing" for ~5 s only, web chat hides it after 20 s: repeat until
+      // the Task ends (spec channel-adapter, web-chat).
+      stopTyping = repeatTyping(where.adapter.kind, deps, () => void typing());
       const group = Boolean(where.conversation?.chatGroupId);
       const promptAt = await withCompany(deps.database, task.companyId, (tx) => databaseNow(tx));
       const result = await runLoop(
@@ -225,7 +230,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           startedAtMs,
         },
       );
-      if (typingTimer) clearInterval(typingTimer);
+      stopTyping();
       const name = context.profile.workerName;
       const replyTo = context.taskMessages.at(-1)?.externalMessageId ?? undefined;
       if (result.kind === 'lost') {
@@ -262,7 +267,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       );
     } finally {
       clearInterval(beat);
-      if (typingTimer) clearInterval(typingTimer);
+      stopTyping?.();
     }
   }
 

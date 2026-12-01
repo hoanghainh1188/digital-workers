@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, ne, sql } from 'drizzle-orm';
-import { chatConversations, taskMessages } from './schema/tasks.ts';
+import { chatConversations, taskMessages, tasks } from './schema/tasks.ts';
 import type { CompanyTx } from './tenancy.ts';
 
 /**
@@ -194,10 +194,23 @@ export async function messageByClientId(
   return row ?? null;
 }
 
-export async function messageById(tx: CompanyTx, messageId: string): Promise<ChatMessage | null> {
+export type TaskStatus = (typeof tasks.$inferSelect)['status'];
+
+/** A message with the status of its Task (null without one): what readers show (design D1). */
+export interface ChatMessageWithTask extends ChatMessage {
+  readonly taskStatus: TaskStatus | null;
+}
+
+const messageWithTaskColumns = { ...messageColumns, taskStatus: tasks.status };
+
+export async function messageById(
+  tx: CompanyTx,
+  messageId: string,
+): Promise<ChatMessageWithTask | null> {
   const [row] = await tx
-    .select(messageColumns)
+    .select(messageWithTaskColumns)
     .from(taskMessages)
+    .leftJoin(tasks, eq(tasks.id, taskMessages.taskId))
     .where(eq(taskMessages.id, messageId));
   return row ?? null;
 }
@@ -210,11 +223,12 @@ export async function listMessages(
   tx: CompanyTx,
   conversationId: string,
   options: { readonly afterId?: string | null; readonly limit: number },
-): Promise<ChatMessage[]> {
+): Promise<ChatMessageWithTask[]> {
   const after = options.afterId ? await messageById(tx, options.afterId) : null;
   return tx
-    .select(messageColumns)
+    .select(messageWithTaskColumns)
     .from(taskMessages)
+    .leftJoin(tasks, eq(tasks.id, taskMessages.taskId))
     .where(
       and(
         eq(taskMessages.conversationId, conversationId),

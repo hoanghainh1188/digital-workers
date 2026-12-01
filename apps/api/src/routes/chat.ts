@@ -1,27 +1,19 @@
 import { type IntakeWorker, readIntake, receiveMessage } from '@dw/channels';
-import {
-  type ChatAccess,
-  type CoalesceWindow,
-  canChatWith,
-  DEFAULT_COALESCE_WINDOW,
-} from '@dw/core';
+import { type ChatAccess, type CoalesceWindow, DEFAULT_COALESCE_WINDOW } from '@dw/core';
 import {
   type ConversationRow,
   conversationById,
   type Database,
   listMessages,
-  members,
   openConversation,
   startNewConversation,
   withCompany,
-  workers,
-  workerTesters,
 } from '@dw/db';
-import { and, asc, eq, inArray, ne } from '@dw/db/drizzle';
 import type { TaskQueue } from '@dw/db/queue';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { messageView } from '../chat/hub.ts';
+import { chatWorkers, chatWorkersResponse } from '../chat/roster.ts';
 import { perKeyLimit, type RequestLimit } from '../plugins/request-guards.ts';
 import type { ZodTypeProvider } from '../plugins/zod.ts';
 import { type AuditWriter, companyContext, type Guards, sendError } from '../tenancy/index.ts';
@@ -53,6 +45,8 @@ const message = z.strictObject({
   content: z.string(),
   createdAt: z.string(),
   taskId: z.uuid().nullable(),
+  /** Colour of a notice (design D1, 0.2 #166); null for user / worker messages. */
+  noticeKind: z.enum(['stop', 'warn']).nullable(),
 });
 const conversation = z.strictObject({
   id: z.uuid(),
@@ -129,67 +123,11 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
     '/api/chat/workers',
     {
       preHandler: guards.requireCompany,
-      schema: {
-        response: {
-          200: z.strictObject({
-            workers: z.array(
-              z.strictObject({
-                id: z.uuid(),
-                name: z.string(),
-                status: z.enum(['probation', 'active', 'suspended']),
-                departmentId: z.uuid(),
-              }),
-            ),
-          }),
-        },
-      },
+      schema: { response: { 200: chatWorkersResponse } },
     },
     async (request) => {
       const { member } = companyContext(request);
-      const list = await withCompany(database, member.companyId, async (tx) => {
-        const [me] = await tx
-          .select({ role: members.role, departmentId: members.departmentId })
-          .from(members)
-          .where(eq(members.id, member.memberId));
-        if (!me) return [];
-        const rows = await tx
-          .select({
-            id: workers.id,
-            name: workers.name,
-            status: workers.status,
-            departmentId: workers.departmentId,
-          })
-          .from(workers)
-          .where(and(ne(workers.status, 'draft'), ne(workers.status, 'offboarded')))
-          .orderBy(asc(workers.name));
-        const testers = rows.length
-          ? await tx
-              .select({ workerId: workerTesters.workerId, memberId: workerTesters.memberId })
-              .from(workerTesters)
-              .where(
-                inArray(
-                  workerTesters.workerId,
-                  rows.map((row) => row.id),
-                ),
-              )
-          : [];
-        return rows.filter(
-          (row) =>
-            canChatWith(
-              { memberId: member.memberId, role: me.role, departmentId: me.departmentId },
-              row,
-              testers.filter((t) => t.workerId === row.id).map((t) => t.memberId),
-            ) === 'ok',
-        );
-      });
-      return {
-        workers: list.map((row) => ({
-          id: row.id,
-          name: row.name,
-          status: row.status as 'probation' | 'active' | 'suspended',
-          departmentId: row.departmentId,
-        })),
-      };
+      return withCompany(database, member.companyId, (tx) => chatWorkers(tx, member.memberId));
     },
   );
 
@@ -292,9 +230,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
         return sendError(reply, 409, 'CONVERSATION_CLOSED', 'Start a new conversation');
       }
       if (result.kind === 'refused') return refuse(request, reply, result.access, row.workerId);
+      // The intake's notice never has a Task (a refusal): no Task status to read.
       return reply.status(result.created ? 201 : 200).send({
-        message: messageView(result.message),
-        notice: result.notice ? messageView(result.notice) : null,
+        message: messageView({ ...result.message, taskStatus: null }),
+        notice: result.notice ? messageView({ ...result.notice, taskStatus: null }) : null,
       });
     },
   );
