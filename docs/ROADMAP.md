@@ -33,7 +33,7 @@ last_updated: 2026-11-28
 | 4 | #5 | `add-llm-gateway-and-credit` | 1a | Số dư credit, quản trị platform (credit, giá, key) | ✅ |
 | 5 | #6 | `add-worker-runtime-webchat` | 2, 3, 4 | — (API + WebSocket, 0.2 #142) | ✅ |
 | 5a | #21 | `deploy-staging` | 0 | — | ⏳ |
-| 5b | — | `add-webchat-ui` | 5, `web-chat.html` (#128) | Web chat | ⏳ |
+| 5b | — | `add-webchat-ui` | 5, `web-chat.html` (#128) | Web chat | ✅ |
 | 6 | #7 | `add-channel-telegram` | 5, 5a | — (API + webhook, 0.2 #156) | ✅ |
 | 6b | — | `add-channel-telegram-ui` | 6, `channel-connect.html` (#156) | Kênh chat, tài khoản chat | ⏳ |
 | 7 | #8 | `add-approval-inbox` | 5, 6 | Hộp duyệt việc | ⏳ |

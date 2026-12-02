@@ -42,4 +42,4 @@
 ## 5. Hoàn tất & kiểm tra chất lượng
 
 - [x] 5.1 Chạy `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:int`, `pnpm e2e`, `openspec validate --all --strict` — tất cả xanh
-- [ ] 5.2 Cập nhật `docs/ROADMAP.md` (`5b` ✅) sau khi archive (Q1–Q4 đã ghi ở 0.2 #170 – #173 trong PR propose)
+- [x] 5.2 Cập nhật `docs/ROADMAP.md` (`5b` ✅) sau khi archive (Q1–Q4 đã ghi ở 0.2 #170 – #173 trong PR propose)
