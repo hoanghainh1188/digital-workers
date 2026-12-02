@@ -20,6 +20,21 @@ Khi một hành động cần duyệt, hệ thống SHALL tạo `Approval` chứ
 - **WHEN** người công ty B gọi API đọc `Approval` của công ty A bằng id
 - **THEN** API trả 404 như không tồn tại
 
+### Requirement: Không tạo Approval trùng
+Khi worker gọi một hành động trùng (cùng worker, cùng người giao việc, cùng hành động, cùng tham số sau chuẩn hoá) với một `Approval` còn đang chờ, đã duyệt hoặc đang thực hiện, hệ thống SHALL không tạo `Approval` mới và không thực hiện gì; mô hình MUST nhận kết quả "việc này đã có yêu cầu duyệt <mã>". Mỗi `Task` SHALL đưa cho mô hình danh sách việc đang chờ duyệt của cùng cuộc trò chuyện (mã, tóm tắt) dưới dạng dữ liệu.
+
+#### Scenario: Nhắc lại việc đang chờ
+- **WHEN** người giao việc nhắn "gửi lại báo giá cho anh Phát nhé" khi `Approval` gửi báo giá đó còn đang chờ, và mô hình gọi lại "Gửi tin thử ra ngoài" cùng tham số
+- **THEN** chỉ có một `Approval`, không có gì được gửi và mô hình nhận kết quả đã có yêu cầu duyệt kèm mã
+
+#### Scenario: Mô hình biết việc đang chờ
+- **WHEN** một `Task` mới bắt đầu trong cuộc trò chuyện có `Approval` đang chờ
+- **THEN** ngữ cảnh của mô hình có mã và tóm tắt việc đang chờ, bọc là dữ liệu
+
+#### Scenario: Tham số khác
+- **WHEN** mô hình gọi "Gửi tin thử ra ngoài" tới cùng người nhận nhưng nội dung khác khi `Approval` trước còn chờ
+- **THEN** có `Approval` mới riêng
+
 ### Requirement: Mã việc ngắn
 Mỗi `Approval` SHALL có một mã 4 ký tự (chữ in hoa và số, không có ký tự dễ nhầm `0 O 1 I`) duy nhất trong các `Approval` đang chờ của công ty, hiển thị ở mọi nơi duyệt.
 
@@ -76,11 +91,15 @@ Người duyệt SHALL từ chối được với lý do không bắt buộc, t�
 - **THEN** `Approval` bị từ chối bình thường
 
 ### Requirement: Sửa trước khi duyệt
-Người duyệt SHALL sửa được nội dung hành động trên web trước khi Đồng ý. Hệ thống MUST thực hiện đúng bản đã sửa, lưu cả bản của worker và bản đã sửa, và đánh giá lại quy tắc trên bản đã sửa; bản sửa cần nhóm người duyệt mà người sửa không thuộc thì MUST bị từ chối (409) và `Approval` không đổi.
+Người duyệt SHALL sửa được nội dung hành động trên web trước khi Đồng ý, **chỉ khi chưa nhóm người duyệt nào đồng ý** `Approval` đó; sau khi một nhóm đã đồng ý, Sửa MUST bị từ chối (409) để không thực hiện một bản mà nhóm đó chưa thấy. Hệ thống MUST thực hiện đúng bản đã sửa, lưu cả bản của worker và bản đã sửa, và đánh giá lại quy tắc trên bản đã sửa; bản sửa cần nhóm người duyệt mà người sửa không thuộc thì MUST bị từ chối (409) và `Approval` không đổi.
 
 #### Scenario: Sửa giá rồi đồng ý
 - **WHEN** người quản lý sửa nội dung tin từ 285.000đ thành 275.000đ rồi Đồng ý
 - **THEN** tin được gửi với 275.000đ và lịch sử còn cả hai bản
+
+#### Scenario: Sửa sau khi một nhóm đã đồng ý
+- **WHEN** `Approval` cần người quản lý và Owner hoặc Admin, người quản lý đã đồng ý bản của worker, rồi Admin gửi bản sửa kèm Đồng ý
+- **THEN** API trả 409 cho biết đã có người đồng ý bản hiện tại, `Approval` vẫn chờ Owner hoặc Admin với bản của worker
 
 #### Scenario: Bản sửa vượt ngưỡng
 - **WHEN** người quản lý (không phải Owner, Admin) sửa số tiền lên trên ngưỡng của quy tắc "Owner hoặc Admin"

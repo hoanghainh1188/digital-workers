@@ -6,7 +6,7 @@ Quy tắc duyệt của worker: những hành động nào của worker phải d
 ## ADDED Requirements
 
 ### Requirement: Danh mục hành động do code định nghĩa
-Hệ thống SHALL có một danh mục hành động trong code. Mỗi hành động là một tool có ảnh hưởng (ghi dữ liệu, gửi ra ngoài, chạy script), có tên tiếng Việt, mức rủi ro và danh sách điều kiện khai báo được. Tool chỉ đọc (đọc kỹ năng, đọc dữ liệu) MUST NOT là hành động. Ghi dữ liệu và gửi ra ngoài MUST có mức rủi ro cao (#010).
+Hệ thống SHALL có một danh mục hành động trong code. Mỗi hành động là một tool có ảnh hưởng (ghi dữ liệu hoặc gửi ra ngoài), có tên tiếng Việt, mức rủi ro và danh sách điều kiện khai báo được. Tool chỉ đọc (đọc kỹ năng, đọc dữ liệu) MUST NOT là hành động. Chạy script của kỹ năng MUST NOT là hành động cần duyệt từng lần: script được duyệt một lần khi giao kỹ năng (#015, #191). Ghi dữ liệu và gửi ra ngoài MUST có mức rủi ro cao (#010).
 
 #### Scenario: Tool đọc kỹ năng
 - **WHEN** worker gọi `load_skill`

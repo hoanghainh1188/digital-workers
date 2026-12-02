@@ -64,6 +64,25 @@ Khi có `Approval`, mỗi người trong nhóm người duyệt SHALL được b
 - **WHEN** việc giao trong nhóm Telegram cần duyệt
 - **THEN** nhóm chỉ nhận câu "Việc này cần … duyệt" không có nội dung hành động, nút chỉ đi riêng cho người duyệt
 
+### Requirement: Xác nhận đồng ý trên Telegram
+Bấm `✅ Đồng ý` trên Telegram SHALL chỉ sửa chính tin đó thành "Chắc chắn đồng ý? Việc này không lấy lại được." với hai nút `Gửi` và `Thôi`, không gửi tin mới và không quyết gì. Chỉ lần bấm `Gửi` MUST quyết Đồng ý (kiểm quyền và lần bấm đầu thắng lúc đó); `Thôi` MUST trả tin về như cũ với ba nút. Bước xác nhận không lưu gì. `❌ Từ chối` vẫn quyết ngay một chạm.
+
+#### Scenario: Bấm Đồng ý
+- **WHEN** người quản lý bấm `✅ Đồng ý` trên tin yêu cầu duyệt
+- **THEN** tin đổi thành câu xác nhận với nút `Gửi` và `Thôi`, `Approval` vẫn chờ và hành động chưa chạy
+
+#### Scenario: Bấm Gửi
+- **WHEN** người quản lý bấm `Gửi` trên tin xác nhận
+- **THEN** `Approval` được duyệt và tin đổi thành "Đã đồng ý · <mã>" không còn nút
+
+#### Scenario: Bấm Thôi
+- **WHEN** người quản lý bấm `Thôi` trên tin xác nhận
+- **THEN** tin trở về nội dung yêu cầu duyệt với ba nút, `Approval` không đổi
+
+#### Scenario: Đã quyết ở nơi khác trong lúc xác nhận
+- **WHEN** người quản lý bấm `Gửi` sau khi việc đã được quyết trên web
+- **THEN** bot trả "Việc này đã được xử lý" và hành động không chạy thêm lần nào
+
 ### Requirement: Mọi nơi tự cập nhật sau khi quyết
 Khi `Approval` được quyết, hết hạn hoặc bị huỷ, tin Telegram có nút đã gửi SHALL được sửa thành kết quả và bỏ nút; thẻ duyệt trong web chat MUST bỏ nút và hiện kết quả.
 

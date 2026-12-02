@@ -26,6 +26,8 @@
 
 ### D1. Danh mục hành động trong code (`packages/core/src/approvals/actions.ts`)
 
+Hành động = tool **ghi dữ liệu** hoặc **gửi ra ngoài**. Chạy script của kỹ năng **không** vào danh mục: script được quét + duyệt tay một lần khi giao kỹ năng (#015, #088), duyệt lại từng lần là thừa (#191).
+
 Mỗi hành động khai báo:
 
 ```ts
@@ -83,6 +85,10 @@ Trong `loop.ts`, tool hành động đi qua `runActionTool`:
 2. `evaluate` → `[]` thì `execute` ngay, trả kết quả cho mô hình, vòng lặp tiếp.
 3. Có nhóm → trong một giao dịch `withCompany`: chèn `approvals` (payload, mã ngắn, `expires_at = now() + 72h`, `remind_at = now() + 24h` theo giờ PostgreSQL) + `approval_requirements`; `Task` `running → waiting_approval`; tin `notice` cho người giao việc; job `approval.notify`. Vòng lặp **kết thúc**; các lời gọi tool còn lại trong bước bị bỏ (không chạy, không ghi kết quả).
 
+**Chống trùng (#194).** `runtime/messages.ts` bỏ mọi tin `notice`, nên nếu chỉ dựa vào câu báo, `Task` sau không biết có việc đang chờ và có thể gọi lại cùng hành động → hai `Approval` → duyệt cả hai = gửi trùng. Hai lớp:
+1. **Trong code (lớp chính):** `approvals.dedupe_key = sha256(action_key + canonicalJSON(params))`; trước khi tạo, tìm `Approval` cùng `worker_id`, `assigner_member_id`, `dedupe_key` có `status ∈ pending | approved | executing` (chỉ mục một phần). Có → không tạo, không chạy; tool trả kết quả "việc này đã có yêu cầu duyệt <mã>" và vòng lặp **tiếp tục** (mô hình báo lại người dùng). Chống chạy đua: unique một phần `(company_id, worker_id, assigner_member_id, dedupe_key) WHERE status IN ('pending','approved','executing')` — chèn trùng → coi như đã có.
+2. **Ngữ cảnh:** lúc nạp `Task`, thêm khối `<data source="approvals:pending">` liệt kê mã + tóm tắt (`summarize`) các `Approval` đang chờ của cùng cuộc trò chuyện (tối đa 5). Chỉ giúp mô hình trả lời đúng; không thay lớp 1.
+
 Mỗi `Task` tối đa một `Approval` (#187). Sau khi duyệt, runner **không** gọi lại mô hình: `approval.execute` chạy `action.execute(approvedPayload)` rồi gửi câu cố định `{người duyệt} đã đồng ý. {action.doneText}`.
 
 - *Phương án khác: lưu hội thoại và cho mô hình chạy tiếp sau khi duyệt.* Phải lưu toàn bộ tin + lời gọi tool tới 72 giờ, tốn credit lần nữa, và mô hình có thể làm khác điều đã được duyệt. Bỏ — điều được duyệt phải là điều được làm.
@@ -95,7 +101,7 @@ Giao dịch: `SELECT … FOR UPDATE` dòng `approvals`; `status ≠ pending` →
 
 Web, Telegram, thẻ web chat đều gọi `decide`. Lần bấm đầu thắng nhờ khoá dòng, không nhờ thời gian client.
 
-**Sửa (#179)**: chỉ trên web. `edited` chỉ chứa trường trong `action.editable`, qua Zod của hành động; `evaluate` chạy lại trên bản sửa — nếu ra nhóm mà người sửa không `isEligible` (vd. số tiền vượt ngưỡng của "Owner hoặc Admin") → 409, không đổi gì. Lưu `proposed_payload` và `approved_payload`.
+**Sửa (#179, #193)**: chỉ trên web, và **chỉ khi chưa có dòng `approval_requirements` nào `decision = approved`** (kiểm trong cùng giao dịch đã khoá dòng). Đã có nhóm đồng ý → 409 "đã có người đồng ý bản hiện tại", giao diện ẩn nút Sửa. *Phương án khác:* cho sửa rồi xoá các lần đồng ý trước và báo lại nhóm đó — phức tạp (báo lại, nhắc lại, sửa tin Telegram cũ) mà ít dùng; người cần sửa có thể từ chối và giao lại. Bỏ. `edited` chỉ chứa trường trong `action.editable`, qua Zod của hành động; `evaluate` chạy lại trên bản sửa — nếu ra nhóm mà người sửa không `isEligible` (vd. số tiền vượt ngưỡng của "Owner hoặc Admin") → 409, không đổi gì. Lưu `proposed_payload` và `approved_payload`.
 
 ### D7. Thực hiện: `approval.execute` đúng một lần
 
@@ -125,18 +131,20 @@ Trong cùng giao dịch chuyển trạng thái worker sang `suspended | offboard
 
 ### D11. Telegram callback
 
-Webhook có sẵn thêm nhánh `callback_query`: chỉ chấp nhận trong chat riêng; parse `ap:<uuid>:<a|r>`; tra `ChannelIdentity` (Telegram user id) **trong công ty của bot**; `approvals` đọc bằng `withCompany(bot.companyId)` → id công ty khác = không tìm thấy = "Bạn không có quyền duyệt việc này." (không lộ tồn tại). Gọi `decide(…, via: 'telegram')`; `answerCallbackQuery` với câu kết quả. Chống trùng dùng `channel_updates` như tin thường. Từ chối trên Telegram không hỏi lý do (muốn ghi lý do thì mở web).
+Webhook có sẵn thêm nhánh `callback_query`: chỉ chấp nhận trong chat riêng; parse `ap:<uuid>:<a|c|x|r>` (≤ 41 byte); tra `ChannelIdentity` (Telegram user id) **trong công ty của bot**; `approvals` đọc bằng `withCompany(bot.companyId)` → id công ty khác = không tìm thấy = "Bạn không có quyền duyệt việc này." (không lộ tồn tại). Gọi `decide(…, via: 'telegram')`; `answerCallbackQuery` với câu kết quả. Chống trùng dùng `channel_updates` như tin thường. Từ chối trên Telegram không hỏi lý do (muốn ghi lý do thì mở web).
+
+**Xác nhận Đồng ý (#192).** `a` (✅ Đồng ý) **không** gọi `decide`: kiểm quyền như `decide` (để người không có quyền nhận câu từ chối ngay) rồi `editMessageText` chính tin đó thành "Chắc chắn đồng ý? Việc này không lấy lại được." với `Gửi` (`c`) / `Thôi` (`x`). `c` → `decide(…, 'approve', via: 'telegram')` — quyền và lần bấm đầu thắng kiểm lúc này. `x` → sửa tin về nội dung + 3 nút như cũ (dựng lại từ `summarize`, không cần lưu bản gốc). Bước xác nhận không ghi DB; `approval.sync` sửa tin về kết quả dù đang ở bước xác nhận. `r` (❌ Từ chối) quyết ngay: bấm nhầm không gây hại, người khác vẫn còn web.
 
 ### D12. Web
 
-- API: `GET /api/approvals?box=to_me|mine|done&cursor=` (50 / trang), `GET /api/approvals/count`, `GET /api/approvals/:id`, `POST /api/approvals/:id/approve {edited?}`, `POST /api/approvals/:id/reject {reason?}`; `GET|POST /api/workers/:id/approval-rules`, `PATCH|DELETE /api/workers/:id/approval-rules/:ruleId`, `GET /api/approval-actions?workerId=` (hành động + điều kiện + câu mẫu). Mọi route qua `withCompany`; `@fastify/rate-limit` cho approve / reject (30 / phút / người).
+- API: `GET /api/approvals?box=to_me|mine|done&cursor=` (50 / trang), `GET /api/approvals/count`, `GET /api/approvals/:id`, `POST /api/approvals/:id/approve {edited?}`, `POST /api/approvals/:id/reject {reason?}`; `GET|POST /api/workers/:id/approval-rules`, `PATCH|DELETE /api/workers/:id/approval-rules/:ruleId`, `GET /api/approval-actions?workerId=` (hành động + điều kiện + câu mẫu). Mọi route qua `withCompany`; giới hạn approve / reject 30 / phút / người bằng `perKeyLimit` có sẵn (`apps/api/src/plugins/request-guards.ts`, khoá = member id) — không thêm thư viện.
 - Trang `/approvals` theo bản vẽ (danh sách trái, chi tiết phải; màn hẹp một khung). Cập nhật: TanStack Query `refetchInterval: 30s` + làm mới khi focus; thẻ web chat cập nhật qua sự kiện `approval` trên WebSocket có sẵn.
 - Tab Quy tắc duyệt trên hồ sơ worker, hộp thoại "Thêm quy tắc" ba ô (hành động / điều kiện / người duyệt), câu xem trước. Worker chưa có hành động nào → trạng thái trống "chưa có hành động cần duyệt (có khi được cấp quyền dữ liệu — change 9, 10)".
 - Chuỗi trong `i18n/approvals.vi.ts`; câu quy tắc dựng từ mảnh i18n, không ghép chuỗi tự do ở component.
 
 ### D13. Dữ liệu và giữ nội dung
 
-`approvals(id, company_id, task_id, worker_id, assigner_member_id, action_key, code, status, proposed_payload jsonb NULL, approved_payload jsonb NULL, reject_reason text NULL, result_text NULL, created_at, remind_at, reminded_at, expires_at, decided_at, executed_at)`; `status ∈ pending | approved | executing | done | failed | rejected | expired | cancelled`. Unique `(company_id, code) WHERE status = 'pending'`; mã sinh ngẫu nhiên từ `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, thử lại khi trùng. Job dọn 90 ngày (#019) đặt `proposed_payload`, `approved_payload`, `reject_reason`, `result_text` về NULL. Mọi bảng mới: `company_id NOT NULL`, khoá ngoại ghép `(company_id, id)`, RLS ENABLE + FORCE.
+`approvals(id, company_id, task_id, worker_id, assigner_member_id, action_key, code, dedupe_key, status, proposed_payload jsonb NULL, approved_payload jsonb NULL, reject_reason text NULL, result_text NULL, created_at, remind_at, reminded_at, expires_at, decided_at, executed_at)`; `status ∈ pending | approved | executing | done | failed | rejected | expired | cancelled`. Unique `(company_id, code) WHERE status = 'pending'`; mã sinh ngẫu nhiên từ `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, thử lại khi trùng. Job dọn 90 ngày (#019) đặt `proposed_payload`, `approved_payload`, `reject_reason`, `result_text` về NULL. Mọi bảng mới: `company_id NOT NULL`, khoá ngoại ghép `(company_id, id)`, RLS ENABLE + FORCE.
 
 `AuditEvent` loại mới: `approval_rule.created|updated|deleted`, `approval.created|approved|edited|rejected|reminded|expired|cancelled`, kèm `via` — không ngưỡng, tên bảng, nội dung, lý do.
 
@@ -148,7 +156,7 @@ Webhook có sẵn thêm nhánh `callback_query`: chỉ chấp nhận trong chat 
 | Nhiều quy tắc cùng khớp? | Cần đủ mỗi nhóm khác nhau; một người thuộc nhiều nhóm bấm một lần. Một nhóm từ chối = từ chối. | #176 |
 | Owner / Admin xem, duyệt thay? | Không (trừ khi là người duyệt hoặc nhóm thay thế). | #177 |
 | Người duyệt cũng là người giao việc? | Vẫn phải bấm. | #178 |
-| Sửa trước khi duyệt? | Chỉ trên web; gửi đúng bản sửa; lưu cả hai bản; đánh giá lại quy tắc trên bản sửa. | #179 |
+| Sửa trước khi duyệt? | Chỉ trên web, chỉ khi chưa nhóm nào đồng ý; gửi đúng bản sửa; lưu cả hai bản; đánh giá lại quy tắc trên bản sửa. | #179, #193 |
 | Lý do từ chối bắt buộc? | Không (≤ 500 ký tự). | #180 |
 | Người giao việc tự huỷ việc chờ? | Không ở MVP. | #181 |
 | Nhắc 24 giờ qua đâu? | Đúng đường báo lần đầu: Telegram nếu được, không thì email. Một lần. | #182 |
@@ -157,7 +165,7 @@ Webhook có sẵn thêm nhánh `callback_query`: chỉ chấp nhận trong chat 
 | Người quản lý là Nhân viên sửa quy tắc? | Không; chỉ Owner, Admin, Trưởng phòng phòng mình. | #185 |
 | Hạn 24 / 72 giờ chỉnh theo worker? | Không, cố định. | #186 |
 
-Thêm: #174 (cách khai báo quy tắc), #187 (dừng ở hành động đầu tiên, không gọi lại mô hình, Chờ duyệt không giữ cuộc trò chuyện), #188 (worker ngừng làm việc huỷ việc chờ), #189 (`demo.send` + `DEMO_ACTIONS`), #190 (ai xem được `Approval`, giữ nội dung 90 ngày).
+Thêm: #174 (cách khai báo quy tắc), #187 (dừng ở hành động đầu tiên, không gọi lại mô hình, Chờ duyệt không giữ cuộc trò chuyện), #188 (worker ngừng làm việc huỷ việc chờ), #189 (`demo.send` + `DEMO_ACTIONS`), #190 (ai xem được `Approval`, giữ nội dung 90 ngày). Sau review PR #64: #191 (bỏ chạy script khỏi danh mục), #192 (xác nhận Đồng ý trên Telegram), #193 (khoá Sửa sau lần đồng ý đầu), #194 (chống `Approval` trùng).
 
 ## Risks / Trade-offs
 
@@ -171,6 +179,7 @@ Thêm: #174 (cách khai báo quy tắc), #187 (dừng ở hành động đầu t
 
 ## Migration Plan
 
-- Migration chỉ thêm: `ALTER TYPE task_status ADD VALUE 'waiting_approval'` (riêng một migration, không trong giao dịch cùng câu dùng giá trị mới); `ALTER TYPE task_message_role ADD VALUE 'approval'`; bảng mới; cột `task_messages.approval_id` nullable. `stop_reason` là cột text có CHECK `tasks_stop_reason_known` → migration thay CHECK bằng danh sách rộng hơn (`approval_rejected`, `approval_expired`); bản cũ không ghi giá trị mới nên rollback an toàn.
+- **Migrator Drizzle chạy mọi migration đang chờ trong một giao dịch**, và PostgreSQL không cho dùng giá trị enum vừa `ADD VALUE` trước khi giao dịch commit. Vì vậy migration A (`ALTER TYPE … ADD VALUE`) tách riêng, và migration B **không được nhắc tới** `waiting_approval` / `approval` (không DEFAULT, CHECK, chỉ mục một phần hay dữ liệu dùng hai giá trị đó); chỉ code dùng chúng. Kiểm bằng cách migrate A + B **một lần** từ schema của `main` (task 2.1).
+- Migration chỉ thêm: `ALTER TYPE task_status ADD VALUE 'waiting_approval'`; `ALTER TYPE task_message_role ADD VALUE 'approval'`; bảng mới; cột `task_messages.approval_id` nullable. `stop_reason` là cột text có CHECK `tasks_stop_reason_known` → migration thay CHECK bằng danh sách rộng hơn (`approval_rejected`, `approval_expired`); bản cũ không ghi giá trị mới nên rollback an toàn.
 - Rollback (`scripts/deploy.sh --rollback`): bản cũ không đọc bảng mới; `Task` `waiting_approval` không được bản cũ đẩy tiếp — chấp nhận (rollback hiếm, việc hết hạn khi bản mới chạy lại). Bản cũ ghi `waiting_approval` không xảy ra.
 - `DEMO_ACTIONS=1` chỉ đặt ở staging (`.env.example` ghi rõ).

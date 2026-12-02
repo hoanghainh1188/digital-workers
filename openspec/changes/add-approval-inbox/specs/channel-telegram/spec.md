@@ -24,14 +24,14 @@ Tin 1:1 hay tin gửi cho worker trong nhóm SHALL chỉ tạo `Task` khi ngư�
 ## ADDED Requirements
 
 ### Requirement: Nút duyệt trên Telegram
-Bot của worker SHALL nhận lần bấm nút Đồng ý / Từ chối trên tin yêu cầu duyệt nó đã gửi, xác định người bấm qua tài khoản Telegram đã ghép trong công ty của bot và quyết như trên web. Lần bấm từ tài khoản chưa ghép, thành viên bị khoá hoặc người không có quyền MUST nhận "Bạn không có quyền duyệt việc này." và `Approval` không đổi. Dữ liệu nút MUST chỉ chứa id `Approval` và lựa chọn, không chứa nội dung. Từ chối trên Telegram không có lý do.
+Bot của worker SHALL nhận lần bấm nút trên tin yêu cầu duyệt nó đã gửi, xác định người bấm qua tài khoản Telegram đã ghép trong công ty của bot và quyết như trên web (Đồng ý cần bước xác nhận, #192). Người chưa ghép, bị khoá hoặc không có quyền MUST nhận "Bạn không có quyền duyệt việc này." và `Approval` không đổi. Dữ liệu nút MUST chỉ chứa id `Approval` và lựa chọn.
 
 #### Scenario: Người quản lý đồng ý
-- **WHEN** người quản lý đã ghép bấm Đồng ý trên tin yêu cầu duyệt
+- **WHEN** người quản lý đã ghép bấm Đồng ý rồi bấm Gửi trên tin yêu cầu duyệt
 - **THEN** `Approval` được duyệt, tin được sửa thành "Đã đồng ý · <mã>" không còn nút
 
 #### Scenario: Người không có quyền bấm
-- **WHEN** một tài khoản Telegram chưa ghép bấm Đồng ý trên tin được chuyển tiếp tới họ
+- **WHEN** một tài khoản Telegram chưa ghép bấm Gửi trên tin được chuyển tiếp tới họ
 - **THEN** bot trả "Bạn không có quyền duyệt việc này.", `Approval` vẫn chờ và có `AuditEvent`
 
 #### Scenario: Nút của công ty khác
