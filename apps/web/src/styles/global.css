@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "../components/workers/workers.css";
+@import "../components/chat/chat.css";
 
 @theme inline {
   --color-background: var(--background);

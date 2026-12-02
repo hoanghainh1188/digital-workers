@@ -17,6 +17,7 @@ import { PlatformShell } from '@/components/platform/platform-shell';
 import { Callout } from '@/components/ui/callout';
 import { t } from '@/i18n/t';
 import { type Me, meQuery } from '@/lib/queries';
+import { ChatPage } from '@/pages/chat';
 import { CreditPage } from '@/pages/credit';
 import { DepartmentsPage } from '@/pages/departments';
 import { ForgotPasswordPage } from '@/pages/forgot-password';
@@ -110,11 +111,21 @@ const requireCompany = async ({ context }: { context: RouterContext }) => {
 };
 
 /** Renders the page inside the app frame once `me` is a member of a company. */
-function InApp({ render }: { render: (me: SignedInMe) => ReactNode }) {
+function InApp({
+  render,
+  fullBleed = false,
+}: {
+  render: (me: SignedInMe) => ReactNode;
+  fullBleed?: boolean;
+}) {
   const { data: me } = useQuery(meQuery);
   if (!me?.member || !me.company) return null;
   const signedIn = me as SignedInMe;
-  return <AppShell me={signedIn}>{render(signedIn)}</AppShell>;
+  return (
+    <AppShell me={signedIn} fullBleed={fullBleed}>
+      {render(signedIn)}
+    </AppShell>
+  );
 }
 
 const homeRoute = createRoute({
@@ -161,6 +172,24 @@ const workerRoute = createRoute({
   component: function WorkerRoute() {
     const { id } = workerRoute.useParams();
     return <InApp render={(me) => <WorkerProfilePage key={id} me={me} id={id} />} />;
+  },
+});
+
+/** Web chat (change add-webchat-ui, design D2): the list, and one conversation. */
+const chatRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/chat',
+  beforeLoad: requireCompany,
+  component: () => <InApp fullBleed render={() => <ChatPage />} />,
+});
+
+const chatWorkerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/chat/$workerId',
+  beforeLoad: requireCompany,
+  component: function ChatWorkerRoute() {
+    const { workerId } = chatWorkerRoute.useParams();
+    return <InApp fullBleed render={() => <ChatPage workerId={workerId} />} />;
   },
 });
 
@@ -355,6 +384,8 @@ const routeTree = rootRoute.addChildren([
   departmentsRoute,
   workersRoute,
   workerRoute,
+  chatRoute,
+  chatWorkerRoute,
   skillsRoute,
   skillRoute,
   skillEditRoute,

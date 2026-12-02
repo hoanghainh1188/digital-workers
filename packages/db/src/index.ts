@@ -19,6 +19,7 @@ export {
   CHAT_EVENTS_CHANNEL,
   type ChatEvent,
   type ChatMessage,
+  type ChatMessageWithTask,
   type ConversationRow,
   conversationById,
   conversationHistory,
@@ -32,6 +33,7 @@ export {
   notifyChat,
   openConversation,
   startNewConversation,
+  type TaskStatus,
   taskUserMessages,
 } from './chat.ts';
 export { createDatabase, type Database } from './client.ts';

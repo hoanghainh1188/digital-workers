@@ -1,6 +1,11 @@
 import { grantTrial, type Notifier } from '@dw/billing';
 import { createBudgetAlerter } from '@dw/channels';
-import { DEFAULT_COALESCE_WINDOW, deriveLinkKey, describeError } from '@dw/core';
+import {
+  type CoalesceWindow,
+  DEFAULT_COALESCE_WINDOW,
+  deriveLinkKey,
+  describeError,
+} from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { type Database, memberForUser, messageById, recordAudit, withCompany } from '@dw/db';
 import type { ChannelQueue, TaskQueue } from '@dw/db/queue';
@@ -54,6 +59,8 @@ export type PlatformOptions = {
   readonly chatQueue: TaskQueue;
   /** Web chat messages per member. Default: 20 per minute (0.2 #133). */
   readonly chatSendLimit?: RequestLimit;
+  /** Web chat coalescing window. Default: DEFAULT_COALESCE_WINDOW (e2e uses a short one). */
+  readonly chatWindow?: CoalesceWindow;
   readonly chatRecheckMs?: number;
   /** Chat-app jobs: pg-boss in production, a recording queue in tests (add-channel-telegram). */
   readonly channelQueue: ChannelQueue;
@@ -132,6 +139,7 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
     chat: {
       queue: options.chatQueue,
       sendLimit: options.chatSendLimit ?? { max: 20, windowMs: 60_000 },
+      window: options.chatWindow,
       onBudgetExhausted,
       onQueueError,
       hub: createChatHub({

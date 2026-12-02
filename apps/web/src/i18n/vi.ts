@@ -1,3 +1,4 @@
+import { chatVi } from './chat.vi.ts';
 import { creditVi } from './credit.vi.ts';
 import { platformVi } from './platform.vi.ts';
 import { skillsVi } from './skills.vi.ts';
@@ -354,6 +355,7 @@ export const vi = {
   ...skillsVi,
   ...creditVi,
   ...platformVi,
+  ...chatVi,
 } as const;
 
 export type MessageKey = keyof typeof vi;

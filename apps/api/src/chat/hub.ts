@@ -1,4 +1,5 @@
-import type { ChatEvent, ChatMessage } from '@dw/db';
+import type { ChatEvent, ChatMessageWithTask } from '@dw/db';
+import { type NoticeKindView, noticeKindOf } from './notice-kind.ts';
 
 /** What the server pushes to a subscribed socket (design D3). */
 export type ServerFrame =
@@ -11,13 +12,17 @@ export interface MessageView {
   readonly id: string;
   /** Order within the conversation (commit order). Clients sort by this. */
   readonly seq: number;
-  readonly role: ChatMessage['role'];
+  readonly role: ChatMessageWithTask['role'];
   readonly content: string;
   readonly createdAt: string;
   readonly taskId: string | null;
+  /** The sender's id for a web message, so a page can drop its pending copy (review #62). */
+  readonly clientMessageId: string | null;
+  /** Colour of a notice, decided by the server (0.2 #166). Null for other roles. */
+  readonly noticeKind: NoticeKindView;
 }
 
-export function messageView(message: ChatMessage): MessageView {
+export function messageView(message: ChatMessageWithTask): MessageView {
   return {
     id: message.id,
     seq: message.seq,
@@ -25,6 +30,8 @@ export function messageView(message: ChatMessage): MessageView {
     content: message.content,
     createdAt: message.createdAt.toISOString(),
     taskId: message.taskId,
+    clientMessageId: message.clientMessageId,
+    noticeKind: noticeKindOf(message.role, message.taskStatus, message.taskId !== null),
   };
 }
 
@@ -39,7 +46,10 @@ export interface Subscriber {
  * subscription passed the permission check (routes/chat.ts).
  */
 export function createChatHub(deps: {
-  readonly readMessage: (companyId: string, messageId: string) => Promise<ChatMessage | null>;
+  readonly readMessage: (
+    companyId: string,
+    messageId: string,
+  ) => Promise<ChatMessageWithTask | null>;
   readonly onError: (error: unknown) => void;
 }) {
   const byConversation = new Map<string, Set<Subscriber>>();

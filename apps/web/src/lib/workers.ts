@@ -57,6 +57,8 @@ export type WorkerDetail = Omit<WorkerCard, 'jobSummary' | 'hasPendingProposal' 
   createdAt: string;
   availableEvents: WorkerEvent[];
   canEdit: boolean;
+  /** The viewer may open the web chat with this worker (change add-webchat-ui). */
+  canChat: boolean;
   budgetLocked: boolean;
 };
 

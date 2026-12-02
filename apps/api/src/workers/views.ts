@@ -2,6 +2,7 @@ import {
   actorMay,
   availableEvents,
   can,
+  canChatWith,
   MANAGER_BUDGET_CAP_VND,
   probationDay,
   probationExpired,
@@ -183,6 +184,8 @@ export type WorkerDetail = Omit<WorkerCard, 'jobSummary' | 'hasPendingProposal'>
   /** Actions the viewer may start — the same rules the api re-checks (design D9). */
   availableEvents: readonly WorkerEvent[];
   canEdit: boolean;
+  /** May the viewer open the web chat with this worker (`canChatWith`, change 5b D1). */
+  canChat: boolean;
   /** A Manager may not touch a budget above the cap (0.2 #109). */
   budgetLocked: boolean;
 };
@@ -268,6 +271,13 @@ export async function workerDetail(
     createdAt: worker.createdAt,
     availableEvents: availableEvents(actor, lifecycleState(worker, pending)),
     canEdit,
+    canChat:
+      worker.status !== 'offboarded' &&
+      canChatWith(
+        actor,
+        worker,
+        testerRows.map((row) => row.memberId),
+      ) === 'ok',
     budgetLocked:
       canEdit && actor.role === 'manager' && worker.monthlyBudgetVnd > MANAGER_BUDGET_CAP_VND,
   });

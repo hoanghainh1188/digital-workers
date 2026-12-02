@@ -87,6 +87,35 @@ describe('worker runtime (groups 5–6)', () => {
       expect(wrapped.fake.calls).toHaveLength(1);
     });
 
+    it('web chat: "typing" repeats while the Task runs and stops with the answer (0.2 #167)', async () => {
+      const events: string[] = [];
+      const rt = makeRuntime(app);
+      const channel = rt.channel;
+      const workerId = await addWorker(app, tenant);
+      const wrapped = makeRuntime(app, {
+        extra: {
+          webTypingRepeatMs: 20,
+          channel: {
+            ...channel,
+            sendTyping: async (target) => {
+              events.push('typing');
+              return channel.sendTyping(target);
+            },
+            send: async (target, message) => {
+              events.push(`send:${message.role}`);
+              return channel.send(target, message);
+            },
+          },
+        },
+      });
+      wrapped.fake.reply = { text: 'Xong', inputTokens: 1, outputTokens: 1, delayMs: 150 };
+      await wrapped.say(tenant.companyId, workerId, tenant.ownerMemberId, 'Làm lâu');
+      await wrapped.drain();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(events.filter((event) => event === 'typing').length).toBeGreaterThanOrEqual(4);
+      expect(events.at(-1)).toBe('send:worker');
+    });
+
     it('a tool the worker was not given runs nothing but still counts as a step', async () => {
       const rt = makeRuntime(app);
       rt.fake.script.push({
@@ -245,6 +274,28 @@ describe('worker runtime (groups 5–6)', () => {
       expect(rt.log.text()).toContain('worker model has no price');
       expect(rt.log.text()).not.toContain('Bí mật kinh doanh');
       expect(rt.log.text()).not.toContain('SECRET-KEY');
+    });
+
+    it('an empty answer fails the Task (red notice), never succeeds (review #62)', async () => {
+      const rt = makeRuntime(app);
+      rt.fake.reply = { text: '   ', inputTokens: 1, outputTokens: 1 };
+      const workerId = await addWorker(app, tenant);
+      const { result, conversationId } = await rt.say(
+        tenant.companyId,
+        workerId,
+        tenant.ownerMemberId,
+        'Báo giá',
+      );
+      if (result.kind !== 'stored' || !result.taskId) throw new Error('not accepted');
+      await rt.drain();
+      expect(await taskOf(app, tenant.companyId, result.taskId)).toMatchObject({
+        status: 'failed',
+        stopReason: 'error',
+      });
+      expect((await messagesOf(tenant.companyId, conversationId)).map((m) => m.role)).toEqual([
+        'user',
+        'notice',
+      ]);
     });
 
     it('a provider error fails the Task without leaking the key', async () => {
