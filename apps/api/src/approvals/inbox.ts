@@ -62,6 +62,8 @@ export interface ApprovalListItem {
   readonly expiresAt: string;
   readonly reminded: boolean;
   readonly decidedAt: string | null;
+  /** Approved after the approver edited the content ("Đồng ý sau khi sửa"). */
+  readonly edited: boolean;
 }
 
 export interface ApprovalGroupView {
@@ -136,6 +138,9 @@ async function items(tx: CompanyTx, rows: readonly ApprovalRow[]): Promise<Appro
     expiresAt: row.expiresAt.toISOString(),
     reminded: row.remindedAt !== null,
     decidedAt: row.decidedAt?.toISOString() ?? null,
+    edited:
+      row.approvedPayload !== null &&
+      JSON.stringify(row.approvedPayload) !== JSON.stringify(row.proposedPayload),
   }));
 }
 

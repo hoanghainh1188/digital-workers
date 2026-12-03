@@ -28,6 +28,7 @@ export default async function globalSetup() {
       MAIL_FROM: 'e2e@dw.test',
       ENCRYPTION_KEY: Buffer.alloc(32, 'e2e').toString('base64'),
       PLATFORM_ADMIN_EMAILS: E2E_PLATFORM_ADMIN,
+      DEMO_ACTIONS: '1',
     },
     stdio: ['ignore', 'inherit', 'inherit'],
   });

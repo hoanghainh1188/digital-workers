@@ -1,10 +1,11 @@
 import { can } from '@dw/core/permissions';
 import type { WorkerEvent, WorkerStatus } from '@dw/core/workers';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { MessageSquare } from 'lucide-react';
 import { useState } from 'react';
 import type { SignedInMe } from '@/components/app/app-shell';
+import { RulesTab } from '@/components/approvals/rules-tab';
 import { WorkerSkillsTab } from '@/components/skills/assignments';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -47,18 +48,39 @@ const SOON_TABS: ReadonlyArray<readonly [MessageKey, number]> = [
   ['profile.tab.channels', 6],
   ['profile.tab.data', 9],
   ['profile.tab.schedules', 8],
-  ['profile.tab.approvals', 7],
   ['profile.tab.tasks', 5],
+];
+
+export type ProfileTab = 'profile' | 'skills' | 'rules';
+const TABS: ReadonlyArray<readonly [ProfileTab, MessageKey]> = [
+  ['profile', 'profile.tab.profile'],
+  ['skills', 'profile.tab.skills'],
+  ['rules', 'profile.tab.approvals'],
 ];
 
 type Open = { kind: 'event'; event: DialogEvent } | { kind: 'testers' } | { kind: 'move' } | null;
 
 /** Hồ sơ worker (docs/design/screens/worker-profile.html, specs worker-profile / -lifecycle). */
-export function WorkerProfilePage({ me, id }: { me: SignedInMe; id: string }) {
+export function WorkerProfilePage({
+  me,
+  id,
+  tab,
+}: {
+  me: SignedInMe;
+  id: string;
+  tab: ProfileTab;
+}) {
+  const navigate = useNavigate();
+  const setTab = (next: ProfileTab) =>
+    void navigate({
+      to: '/workers/$id',
+      params: { id },
+      search: next === 'profile' ? {} : { tab: next },
+      replace: true,
+    });
   const { data: worker, error, isPending } = useQuery(workerQuery(id));
   const [open, setOpen] = useState<Open>(null);
   const [done, setDone] = useState(false);
-  const [tab, setTab] = useState<'profile' | 'skills'>('profile');
   const [savedRevision, setSavedRevision] = useState<number | null>(null);
   const role = me.member.role;
   const listsPeople =
@@ -196,7 +218,7 @@ export function WorkerProfilePage({ me, id }: { me: SignedInMe; id: string }) {
         aria-label={t('profile.tabs.label')}
         className="my-6 flex gap-1 overflow-x-auto border-b"
       >
-        {(['profile', 'skills'] as const).map((value) => (
+        {TABS.map(([value, label]) => (
           <button
             key={value}
             type="button"
@@ -207,7 +229,7 @@ export function WorkerProfilePage({ me, id }: { me: SignedInMe; id: string }) {
             onClick={() => setTab(value)}
             className={`-mb-px border-b-2 px-3.5 py-2.5 text-sm font-medium whitespace-nowrap ${tab === value ? 'border-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
           >
-            {t(`profile.tab.${value}`)}
+            {t(label)}
           </button>
         ))}
         {SOON_TABS.map(([label, change]) => (
@@ -228,6 +250,11 @@ export function WorkerProfilePage({ me, id }: { me: SignedInMe; id: string }) {
         ))}
       </div>
 
+      {tab === 'rules' ? (
+        <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules">
+          <RulesTab worker={worker} me={me} />
+        </div>
+      ) : null}
       {tab === 'skills' ? (
         <div role="tabpanel" id="panel-skills" aria-labelledby="tab-skills">
           <WorkerSkillsTab worker={worker} role={role} />
@@ -363,8 +390,13 @@ function LifecycleRail({ status }: { status: WorkerStatus }) {
           : 'border-border-strong bg-background'
     } ${label}`;
   return (
-    <div className="col-span-full flex items-center overflow-x-auto border-t pt-5">
-      <h2 className="sr-only">{t('profile.rail.label')}</h2>
+    // It scrolls sideways on narrow screens: reachable by keyboard (axe scrollable-region-focusable).
+    <section
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users scroll the rail.
+      tabIndex={0}
+      aria-label={t('profile.rail.label')}
+      className="col-span-full flex items-center overflow-x-auto border-t pt-5"
+    >
       <ol className="lifecycle-rail flex items-center">
         {RAIL.map((step, index) => {
           const state = status === 'suspended' && step === 'active' ? 'done' : stateOf(index);
@@ -411,6 +443,6 @@ function LifecycleRail({ status }: { status: WorkerStatus }) {
           {t('worker.status.offboarded')}
         </li>
       </ol>
-    </div>
+    </section>
   );
 }

@@ -1,0 +1,393 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules follow the screen top to bottom, like the design file; no selector relies on source order to win. */
+/*
+ * Approval inbox (docs/design/screens/approval-inbox.html, change add-approval-inbox).
+ * Two panes on wide screens: the queue and the one decision in front of the viewer.
+ */
+.inbox {
+  display: grid;
+  grid-template-columns: minmax(17rem, 23rem) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+.inbox-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.inbox-q {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--background);
+  border: 1px solid var(--border);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color var(--duration-fast),
+    box-shadow var(--duration-fast),
+    transform var(--duration-fast);
+}
+.inbox-q:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+.inbox-q:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.inbox-q[aria-current="page"] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.inbox-q .worker-avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: 0.65rem;
+  grid-row: span 3;
+}
+.inbox-q .who,
+.inbox-q .when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.inbox-q .what {
+  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.inbox-q .when.warn {
+  color: var(--warning-ink);
+  font-weight: 600;
+}
+
+.approval-detail {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.approval-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1.25rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.approval-head .worker-avatar {
+  width: 3rem;
+  height: 3rem;
+}
+.approval-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  margin-top: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.approval-act {
+  display: inline-flex;
+  align-items: center;
+  height: 1.375rem;
+  padding: 0 0.5rem;
+  border-radius: 6px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  background: var(--muted);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.approval-risk {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--destructive-ink);
+}
+.approval-risk::before {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 2px;
+  rotate: 45deg;
+  background: currentColor;
+}
+.approval-body {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.25rem 1.5rem;
+}
+.approval-label {
+  margin-bottom: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.approval-why {
+  display: grid;
+  grid-template-columns: 1.125rem minmax(0, 1fr);
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--radius);
+  background: var(--muted);
+  font-size: 0.875rem;
+}
+.approval-why + .approval-why {
+  margin-top: 0.5rem;
+}
+.approval-why svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: 0.1rem;
+  color: var(--primary-ink);
+}
+.approval-why[data-probation] {
+  background: var(--warning-soft);
+}
+.approval-why[data-probation] svg {
+  color: var(--warning-ink);
+}
+.approval-asked {
+  margin: 0;
+  padding: 0.125rem 0 0.125rem 0.875rem;
+  border-left: 3px solid var(--border-strong);
+  font-size: 0.875rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.approval-asked + .approval-asked {
+  margin-top: 0.5rem;
+}
+.approval-preview {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  box-shadow: var(--shadow-sm);
+}
+.approval-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.approval-row:last-child {
+  border-bottom: 0;
+}
+.approval-row > :first-child {
+  color: var(--muted-foreground);
+}
+.approval-row[data-long] > :last-child {
+  white-space: pre-line;
+  line-height: 1.65;
+}
+.approval-clock {
+  display: grid;
+  gap: 0.375rem;
+}
+.approval-clock-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.approval-clock-bar > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--primary);
+  transform-origin: left;
+}
+.approval-clock-bar[data-warn] > i {
+  background: var(--warning);
+}
+/* The 24-hour reminder mark (a third of 72 hours). */
+.approval-clock-bar::after {
+  content: "";
+  position: absolute;
+  left: 33.33%;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--foreground);
+  opacity: 0.35;
+}
+.approval-clock-legend {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.approval-clock-legend > :nth-child(2) {
+  display: flex;
+  justify-content: space-between;
+}
+.approval-trail {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.approval-trail li {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.approval-trail time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.approval-decide {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--border);
+  background: oklch(100% 0 0 / 0.92);
+  backdrop-filter: blur(6px);
+}
+.approval-decide .hint {
+  margin-right: auto;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.approval-decide .error {
+  flex-basis: 100%;
+}
+.btn-approve {
+  /* Darker than --success so white text keeps 4.5:1 (axe color-contrast). */
+  background: oklch(48% 0.13 155);
+  color: white;
+}
+.btn-approve:hover {
+  background: var(--success-ink);
+}
+.approval-settled {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+.approval-settled svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+.approval-settled[data-tone="ok"] {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+.approval-settled[data-tone="gone"] {
+  background: var(--destructive-soft);
+  color: var(--destructive-ink);
+}
+.approval-settled[data-tone="wait"] {
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
+.approval-outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.approval-outcome::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.approval-outcome[data-outcome="approved"] {
+  color: var(--success-ink);
+}
+.approval-outcome[data-outcome="edited"],
+.approval-outcome[data-outcome="pending"] {
+  color: var(--primary-ink);
+}
+.approval-outcome[data-outcome="rejected"],
+.approval-outcome[data-outcome="failed"] {
+  color: var(--destructive-ink);
+}
+.approval-outcome[data-outcome="expired"],
+.approval-outcome[data-outcome="cancelled"] {
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 1100px) {
+  .inbox {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inbox-queue {
+    grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  }
+  /* One pane at a time: an open approval hides the queue (a back link returns). */
+  .inbox[data-open] .inbox-queue {
+    display: none;
+  }
+}
+@media (min-width: 1101px) {
+  .inbox-back {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .approval-head,
+  .approval-body,
+  .approval-decide,
+  .approval-settled {
+    padding-inline: 1rem;
+  }
+  .approval-decide .hint {
+    flex-basis: 100%;
+  }
+  .approval-decide button {
+    flex: 1;
+  }
+  .approval-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .approval-trail li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+@media (max-width: 1100px) {
+  /* Without a chosen approval, narrow screens show the queue only. */
+  .inbox:not([data-open]) .inbox-detail {
+    display: none;
+  }
+}

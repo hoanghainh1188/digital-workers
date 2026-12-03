@@ -562,3 +562,65 @@
     max-width: 92%;
   }
 }
+
+/* Approval card (change add-approval-inbox 8.3, design approval-inbox.html `.wcard`). */
+.chat-approval {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: min(34rem, 100%);
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.875rem;
+  border: 1px solid oklch(88% 0.07 80);
+  background: var(--background);
+  box-shadow: inset 3px 0 0 var(--warning);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.chat-approval header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--warning-ink);
+}
+.chat-approval header svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+.chat-approval p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.chat-approval-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.375rem;
+}
+.chat-approval-keys > * {
+  height: 2.25rem;
+  padding-inline: 0.75rem;
+}
+.chat-approval-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.chat-approval-state[data-status="approved"],
+.chat-approval-state[data-status="executing"],
+.chat-approval-state[data-status="done"] {
+  color: var(--success-ink);
+}
+.chat-approval-state[data-status="rejected"],
+.chat-approval-state[data-status="failed"] {
+  color: var(--destructive-ink);
+}
+.chat-approval-state a {
+  font-weight: 500;
+  color: var(--primary-ink);
+}

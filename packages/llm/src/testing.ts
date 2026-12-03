@@ -42,6 +42,8 @@ export type FakeModels = ModelResolver & {
   script: FakeReply[];
   /** Prompt and tool names of every call that reached the model. */
   readonly requests: FakeRequest[];
+  /** Picks a reply from the request itself (e2e: a marker in the message); null = as usual. */
+  route: ((request: FakeRequest) => FakeReply | null) | null;
 };
 
 export function createFakeModels(initial?: FakeReply): FakeModels {
@@ -50,17 +52,20 @@ export function createFakeModels(initial?: FakeReply): FakeModels {
     reply: initial ?? { text: 'Xin chào', inputTokens: 1000, outputTokens: 500 },
     script: [],
     requests: [],
+    route: null,
     resolve(provider, modelId, apiKey) {
       fake.calls.push({ provider, modelId, apiKey });
-      const reply = fake.script.shift() ?? fake.reply;
+      const planned = fake.script.shift() ?? fake.reply;
       return new MockLanguageModelV4({
         provider,
         modelId,
         doGenerate: async (options) => {
-          fake.requests.push({
+          const request: FakeRequest = {
             prompt: options.prompt,
             toolNames: (options.tools ?? []).map((tool) => tool.name),
-          });
+          };
+          fake.requests.push(request);
+          const reply = fake.route?.(request) ?? planned;
           if (reply.delayMs) await wait(reply.delayMs, options.abortSignal);
           if (reply.failWithStatus) {
             throw new APICallError({

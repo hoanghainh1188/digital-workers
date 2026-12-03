@@ -6,6 +6,9 @@
  * Web chat (change 5b, design D7): task jobs run in this process with the runner's own
  * handlers and a fake model — no pg-boss, no real provider — and answers reach the page
  * through the real NOTIFY listener and WebSocket.
+ *
+ * Approvals (change add-approval-inbox, task 8.3): a message with `demo:<email> [amount]`
+ * makes the fake model call `demo_send`; approval jobs run in this process too.
  */
 import type { AddressInfo } from 'node:net';
 import { createWebChannel } from '@dw/channels';
@@ -16,18 +19,21 @@ import {
   loadConfigOrExit,
   onShutdown,
 } from '@dw/core';
+import { workerActions } from '@dw/core/approvals';
 import { createDatabase } from '@dw/db';
 import {
-  createRecordingApprovalQueue,
+  type ApprovalJob,
+  type ApprovalQueue,
   createRecordingChannelQueue,
   type TaskJob,
   type TaskQueue,
 } from '@dw/db/queue';
 import { addModelPrice } from '@dw/db/testing/fixtures';
 import { createGateway } from '@dw/llm';
-import { createFakeModels } from '@dw/llm/testing';
+import { createFakeModels, type FakeReply, type FakeRequest } from '@dw/llm/testing';
 import { createMemoryMailer } from '@dw/mail';
 // Test-only bridge to the runner: the same handlers apps/runner/src/main.ts wires to pg-boss.
+import { type ApprovalJobs, createApprovalJobs } from '../../runner/src/approval-jobs.ts';
 import { createTaskHandlers, type TaskHandlers } from '../../runner/src/tasks.ts';
 import { buildApp } from '../src/app.ts';
 import { startChatListener } from '../src/chat/listener.ts';
@@ -65,6 +71,34 @@ const fake = createFakeModels({
   outputTokens: 60,
   delayMs: ANSWER_DELAY_MS,
 });
+fake.route = demoSendRoute;
+
+// Approval jobs run here after the transaction that queued them has committed. Every handler
+// is safe to run twice (approval-jobs.ts), so each job runs twice to ride out a slow commit.
+let approvalJobs: ApprovalJobs | null = null;
+const APPROVAL_JOB_DELAYS_MS = [250, 1_500];
+const approvalQueue: ApprovalQueue = {
+  send: async (job: ApprovalJob, options) => {
+    // Delayed jobs (reminders) belong to the 24-hour sweep, which e2e never reaches.
+    if (options?.startAfter && options.startAfter.getTime() > Date.now() + 1_000) return;
+    for (const ms of APPROVAL_JOB_DELAYS_MS) {
+      setTimeout(() => {
+        approvalJobs
+          ?.handle(job)
+          .catch((error: unknown) => logger.error({ error }, 'e2e approval job failed'));
+      }, ms);
+    }
+  },
+};
+const webChannel = createWebChannel(database);
+approvalJobs = createApprovalJobs({
+  database,
+  channel: webChannel,
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
+  queue: approvalQueue,
+  logger,
+});
 handlers = createTaskHandlers({
   database,
   gateway: createGateway({
@@ -74,7 +108,8 @@ handlers = createTaskHandlers({
     logger,
     maxRetries: 0,
   }),
-  channel: createWebChannel(database),
+  channel: webChannel,
+  approvals: { actions: workerActions({ demo: true }), queue: approvalQueue },
   queue: chatQueue,
   model: { provider: 'anthropic', id: FAKE_MODEL },
   limits: DEFAULT_TASK_LIMITS,
@@ -93,7 +128,8 @@ const platform = createPlatform({
   chatQueue,
   chatWindow: WINDOW,
   channelQueue: createRecordingChannelQueue(),
-  approvalQueue: createRecordingApprovalQueue(),
+  approvalQueue,
+  demoActions: config.DEMO_ACTIONS,
 });
 const listener = startChatListener({
   connectionString: config.DATABASE_URL,
@@ -109,6 +145,39 @@ app.get('/__e2e/emails', async (request) => {
   const to = (request.query as { to?: string }).to;
   return sent.filter((email) => email.to === to).map(({ subject, text }) => ({ subject, text }));
 });
+
+/**
+ * `demo:<email> [amount]` in the newest user message → the model calls `demo_send` once;
+ * after the tool result is in the prompt it answers as usual.
+ */
+function demoSendRoute(request: FakeRequest): FakeReply | null {
+  if (!request.toolNames.includes('demo_send')) return null;
+  const prompt = Array.isArray(request.prompt) ? (request.prompt as Array<{ role: string }>) : [];
+  const lastUser = prompt.findLastIndex((message) => message.role === 'user');
+  if (lastUser < 0 || prompt.slice(lastUser).some((message) => message.role === 'tool')) {
+    return null;
+  }
+  // The newest marker wins: earlier messages of the conversation can share this prompt.
+  const match = [
+    ...JSON.stringify(prompt[lastUser]).matchAll(/demo:(\S+@[^\s"\\<]+)(?:\s+(\d+))?/g),
+  ].at(-1);
+  if (!match) return null;
+  return {
+    inputTokens: 200,
+    outputTokens: 40,
+    toolCalls: [
+      {
+        toolName: 'demo_send',
+        input: {
+          to: match[1],
+          subject: 'Báo giá bình hoa men lam',
+          body: 'Chào anh,\nEm gửi anh báo giá bình hoa men lam đợt Tết.',
+          ...(match[2] ? { amountVnd: Number(match[2]) } : {}),
+        },
+      },
+    ],
+  };
+}
 
 onShutdown(async () => {
   await app.close();
