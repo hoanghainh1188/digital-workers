@@ -9,6 +9,7 @@ import {
   type CoalesceWindow,
   type NoticeKind,
   noticeText,
+  SCHEDULE_TEXT,
   type TaskLimits,
   type Visibility,
   wrapData,
@@ -28,13 +29,14 @@ import {
   nextRunnable,
   pendingApprovalsOfConversation,
   type StopReason,
+  settleScheduledTask,
   type TaskRow,
   taskById,
   tasksNeedingAttention,
   withCompany,
   workerApprovalFacts,
 } from '@dw/db';
-import type { ApprovalQueue, TaskJob, TaskQueue } from '@dw/db/queue';
+import type { ApprovalQueue, ScheduleQueue, TaskJob, TaskQueue } from '@dw/db/queue';
 import type { Gateway } from '@dw/llm';
 import { approversNamed, summaryOf } from './approval-view.ts';
 import { createRouter, type Route } from './routing.ts';
@@ -79,6 +81,8 @@ export interface TaskHandlerDeps {
     readonly actions: readonly ActionDefinition[];
     readonly queue: ApprovalQueue;
   };
+  /** The manager's notice of a failed scheduled Task (change add-schedules D6). */
+  readonly schedules?: ScheduleQueue;
 }
 
 export interface TaskHandlers {
@@ -234,6 +238,8 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       stopTyping();
       const name = context.profile.workerName;
       const replyTo = context.taskMessages.at(-1)?.externalMessageId ?? undefined;
+      const scheduleLabel =
+        context.taskMessages.find((message) => message.scheduleLabel)?.scheduleLabel ?? null;
       if (result.kind === 'lost') {
         deps.logger.warn({ companyId: task.companyId, taskId: task.id }, 'task ended elsewhere');
       } else if (result.kind === 'waiting') {
@@ -247,12 +253,14 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
         await end(task, 'succeeded', null, result.text.trim(), 'worker', '', {
           visibility: result.visibility,
           replyTo,
+          scheduleLabel,
         });
       } else if (result.kind === 'answer') {
         // An empty answer is a failure: the notice is "stop" (red), not neutral (review #62).
         await end(task, 'failed', 'error', noticeText('error', name), 'notice', '', {
           visibility: result.visibility,
           replyTo,
+          scheduleLabel,
         });
       } else if (result.kind === 'stopped') {
         const notice: NoticeKind =
@@ -264,7 +272,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           noticeText(notice, name),
           'notice',
           result.partialText,
-          { visibility: result.visibility, replyTo },
+          { visibility: result.visibility, replyTo, scheduleLabel },
         );
       } else {
         await end(task, 'failed', 'error', noticeText('error', name));
@@ -292,13 +300,20 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     text: string,
     role: 'worker' | 'notice' = 'notice',
     partialText = '',
-    reply: { readonly visibility: Visibility; readonly replyTo?: string } = {
+    reply: {
+      readonly visibility: Visibility;
+      readonly replyTo?: string;
+      /** Scheduled Task: its label opens the reply on chat apps (change add-schedules D5). */
+      readonly scheduleLabel?: string | null;
+    } = {
       visibility: 'group',
     },
   ): Promise<void> {
     const ended = await withCompany(deps.database, task.companyId, async (tx) => {
       if (task.conversationId) await lockConversation(tx, task.conversationId);
-      return finishTask(tx, task.id, status, reason);
+      const done = await finishTask(tx, task.id, status, reason);
+      if (done) await settle(tx, task, status);
+      return done;
     });
     if (!ended) {
       deps.logger.warn(
@@ -313,10 +328,14 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     );
     try {
       const where = await route(task);
+      const prefix =
+        reply.scheduleLabel && where.adapter.kind !== 'web'
+          ? `${SCHEDULE_TEXT.replyPrefix(reply.scheduleLabel)}\n`
+          : '';
       const parts = [
         ...(partialText.trim() ? [{ text: partialText.trim(), role: 'worker' as const }] : []),
         { text, role },
-      ];
+      ].map((part, index) => (index === 0 ? { ...part, text: `${prefix}${part.text}` } : part));
       if (where.conversation?.chatGroupId && reply.visibility === 'private') {
         await sendPrivately(task, where, parts, reply.replyTo);
       } else {
@@ -447,6 +466,22 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     });
   }
 
+  /**
+   * End-of-Task hook for scheduled Tasks (change add-schedules D6), in the transaction that
+   * ended it: the failure streak changes and the manager's notice is queued with it.
+   */
+  async function settle(
+    tx: Parameters<typeof settleScheduledTask>[0],
+    task: TaskRow,
+    status: 'succeeded' | 'failed' | 'stopped',
+  ): Promise<void> {
+    if (task.source !== 'schedule') return;
+    const notice = await settleScheduledTask(tx, task.id, status);
+    if (notice) {
+      await deps.schedules?.notify({ companyId: task.companyId, ...notice }, { tx });
+    }
+  }
+
   async function cancel(task: TaskRow, notice: NoticeKind, workerName: string): Promise<void> {
     const ended = await withCompany(deps.database, task.companyId, async (tx) => {
       if (task.conversationId) await lockConversation(tx, task.conversationId);
@@ -490,7 +525,9 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       const at = await databaseNow(tx);
       if (at.getTime() - row.heartbeatAt.getTime() < lostAfter * 1000) return null;
       // Never run again: the model may have been paid already (0.2 #132).
-      return (await finishTask(tx, taskId, 'failed', 'runner_lost')) ? row : null;
+      if (!(await finishTask(tx, taskId, 'failed', 'runner_lost'))) return null;
+      await settle(tx, row, 'failed');
+      return row;
     });
     if (!task) return;
     deps.logger.warn({ companyId, taskId }, 'task lost: runner stopped reporting');

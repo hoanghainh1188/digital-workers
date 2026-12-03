@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ChannelQueue } from './queue.ts';
+import { disableWorkerSchedules } from './schedules.ts';
 import { chatGroups, workerChannels } from './schema/channels.ts';
 import { workers, workerTesters } from './schema/workers.ts';
 import { suspendScriptSkillsOnActivation } from './skills.ts';
@@ -77,6 +78,8 @@ export async function onWorkerOffboarded(
   workerId: string,
   channels?: ChannelQueue,
 ): Promise<void> {
+  // Offboarding stops the worker's schedules for good (change add-schedules, FR-02-06).
+  await disableWorkerSchedules(tx, workerId);
   const left = await tx
     .update(chatGroups)
     .set({ status: 'left', leftReason: 'offboarded', updatedAt: sql`now()` })

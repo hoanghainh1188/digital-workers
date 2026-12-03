@@ -15,7 +15,9 @@ import {
   approvalJobSchema,
   channelJobSchema,
   deliverJobSchema,
+  maintenanceJobSchema,
   QUEUE_NAMES,
+  scheduleNotifyJobSchema,
   startQueue,
   taskJobSchema,
 } from '@dw/db/queue';
@@ -24,6 +26,7 @@ import { createMailer } from '@dw/mail';
 import { createApprovalJobs } from './approval-jobs.ts';
 import { createChannelJobHandlers } from './channel-jobs.ts';
 import { runnerConfigSchema } from './config.ts';
+import { createScheduleJobs } from './schedule-jobs.ts';
 import { createTaskHandlers } from './tasks.ts';
 
 const config = loadConfigOrExit(runnerConfigSchema);
@@ -90,6 +93,13 @@ const approvalJobs = createApprovalJobs({
   mailer,
   webOrigin: config.WEB_ORIGIN,
   queue: handle.approvals,
+  schedules: handle.schedules,
+  logger,
+});
+const onBudgetExhausted = createBudgetAlerter({
+  database,
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
   logger,
 });
 const handlers = createTaskHandlers({
@@ -107,12 +117,19 @@ const handlers = createTaskHandlers({
   },
   window: DEFAULT_COALESCE_WINDOW,
   logger,
-  onBudgetExhausted: createBudgetAlerter({
-    database,
-    mailer,
-    webOrigin: config.WEB_ORIGIN,
-    logger,
-  }),
+  onBudgetExhausted,
+  schedules: handle.schedules,
+});
+// Schedules (change add-schedules): the minute tick, the manager's notice, maintenance.
+const scheduleJobs = createScheduleJobs({
+  database,
+  queue: handle.queue,
+  schedules: handle.schedules,
+  channels: { telegram },
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
+  logger,
+  onBudgetExhausted,
 });
 
 const work = (
@@ -159,6 +176,42 @@ await handle.boss.work(
 );
 // Every day 03:17 (UTC): update ids > 7 days, codes > 1 day, stuck sends (design D2, D1a).
 await handle.boss.schedule(QUEUE_NAMES.channel, '17 3 * * *', { kind: 'cleanup' });
+await handle.boss.work(QUEUE_NAMES.scheduleTick, { batchSize: 1 }, async () => {
+  await scheduleJobs.tick(new Date());
+});
+await handle.boss.schedule(QUEUE_NAMES.scheduleTick, '* * * * *');
+await handle.boss.work(
+  QUEUE_NAMES.scheduleNotify,
+  { localConcurrency: 2, batchSize: 1, pollingIntervalSeconds: 1 },
+  async (jobs) => {
+    for (const job of jobs) await scheduleJobs.notify(scheduleNotifyJobSchema.parse(job.data));
+  },
+);
+await handle.boss.work(QUEUE_NAMES.maintenance, { batchSize: 1 }, async (jobs) => {
+  for (const job of jobs) {
+    await scheduleJobs.maintenance(maintenanceJobSchema.parse(job.data), new Date());
+  }
+});
+// pg-boss keeps one schedule per (queue, key): retention 03:30, probation 08:00, VN time.
+const vietnam = { tz: 'Asia/Ho_Chi_Minh' };
+await handle.boss.schedule(
+  QUEUE_NAMES.maintenance,
+  '30 3 * * *',
+  { kind: 'retention' },
+  {
+    ...vietnam,
+    key: 'retention',
+  },
+);
+await handle.boss.schedule(
+  QUEUE_NAMES.maintenance,
+  '0 8 * * *',
+  { kind: 'probation' },
+  {
+    ...vietnam,
+    key: 'probation',
+  },
+);
 queueStarted = true;
 
 onShutdown(

@@ -19,6 +19,12 @@ export const QUEUE_NAMES = {
   deliver: 'channel.deliver',
   /** Approvals (change add-approval-inbox D6–D8): notify approvers, execute, sync messages. */
   approval: 'approval.work',
+  /** Every minute: due schedules become runs and Tasks (change add-schedules D2). */
+  scheduleTick: 'schedule.tick',
+  /** Tells the worker's manager about a failed run, once (D6, D7). */
+  scheduleNotify: 'schedule.notify',
+  /** Nightly retention 03:30 and probation reminders 08:00, Vietnam time (D11, D12). */
+  maintenance: 'maintenance',
 } as const;
 
 /**
@@ -72,6 +78,25 @@ export const approvalJobSchema = z.discriminatedUnion('kind', [
 ]);
 export type ApprovalJob = z.infer<typeof approvalJobSchema>;
 
+/** Schedule notices carry ids only — never the instruction (change add-schedules D6). */
+export const scheduleNotifyJobSchema = z.strictObject({
+  companyId: uuid,
+  runId: uuid,
+  /** This failure turned the schedule off: the notice says "đã tắt lịch" (D7). */
+  disabled: z.boolean(),
+});
+export type ScheduleNotifyJob = z.infer<typeof scheduleNotifyJobSchema>;
+
+export const maintenanceJobSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('retention') }),
+  z.strictObject({ kind: z.literal('probation') }),
+]);
+export type MaintenanceJob = z.infer<typeof maintenanceJobSchema>;
+
+export interface ScheduleQueue {
+  readonly notify: (job: ScheduleNotifyJob, options?: SendOptions) => Promise<void>;
+}
+
 export interface ApprovalQueue {
   readonly send: (job: ApprovalJob, options?: SendOptions) => Promise<void>;
 }
@@ -104,6 +129,7 @@ export interface QueueHandle {
   readonly queue: TaskQueue;
   readonly channels: ChannelQueue;
   readonly approvals: ApprovalQueue;
+  readonly schedules: ScheduleQueue;
   /** Stops fetching, waits up to `timeoutMs` for running handlers (design D9). */
   readonly stop: (timeoutMs: number) => Promise<void>;
 }
@@ -150,6 +176,14 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
     retryDelay: 5,
     retryBackoff: true,
   });
+  // A missed tick is caught by the next one; maintenance runs again the next day.
+  await ensureQueue(boss, QUEUE_NAMES.scheduleTick, { retryLimit: 0 });
+  await ensureQueue(boss, QUEUE_NAMES.scheduleNotify, {
+    retryLimit: 3,
+    retryDelay: 30,
+    retryBackoff: true,
+  });
+  await ensureQueue(boss, QUEUE_NAMES.maintenance, { retryLimit: 1, retryDelay: 600 });
 
   const queue: TaskQueue = {
     sendStart: async (job, afterMs, sendOptions) => {
@@ -181,11 +215,21 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
       await boss.send(QUEUE_NAMES.approval, approvalJobSchema.parse(job), dbOption(sendOptions));
     },
   };
+  const schedules: ScheduleQueue = {
+    notify: async (job, sendOptions) => {
+      await boss.send(
+        QUEUE_NAMES.scheduleNotify,
+        scheduleNotifyJobSchema.parse(job),
+        dbOption(sendOptions),
+      );
+    },
+  };
   return Object.freeze({
     boss,
     queue,
     channels,
     approvals,
+    schedules,
     stop: (timeoutMs: number) => boss.stop({ graceful: true, timeout: timeoutMs }),
   });
 }
@@ -246,6 +290,19 @@ export function createRecordingApprovalQueue(): ApprovalQueue & { readonly jobs:
     jobs,
     send: async (job) => {
       jobs.push(approvalJobSchema.parse(job));
+    },
+  };
+}
+
+/** A schedule queue that records jobs, for tests that do not run pg-boss. */
+export function createRecordingScheduleQueue(): ScheduleQueue & {
+  readonly jobs: ScheduleNotifyJob[];
+} {
+  const jobs: ScheduleNotifyJob[] = [];
+  return {
+    jobs,
+    notify: async (job) => {
+      jobs.push(scheduleNotifyJobSchema.parse(job));
     },
   };
 }

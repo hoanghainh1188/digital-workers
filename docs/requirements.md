@@ -281,6 +281,7 @@ Hiện không có đề xuất chờ chốt.
 | Giao việc cho worker | ✓ | ✓ | ✓ (phòng mình) | ✓ (nếu được gán: có tên trong danh sách người được giao việc) |
 | Duyệt việc của worker | theo quy tắc duyệt của worker |||
 | Sửa quy tắc duyệt của worker (#185) | ✓ | ✓ | ✓ (phòng mình) | — |
+| Đặt lịch chạy của worker (#196) | ✓ | ✓ | ✓ (phòng mình) | — |
 | Kết nối kênh chat, connector | ✓ | ✓ | — | — |
 | Ghép / gỡ tài khoản chat của mình (#149) | ✓ | ✓ | ✓ | ✓ |
 | Nạp credit, xem sao kê | ✓ | ✓ (xem) | — | — |

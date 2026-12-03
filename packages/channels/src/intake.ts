@@ -49,6 +49,11 @@ export interface IntakeState {
   readonly worker: IntakeWorker;
   readonly access: ChatAccess;
   readonly decision: IntakeDecision;
+  /**
+   * Credit and budget alone, whatever the access: a schedule checks them before the
+   * owner's access, so an empty balance is a skip, not a failure (change add-schedules D3).
+   */
+  readonly funds: 'ok' | 'credit_exhausted' | 'budget_exhausted';
 }
 
 /**
@@ -99,14 +104,22 @@ export async function readIntake(
     .from(creditAccounts)
     .where(eq(creditAccounts.companyId, worker.companyId));
   const now = await databaseNow(tx);
+  const balanceVnd = account?.balance ?? 0;
+  const monthSpendVnd = await workerMonthSpend(tx, worker.id, now);
   const decision = evaluateIntake({
     workerStatus: worker.status,
     access,
-    balanceVnd: account?.balance ?? 0,
-    monthSpendVnd: await workerMonthSpend(tx, worker.id, now),
+    balanceVnd,
+    monthSpendVnd,
     monthlyBudgetVnd: worker.monthlyBudgetVnd,
     channel: input.channel ?? 'web',
   });
+  const funds =
+    balanceVnd <= 0
+      ? ('credit_exhausted' as const)
+      : monthSpendVnd >= worker.monthlyBudgetVnd
+        ? ('budget_exhausted' as const)
+        : ('ok' as const);
   return {
     worker: {
       id: worker.id,
@@ -118,6 +131,7 @@ export async function readIntake(
     },
     access,
     decision,
+    funds,
   };
 }
 

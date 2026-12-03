@@ -4,6 +4,7 @@
 export * from './approvals.ts';
 export * from './billing.ts';
 export * from './channels.ts';
+export * from './schedules.ts';
 export * from './skills.ts';
 export * from './tasks.ts';
 export * from './tenancy.ts';

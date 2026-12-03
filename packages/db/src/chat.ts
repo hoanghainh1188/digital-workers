@@ -24,6 +24,8 @@ export interface ChatMessage {
   readonly externalMessageId: string | null;
   /** `approval` cards: the Approval drawn (change add-approval-inbox D8). */
   readonly approvalId: string | null;
+  /** `user` messages of a scheduled Task: "08:00, Thứ 2 – Thứ 6" (change add-schedules D5). */
+  readonly scheduleLabel: string | null;
   readonly createdAt: Date;
 }
 
@@ -47,6 +49,7 @@ const messageColumns = {
   senderMemberId: taskMessages.senderMemberId,
   externalMessageId: taskMessages.externalMessageId,
   approvalId: taskMessages.approvalId,
+  scheduleLabel: taskMessages.scheduleLabel,
   createdAt: taskMessages.createdAt,
 };
 
@@ -146,6 +149,8 @@ export interface NewMessage {
   readonly approvalId?: string | null;
   /** Outgoing messages to a chat app start `pending` (D1a). */
   readonly deliveryStatus?: 'pending' | 'delivered' | 'failed' | null;
+  /** The instruction of a scheduled Task: "08:00, Thứ 2 – Thứ 6" (change add-schedules D5). */
+  readonly scheduleLabel?: string | null;
 }
 
 /**
@@ -170,6 +175,7 @@ export async function insertMessage(
       externalMessageId: message.externalMessageId ?? null,
       approvalId: message.approvalId ?? null,
       deliveryStatus: message.deliveryStatus ?? null,
+      scheduleLabel: message.scheduleLabel ?? null,
     })
     .onConflictDoNothing({
       target: [taskMessages.companyId, taskMessages.conversationId, taskMessages.clientMessageId],

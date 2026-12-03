@@ -104,6 +104,17 @@ collecting ──(hết cửa sổ gom)──► queued ──(runner nhận)─
 4. Mỗi lần gọi mô hình → `CostEntry` (`task_id` có khoá ngoại); `tasks.charge_vnd` là số cộng dồn.
 5. Kết thúc: gửi câu trả lời / câu báo qua `ChannelAdapter`, cập nhật `Task`, đẩy `Task` kế tiếp.
 
+### Lịch chạy và việc nền (change 8)
+
+Chi tiết: `openspec/specs/worker-schedules`, `data-retention`.
+
+- **Lịch** (`worker_schedules`): cột có kiểu, không cron — `repeat` (`daily` / `weekly` / `monthly`), `weekdays` (bitmask), `month_day` (1–28, 0 = ngày cuối tháng), `minute_of_day` (bước 15 phút), luôn **giờ Việt Nam UTC+7 cố định**. Giờ chạy tới và câu tiếng Việt tính bằng hàm thuần `packages/core/src/schedules` (không phụ thuộc `TZ` của tiến trình).
+- **Tick** `schedule.tick` mỗi phút (pg-boss `boss.schedule`), handler nhận `now` (test dùng đồng hồ giả): `app.schedules_due(now, limit)` (`SECURITY DEFINER`, chỉ đọc) → mỗi lịch trong `withCompany`: `claimDueSchedule` khoá dòng, đọc lại `next_run_at`, ghi `schedule_runs` **unique `(schedule_id, due_at)`**, dời `next_run_at` (không chạy bù). Hai runner cùng lúc → một lần chạy.
+- **Quyết định lúc đến hạn** (thứ tự): trễ > 60 phút, worker Tạm nghỉ, `Task` trước còn chạy, hết credit / ngân sách → **Bỏ qua**; người đặt lịch mất quyền → **Lỗi, tắt lịch ngay** (#204); nơi nhận hỏng → **Lỗi**, `failure_streak` +1 trong cùng giao dịch. Còn lại → `createScheduledTask`.
+- **`createScheduledTask`** (`packages/db`): `Task` `source='schedule'`, `queued` (không gom), người giao việc = người đặt lịch, tin `user` = chỉ dẫn có `schedule_label`; cuộc trò chuyện là nơi nhận (web của người đặt lịch / Telegram riêng / nhóm). Sau đó đi **đúng đường** việc từ chat: `task.run`, `readIntake`, quyền, duyệt, credit, ngân sách. Kênh không phải web: câu trả lời mở đầu "Việc theo lịch (08:00, Thứ 2 – Thứ 6)".
+- **Báo lỗi** `schedule.notify {companyId, runId}`: `Task` Lỗi / Đã dừng hoặc lần chạy lỗi → người quản lý worker (Telegram riêng nếu được, không thì email; không có chỉ dẫn), `schedule_runs.notified_at` chống báo hai lần. `failure_streak` 3 → tắt lịch, báo "đã tắt lịch".
+- **Việc nền** `maintenance` (pg-boss, giờ `Asia/Ho_Chi_Minh`): `{kind:'retention'}` 03:30 gọi lặp `app.retention_cleanup(batch_limit)` (`SECURITY DEFINER`, một lô mỗi lần gọi / một giao dịch) — xoá `task_messages` > 90 ngày (#019), `audit_events` và `schedule_runs` > 1 năm (#046); `dw_app` vẫn không `DELETE` được `audit_events`. `{kind:'probation'}` 08:00 nhắc người quản lý worker hết hạn thử việc qua email, một lần mỗi `(worker, ends_on)` (`worker_probation_reminders`, #114).
+
 ### Runner → api (web chat)
 - Adapter web lưu tin + `pg_notify('chat_events', {companyId, conversationId, messageId?, event})` trong cùng transaction (chỉ id, tới sau khi commit).
 - Api giữ **một** kết nối `LISTEN` (nối lại có lùi thời gian; `/health/ready` báo lỗi khi đứt quá 30 giây), đọc tin bằng `withCompany` rồi đẩy qua WebSocket cho các socket đã đăng ký cuộc trò chuyện.
