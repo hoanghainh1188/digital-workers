@@ -156,6 +156,8 @@ export const tasks = pgTable(
     conversationId: uuid('conversation_id'),
     requestedByMemberId: uuid('requested_by_member_id'),
     source: taskSource('source').notNull(),
+    /** The schedule that made this Task (change add-schedules D5); foreign key added in SQL. */
+    scheduleId: uuid('schedule_id'),
     status: taskStatus('status').notNull().default('collecting'),
     stopReason: text('stop_reason'),
     /** Model calls so far (one step = one call, design D6). */
@@ -248,6 +250,8 @@ export const taskMessages = pgTable(
     /** The chat app's error code, never message content (design D1a). */
     deliveryError: text('delivery_error'),
     deliveryAttempts: integer('delivery_attempts').notNull().default(0),
+    /** "08:00, Thứ 2 – Thứ 6" on the instruction of a scheduled Task (design D5); kept after the schedule is deleted. */
+    scheduleLabel: text('schedule_label'),
     // Taken when the row is written (after the conversation lock), not at transaction
     // start, so created_at follows seq.
     createdAt: timestamp('created_at', { withTimezone: true })

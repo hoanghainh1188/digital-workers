@@ -24,13 +24,14 @@ import {
   releaseOutcomeNotice,
   requirementApprover,
   requirementsOf,
+  settleScheduledTask,
   taskById,
   telegramUserIds,
   updateNotice,
   withCompany,
   workerApprovalFacts,
 } from '@dw/db';
-import type { ApprovalJob, ApprovalQueue } from '@dw/db/queue';
+import type { ApprovalJob, ApprovalQueue, ScheduleQueue } from '@dw/db/queue';
 import { approvalExpiredTemplate, approvalRequestTemplate, type Mailer } from '@dw/mail';
 import {
   approvalAction,
@@ -57,6 +58,8 @@ export interface ApprovalJobDeps {
   readonly mailer: Mailer;
   readonly webOrigin: string;
   readonly queue: ApprovalQueue;
+  /** A scheduled Task that ends here counts for its schedule (change add-schedules D6). */
+  readonly schedules?: ScheduleQueue;
   readonly logger: LoopLogger;
   /** `executing` longer than this = the runner died mid-way → failed, never re-run (D7). */
   readonly stuckAfterSeconds?: number;
@@ -79,6 +82,17 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
     withCompany(deps.database, companyId, fn);
   const log = (approvalId: string, error: unknown, message: string) =>
     deps.logger.error({ approvalId, error: describeError(error) }, message);
+
+  /** Streak and notice of a scheduled Task ended by its approval (change add-schedules D6). */
+  async function settleSchedule(
+    tx: CompanyTx,
+    companyId: string,
+    taskId: string,
+    status: 'succeeded' | 'failed',
+  ): Promise<void> {
+    const notice = await settleScheduledTask(tx, taskId, status);
+    if (notice) await deps.schedules?.notify({ companyId, ...notice }, { tx });
+  }
 
   // ── notify (design D8) ────────────────────────────────────────────────────
   async function notify(companyId: string, approvalId: string, kind: 'notify' | 'remind') {
@@ -313,12 +327,10 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
           stamp: 'executedAt',
           resultText,
         });
-        await finishWaitingTask(
-          tx,
-          claimed.taskId,
-          ok ? 'succeeded' : 'failed',
-          ok ? null : 'error',
-        );
+        const status = ok ? 'succeeded' : 'failed';
+        if (await finishWaitingTask(tx, claimed.taskId, status, ok ? null : 'error')) {
+          await settleSchedule(tx, companyId, claimed.taskId, status);
+        }
         await deps.queue.send({ kind: 'sync', companyId, approvalId }, { tx });
       });
       return;
@@ -523,7 +535,9 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         stamp: 'executedAt',
       });
       if (!row) return;
-      await finishWaitingTask(tx, row.taskId, 'failed', 'runner_lost');
+      if (await finishWaitingTask(tx, row.taskId, 'failed', 'runner_lost')) {
+        await settleSchedule(tx, companyId, row.taskId, 'failed');
+      }
       await deps.queue.send({ kind: 'sync', companyId, approvalId }, { tx });
     });
   }

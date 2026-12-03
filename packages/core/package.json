@@ -13,7 +13,8 @@
     "./workers": "./src/workers/index.ts",
     "./skills": "./src/skills/index.ts",
     "./runtime": "./src/runtime/index.ts",
-    "./approvals": "./src/approvals/index.ts"
+    "./approvals": "./src/approvals/index.ts",
+    "./schedules": "./src/schedules/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

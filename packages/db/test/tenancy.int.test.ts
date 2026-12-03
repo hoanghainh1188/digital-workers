@@ -194,6 +194,11 @@ describe('tenant isolation in the database (dw_app)', () => {
         'member_for_user',
         // Platform admin totals (change add-llm-gateway-and-credit, design D10).
         'platform_company_summaries',
+        // Probation reminder ids, nightly retention, due schedule ids — apps/runner only
+        // (change add-schedules, design D2, D11, D12).
+        'probation_reminders_due',
+        'retention_cleanup',
+        'schedules_due',
         // Reaper ids, apps/runner only (change add-worker-runtime-webchat, design D9).
         'tasks_needing_attention',
         // Webhook lookup by channel id (change add-channel-telegram, design D2).
@@ -208,6 +213,9 @@ describe('tenant isolation in the database (dw_app)', () => {
         'tasks_needing_attention',
         'channel_cleanup',
         'worker_channel_for_webhook',
+        'probation_reminders_due',
+        'retention_cleanup',
+        'schedules_due',
       ]) {
         const definer = rows.find((row) => row.proname === name);
         expect(definer?.prosecdef).toBe(true);

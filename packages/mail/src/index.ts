@@ -15,8 +15,11 @@ export {
   formatVnd,
   inviteTemplate,
   lowCreditTemplate,
+  probationEndedTemplate,
   type RenderedEmail,
   resetPasswordTemplate,
+  scheduleDisabledTemplate,
+  scheduleFailedTemplate,
   verifyEmailTemplate,
   workerBudgetExhaustedTemplate,
 } from './templates/vi.ts';

@@ -19,6 +19,20 @@ export interface IntakeSnapshot {
 
 export type ChannelClass = 'web' | 'real';
 
+export type FundsState = 'ok' | 'credit_exhausted' | 'budget_exhausted';
+
+/**
+ * Money alone: the company's credit first, then the worker's monthly budget. Shared by
+ * intake and by schedules, which check it before the owner's access (change add-schedules D3).
+ */
+export function fundsState(
+  snapshot: Pick<IntakeSnapshot, 'balanceVnd' | 'monthSpendVnd' | 'monthlyBudgetVnd'>,
+): FundsState {
+  if (snapshot.balanceVnd <= 0) return 'credit_exhausted';
+  if (snapshot.monthSpendVnd >= snapshot.monthlyBudgetVnd) return 'budget_exhausted';
+  return 'ok';
+}
+
 /**
  * - `accept`: the message becomes (part of) a Task;
  * - `notice`: store the message plus a fixed reply, no Task, no cost;
@@ -45,11 +59,8 @@ export function evaluateIntake(snapshot: IntakeSnapshot): IntakeDecision {
   if (snapshot.workerStatus === 'offboarded') {
     return { kind: 'notice', notice: 'worker_offboarded' };
   }
-  if (snapshot.balanceVnd <= 0) return { kind: 'notice', notice: 'credit_exhausted' };
-  if (snapshot.monthSpendVnd >= snapshot.monthlyBudgetVnd) {
-    return { kind: 'notice', notice: 'budget_exhausted' };
-  }
-  return { kind: 'accept' };
+  const funds = fundsState(snapshot);
+  return funds === 'ok' ? { kind: 'accept' } : { kind: 'notice', notice: funds };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateIntake, type IntakeSnapshot } from './intake.ts';
+import { evaluateIntake, fundsState, type IntakeSnapshot } from './intake.ts';
 
 const base: IntakeSnapshot = {
   workerStatus: 'active',
@@ -98,5 +98,29 @@ describe('evaluateIntake (design D5)', () => {
         notice: 'credit_exhausted',
       });
     });
+  });
+});
+
+describe('fundsState (change add-schedules D3)', () => {
+  it('credit first, then budget, whatever the access or state', () => {
+    expect(fundsState(base)).toBe('ok');
+    expect(fundsState({ ...base, balanceVnd: 0, monthSpendVnd: 900_000 })).toBe('credit_exhausted');
+    expect(fundsState({ ...base, monthSpendVnd: 800_000 })).toBe('budget_exhausted');
+  });
+
+  it('matches the money notice of evaluateIntake', () => {
+    for (const money of [
+      { balanceVnd: 0 },
+      { balanceVnd: -5 },
+      { monthSpendVnd: 800_000 },
+      { monthSpendVnd: 799_999 },
+    ]) {
+      const snapshot = { ...base, ...money };
+      const decision = evaluateIntake(snapshot);
+      const funds = fundsState(snapshot);
+      expect(decision).toEqual(
+        funds === 'ok' ? { kind: 'accept' } : { kind: 'notice', notice: funds },
+      );
+    }
   });
 });

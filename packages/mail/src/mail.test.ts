@@ -3,7 +3,10 @@ import { createMemoryMailer } from './mailer.ts';
 import {
   approvalRequestTemplate,
   inviteTemplate,
+  probationEndedTemplate,
   resetPasswordTemplate,
+  scheduleDisabledTemplate,
+  scheduleFailedTemplate,
   verifyEmailTemplate,
 } from './templates/vi.ts';
 
@@ -102,5 +105,60 @@ describe('approvalRequestTemplate (add-approval-inbox 5.3)', () => {
     ]);
     const email = approvalRequestTemplate(input);
     expect(email.text).not.toContain('@gmail.com');
+  });
+});
+
+describe('schedule and probation templates (change add-schedules 4.4)', () => {
+  const url = 'https://app.example.vn/workers/w1?tab=schedules';
+  const failed = scheduleFailedTemplate({
+    name: 'Chị Lan',
+    workerName: 'An <bot>',
+    sentence: 'Thứ 2 – Thứ 6 lúc 08:00',
+    due: 'Thứ 6, 04/12 lúc 08:00',
+    cause: 'việc bị lỗi',
+    url,
+  });
+  const disabled = scheduleDisabledTemplate({
+    name: 'Chị Lan',
+    workerName: 'An',
+    sentence: 'Hằng ngày lúc 17:00',
+    cause: 'owner_no_access',
+    url,
+  });
+  const probation = probationEndedTemplate({
+    name: 'Chị Lan',
+    workerName: 'An',
+    endsOn: '01/12/2026',
+    url: 'https://app.example.vn/workers/w1',
+  });
+
+  it('carry the link to the schedules tab or profile, in text and html', () => {
+    for (const email of [failed, disabled]) {
+      expect(email.text).toContain(url);
+      expect(email.html).toContain('href="https://app.example.vn/workers/w1?tab=schedules"');
+    }
+    expect(probation.text).toContain('https://app.example.vn/workers/w1');
+    expect(probation.text).toContain('01/12/2026');
+  });
+
+  it('take no instruction: only the worker, the schedule sentence and the cause', () => {
+    // The inputs have no instruction field at all, so no content can leak (design D6).
+    expect(failed.text).toContain('Thứ 2 – Thứ 6 lúc 08:00');
+    expect(failed.text).toContain('việc bị lỗi');
+    expect(disabled.text).toContain('hãy đặt lại');
+    expect(failed.html).toContain('An &lt;bot&gt;');
+    expect(failed.html).not.toContain('<bot>');
+  });
+
+  it('say why the schedule was turned off', () => {
+    const afterFailures = scheduleDisabledTemplate({
+      name: 'Lan',
+      workerName: 'An',
+      sentence: 'Hằng ngày lúc 17:00',
+      cause: 'failures',
+      url,
+    });
+    expect(afterFailures.text).toContain('3 lần lỗi liền');
+    expect(afterFailures.subject).toContain('Đã tắt lịch');
   });
 });

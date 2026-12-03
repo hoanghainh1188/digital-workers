@@ -293,3 +293,70 @@ export function approvalExpiredTemplate(input: {
   );
   return { subject, text, html };
 }
+
+/** A scheduled run failed (change add-schedules D6): to the worker's manager, no content. */
+export function scheduleFailedTemplate(input: {
+  name: string;
+  workerName: string;
+  sentence: string;
+  due: string;
+  cause: string;
+  url: string;
+}): RenderedEmail {
+  const subject = `Lịch của ${input.workerName} chạy không thành — Digital Workers`;
+  const lead = `Lịch "${input.sentence}" của ${input.workerName} chạy không thành (lần ${input.due}): ${input.cause}.`;
+  const text = [`Chào ${input.name},`, '', lead, '', `Xem tab Lịch: ${input.url}`].join('\n');
+  const html = page(
+    [
+      `<p>Chào ${escapeHtml(input.name)},</p>`,
+      `<p>${escapeHtml(lead)}</p>`,
+      button(escapeHtml(input.url), 'Xem tab Lịch'),
+    ].join('\n'),
+  );
+  return { subject, text, html };
+}
+
+/** A schedule was turned off by the system (change add-schedules D7). */
+export function scheduleDisabledTemplate(input: {
+  name: string;
+  workerName: string;
+  sentence: string;
+  cause: 'failures' | 'owner_no_access';
+  url: string;
+}): RenderedEmail {
+  const subject = `Đã tắt lịch của ${input.workerName} — Digital Workers`;
+  const lead =
+    input.cause === 'failures'
+      ? `Đã tắt lịch "${input.sentence}" của ${input.workerName} sau 3 lần lỗi liền. Sửa lịch rồi bật lại khi đã khắc phục.`
+      : `Đã tắt lịch "${input.sentence}" của ${input.workerName} — người đặt lịch không còn quyền, hãy đặt lại.`;
+  const text = [`Chào ${input.name},`, '', lead, '', `Xem tab Lịch: ${input.url}`].join('\n');
+  const html = page(
+    [
+      `<p>Chào ${escapeHtml(input.name)},</p>`,
+      `<p>${escapeHtml(lead)}</p>`,
+      button(escapeHtml(input.url), 'Xem tab Lịch'),
+    ].join('\n'),
+  );
+  return { subject, text, html };
+}
+
+/** A worker's probation has ended (0.2 #114, change add-schedules D12). */
+export function probationEndedTemplate(input: {
+  name: string;
+  workerName: string;
+  /** "04/12/2026" */
+  endsOn: string;
+  url: string;
+}): RenderedEmail {
+  const subject = `${input.workerName} đã hết hạn thử việc — Digital Workers`;
+  const lead = `Thời gian thử việc của ${input.workerName} đã hết ngày ${input.endsOn}. Hãy cho nhân viên số làm Chính thức, gia hạn thử việc hoặc cho nghỉ việc.`;
+  const text = [`Chào ${input.name},`, '', lead, '', `Mở hồ sơ: ${input.url}`].join('\n');
+  const html = page(
+    [
+      `<p>Chào ${escapeHtml(input.name)},</p>`,
+      `<p>${escapeHtml(lead)}</p>`,
+      button(escapeHtml(input.url), 'Mở hồ sơ nhân viên số'),
+    ].join('\n'),
+  );
+  return { subject, text, html };
+}
