@@ -22,6 +22,11 @@ export interface MessageView {
   readonly noticeKind: NoticeKindView;
   /** `approval` cards (change add-approval-inbox 6.4): state and the viewer's right to decide. */
   readonly approval: ApprovalCardView | null;
+  /**
+   * `user` messages of a scheduled Task (change add-schedules D5): the schedule's label as it
+   * was when the run was created, so it still reads after the schedule is deleted.
+   */
+  readonly schedule: { readonly label: string } | null;
 }
 
 export interface ApprovalCardView {
@@ -45,6 +50,8 @@ export function messageView(message: ViewedMessage): MessageView {
     clientMessageId: message.clientMessageId,
     noticeKind: noticeKindOf(message.role, message.taskStatus, message.taskId !== null),
     approval: message.role === 'approval' ? (message.approval ?? null) : null,
+    schedule:
+      message.role === 'user' && message.scheduleLabel ? { label: message.scheduleLabel } : null,
   };
 }
 

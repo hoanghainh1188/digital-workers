@@ -59,6 +59,8 @@ const message = z.strictObject({
       canDecide: z.boolean(),
     })
     .nullable(),
+  /** A scheduled Task's instruction (change add-schedules D5): "08:00, Thứ 2 – Thứ 6". */
+  schedule: z.strictObject({ label: z.string() }).nullable(),
 });
 const conversation = z.strictObject({
   id: z.uuid(),

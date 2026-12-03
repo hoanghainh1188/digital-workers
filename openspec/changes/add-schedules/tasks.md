@@ -34,19 +34,19 @@
 
 ## 6. Giao diện: tab Lịch
 
-- [ ] 6.1 `apps/web/src/lib/schedules.ts` (query / mutation, câu lịch dùng chung core), `i18n/schedules.vi.ts`; tab `schedules` trên `worker-profile` (`?tab=schedules`) thay "Lịch (8)". Kiểm: unit test helper; typecheck.
-- [ ] 6.2 Tab Lịch theo `worker-profile.html?tab=sched`: danh sách (giờ, kiểu lặp, chỉ dẫn, nơi nhận, lần tới, người đặt, lần trước, công tắc, Sửa), banner Nháp / Thử việc / Tạm nghỉ / Nghỉ việc, trạng thái trống, "Lần chạy gần đây", "Lịch chạy thế nào"; Nhân viên chỉ xem. Kiểm: Playwright theo vai trò và trạng thái worker.
-- [ ] 6.3 Hộp thoại Thêm / Sửa lịch: Hằng ngày / Theo thứ (T2…CN) / Hằng tháng, giờ bước 15 phút, chỉ dẫn, nơi nhận (Thử việc chỉ web chat), câu xem trước + lần đầu, Xoá lịch khi sửa; người sửa khác người đặt lịch → báo "Từ nay việc chạy dưới tên bạn, kết quả gửi cho bạn". Kiểm: Playwright — thêm lịch Theo thứ 2–6 08:00 → câu và lần tới đúng; lịch thứ 11 hiện lỗi.
-- [ ] 6.4 Web chat: tin "Việc theo lịch · 08:00, Thứ 2 – Thứ 6" cho tin `user` có `schedule_label` (canh như tin hệ thống). Kiểm: Playwright — lịch chạy (tick gọi trong e2e server với đồng hồ giả) → tin nhãn lịch + câu trả lời của worker.
+- [x] 6.1 `apps/web/src/lib/schedules.ts` (query / mutation, câu lịch dùng chung core), `i18n/schedules.vi.ts`; tab `schedules` trên `worker-profile` (`?tab=schedules`) thay "Lịch (8)". Kiểm: unit test helper; typecheck.
+- [x] 6.2 Tab Lịch theo `worker-profile.html?tab=sched`: danh sách (giờ, kiểu lặp, chỉ dẫn, nơi nhận, lần tới, người đặt, lần trước, công tắc, Sửa), banner Nháp / Thử việc / Tạm nghỉ / Nghỉ việc, trạng thái trống, "Lần chạy gần đây", "Lịch chạy thế nào"; Nhân viên chỉ xem. Kiểm: Playwright theo vai trò và trạng thái worker.
+- [x] 6.3 Hộp thoại Thêm / Sửa lịch: Hằng ngày / Theo thứ (T2…CN) / Hằng tháng, giờ bước 15 phút, chỉ dẫn, nơi nhận (Thử việc chỉ web chat), câu xem trước + lần đầu, Xoá lịch khi sửa; người sửa khác người đặt lịch → báo "Từ nay việc chạy dưới tên bạn, kết quả gửi cho bạn". Kiểm: Playwright — thêm lịch Theo thứ 2–6 08:00 → câu và lần tới đúng; lịch thứ 11 hiện lỗi.
+- [x] 6.4 Web chat: tin "Việc theo lịch · 08:00, Thứ 2 – Thứ 6" cho tin `user` có `schedule_label` (canh như tin hệ thống). Kiểm: Playwright — lịch chạy (tick gọi trong e2e server với đồng hồ giả) → tin nhãn lịch + câu trả lời của worker.
 
 ## 7. E2E
 
-- [ ] 7.1 E2E server: tick lịch chạy trong tiến trình với đồng hồ điều khiển được (như job duyệt ở change 7). Kiểm: spec Playwright của nhóm 6 chạy được không chờ giờ thật.
+- [x] 7.1 E2E server: tick lịch chạy trong tiến trình với đồng hồ điều khiển được (như job duyệt ở change 7). Kiểm: spec Playwright của nhóm 6 chạy được không chờ giờ thật.
 
 ## 8. Kiểm tra
 
-- [ ] 8.1 `pnpm lint && pnpm typecheck && pnpm test && pnpm test:int && pnpm e2e` xanh; `openspec validate add-schedules --strict` hợp lệ.
-- [ ] 8.2 Ảnh chụp 320 / 768 / 1024 / 1440 cho tab Lịch và hộp thoại; axe không có lỗi nghiêm trọng; không tràn ngang. Kiểm: Playwright snapshot + `@axe-core/playwright`.
+- [x] 8.1 `pnpm lint && pnpm typecheck && pnpm test && pnpm test:int && pnpm e2e` xanh; `openspec validate add-schedules --strict` hợp lệ.
+- [x] 8.2 Ảnh chụp 320 / 768 / 1024 / 1440 cho tab Lịch và hộp thoại; axe không có lỗi nghiêm trọng; không tràn ngang. Kiểm: Playwright snapshot + `@axe-core/playwright`.
 
 ## Workflow follow-up
 

@@ -1,0 +1,141 @@
+/**
+ * Vietnamese strings of the Lịch tab, its dialog and the web chat label (change add-schedules,
+ * task 6.1). Merged into `vi`; components read them through `t()` only. Schedule sentences
+ * ("Thứ 2 – Thứ 6 lúc 08:00") come from @dw/core (SCHEDULE_TEXT).
+ */
+export const schedulesVi = {
+  'schedules.title': 'Lịch chạy',
+  'schedules.add': 'Thêm lịch',
+  'schedules.readOnly': 'Chỉ xem',
+  'schedules.limit': 'Đã đủ {limit} lịch. Xoá bớt một lịch để thêm lịch mới.',
+  'schedules.note':
+    'Giờ Việt Nam (GMT+7). Mỗi lần chạy là một việc như khi có người nhắn {worker}: tính credit vào ngân sách của {worker}, hành động rủi ro vẫn chờ duyệt.',
+
+  'schedules.state.draft.title': '{worker} đang là bản nháp: lịch chưa chạy.',
+  'schedules.state.draft.body': 'Đặt sẵn được; lịch bắt đầu chạy khi {worker} vào thử việc.',
+  'schedules.state.probation.title':
+    'Thử việc: kết quả lịch chỉ gửi vào web chat của người đặt lịch,',
+  'schedules.state.probation.body':
+    'chưa gửi vào nhóm chat thật. Mọi hành động vẫn cần người quản lý duyệt.',
+  'schedules.state.suspended.title': '{worker} đang tạm nghỉ: mọi lịch dừng.',
+  'schedules.state.suspended.body':
+    'Lần đến giờ trong lúc nghỉ bị bỏ qua, không chạy bù khi {worker} đi làm lại.',
+  'schedules.state.offboarded.title': '{worker} đã nghỉ việc: các lịch đã dừng hẳn.',
+  'schedules.state.offboarded.body': 'Giữ lại để tra cứu.',
+
+  'schedules.dest.web': 'Web chat của {name}',
+  'schedules.dest.telegram_dm': 'Nhắn riêng {name} trên Telegram',
+  'schedules.dest.group': 'Nhóm Telegram "{title}"',
+  'schedules.next': 'Lần tới: {time}',
+  'schedules.owner': 'Đặt bởi {name}',
+  'schedules.last': '{when} · {result}',
+  'schedules.today': 'Hôm nay',
+  'schedules.switch': 'Bật lịch {label}',
+  'schedules.on': 'Đang bật',
+  'schedules.off': 'Đã tắt',
+  'schedules.stopped': 'Đã dừng',
+  'schedules.edit': 'Sửa',
+  'schedules.edit.label': 'Sửa lịch {sentence}',
+  'schedules.when': '{date} {time}',
+  'schedules.owner.unknown': 'người đặt lịch cũ',
+  'schedules.lastError': 'Lần chạy gần nhất bị lỗi. Đã báo {manager}.',
+  'schedules.lastError.reason': 'Lần chạy gần nhất bị lỗi: {reason}. Đã báo {manager}.',
+  'schedules.manager': '{name} (người quản lý)',
+  'schedules.disabled.failures': 'Đã tự tắt sau 3 lần lỗi liền. Sửa lịch rồi bật lại.',
+  'schedules.disabled.owner_no_access':
+    'Đã tắt: người đặt lịch không còn quyền giao việc. Bấm Sửa để đặt lại dưới tên bạn.',
+
+  'schedules.empty.title': 'Chưa có lịch nào',
+  'schedules.empty.body':
+    'Lịch giúp {worker} tự làm việc lặp lại đúng giờ, ví dụ "8 giờ sáng thứ 2 – thứ 6: nhắc đại lý chưa đặt hàng".',
+  'schedules.empty.add': 'Thêm lịch đầu tiên',
+  'schedules.empty.member': 'Trưởng phòng hoặc Owner / Admin đặt lịch cho {worker}.',
+
+  'schedules.runs.title': 'Lần chạy gần đây',
+  'schedules.runs.empty': 'Chưa chạy lần nào.',
+  'schedules.runs.draft': 'Chưa chạy lần nào. Lịch chạy từ khi {worker} vào thử việc.',
+  'schedules.runs.deleted': 'Lịch đã xoá',
+  'schedules.run.succeeded': 'Xong',
+  'schedules.run.waiting_approval': 'Chờ duyệt',
+  'schedules.run.failed': 'Lỗi',
+  'schedules.run.skipped': 'Bỏ qua',
+  'schedules.run.cancelled': 'Đã huỷ',
+  'schedules.run.running': 'Đang chạy',
+  'schedules.reason.late': 'trễ quá 1 giờ',
+  'schedules.reason.worker_paused': 'đang tạm nghỉ',
+  'schedules.reason.previous_running': 'lần trước chưa xong',
+  'schedules.reason.credit_exhausted': 'công ty hết credit',
+  'schedules.reason.budget_exhausted': 'hết ngân sách tháng',
+  'schedules.reason.owner_no_access': 'người đặt lịch không còn quyền',
+  'schedules.reason.destination_unavailable': 'nơi nhận kết quả không dùng được',
+
+  'schedules.how.title': 'Lịch chạy thế nào',
+  'schedules.how.take': 'Tới giờ, {worker} nhận việc',
+  'schedules.how.take.body':
+    'Như khi người đặt lịch nhắn {worker} câu chỉ dẫn. Quyền dữ liệu và việc chờ duyệt tính theo người đặt lịch.',
+  'schedules.how.send': 'Kết quả gửi tới nơi đã chọn',
+  'schedules.how.send.body':
+    'Web chat hoặc Telegram của người đặt lịch, hoặc nhóm đã đăng ký. Thử việc chỉ web chat.',
+  'schedules.how.fail': 'Lỗi → báo người quản lý',
+  'schedules.how.fail.body': 'Nhắn riêng {manager} kèm lý do. 3 lần lỗi liền thì lịch tự tắt.',
+  'schedules.how.fail.nobody': 'người quản lý',
+  'schedules.how.skip': 'Tạm nghỉ, hết ngân sách → bỏ qua',
+  'schedules.how.skip.body': 'Ghi "bỏ qua" vào lần chạy, không chạy bù.',
+
+  'schedules.dialog.addTitle': 'Thêm lịch cho {worker}',
+  'schedules.dialog.editTitle': 'Sửa lịch của {worker}',
+  'schedules.dialog.lead': 'Tới giờ, {worker} tự nhận việc này như khi có người nhắn.',
+  'schedules.dialog.repeat': 'Lặp lại',
+  'schedules.dialog.repeat.daily': 'Hằng ngày',
+  'schedules.dialog.repeat.weekly': 'Theo thứ',
+  'schedules.dialog.repeat.monthly': 'Hằng tháng',
+  'schedules.dialog.weekdays': 'Các thứ trong tuần',
+  'schedules.dialog.weekday.0': 'T2',
+  'schedules.dialog.weekday.1': 'T3',
+  'schedules.dialog.weekday.2': 'T4',
+  'schedules.dialog.weekday.3': 'T5',
+  'schedules.dialog.weekday.4': 'T6',
+  'schedules.dialog.weekday.5': 'T7',
+  'schedules.dialog.weekday.6': 'CN',
+  'schedules.dialog.monthDay': 'Ngày trong tháng',
+  'schedules.dialog.monthDay.option': 'Ngày {day}',
+  'schedules.dialog.monthDay.last': 'Ngày cuối tháng',
+  'schedules.dialog.monthDay.hint': 'Chỉ chọn được ngày 1–28 hoặc ngày cuối tháng.',
+  'schedules.dialog.time': 'Lúc',
+  'schedules.dialog.time.hint': 'Giờ Việt Nam (GMT+7)',
+  'schedules.dialog.instruction': 'Chỉ dẫn cho {worker}',
+  'schedules.dialog.instruction.hint': 'Viết như khi nhắn {worker} giao việc. {count}/{max} ký tự.',
+  'schedules.dialog.destination': 'Gửi kết quả tới',
+  'schedules.dialog.destination.hint':
+    'Nháp và thử việc chỉ gửi vào web chat. Telegram và nhóm có khi {worker} lên chính thức.',
+  'schedules.dialog.dest.web': 'Web chat của bạn',
+  'schedules.dialog.dest.telegram_dm': 'Nhắn riêng bạn trên Telegram',
+  'schedules.dialog.dest.group': 'Nhóm Telegram "{title}"',
+  'schedules.dialog.preview': 'Xem trước',
+  'schedules.dialog.preview.text':
+    '{sentence} (giờ Việt Nam), {worker} làm việc này rồi gửi kết quả tới {destination}.',
+  'schedules.dialog.preview.first': 'Lần đầu: {time}.',
+  'schedules.dialog.preview.draft': 'Lần đầu: khi {worker} vào thử việc.',
+  'schedules.dialog.preview.dest.web': 'web chat của bạn',
+  'schedules.dialog.preview.dest.telegram_dm': 'tin nhắn riêng của bạn trên Telegram',
+  'schedules.dialog.preview.dest.group': 'nhóm Telegram "{title}"',
+  'schedules.dialog.takeOver':
+    'Lịch này do {name} đặt. Từ nay việc chạy dưới tên bạn, kết quả gửi cho bạn.',
+  'schedules.dialog.weekdaysRequired': 'Chọn ít nhất một thứ.',
+  'schedules.dialog.instructionRequired': 'Nhập chỉ dẫn cho nhân viên số.',
+  'schedules.dialog.instructionTooLong': 'Chỉ dẫn dài tối đa 2.000 ký tự.',
+  'schedules.dialog.destinationRequired': 'Chọn nơi gửi kết quả.',
+  'schedules.dialog.destinationGone':
+    'Nơi gửi kết quả đã lưu không còn dùng được (nhóm gỡ bot, chưa ghép Telegram hoặc worker chưa chính thức). Chọn nơi khác.',
+  'schedules.dialog.submitAdd': 'Thêm lịch',
+  'schedules.dialog.submitEdit': 'Lưu lịch',
+  'schedules.dialog.delete': 'Xoá lịch',
+
+  'chat.schedule.label': 'Việc theo lịch · {label}',
+
+  'error.SCHEDULE_LIMIT': 'Mỗi nhân viên số có tối đa 10 lịch. Xoá bớt một lịch rồi thêm lại.',
+  'error.SCHEDULE_INVALID': 'Lịch chưa hợp lệ: kiểm tra kiểu lặp, giờ và chỉ dẫn.',
+  'error.DESTINATION_INVALID': 'Nơi gửi kết quả không dùng được nữa. Chọn nơi khác.',
+  'error.SCHEDULE_OWNER_INVALID':
+    'Người đặt lịch không còn quyền giao việc cho nhân viên số này. Bấm Sửa để đặt lại lịch dưới tên bạn.',
+} as const;
