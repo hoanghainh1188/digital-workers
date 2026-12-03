@@ -5,6 +5,8 @@ import {
   type CoalesceWindow,
   canChatWith,
   evaluateIntake,
+  type FundsState,
+  fundsState,
   type IntakeDecision,
   noticeText,
   type WorkerStatus,
@@ -53,7 +55,7 @@ export interface IntakeState {
    * Credit and budget alone, whatever the access: a schedule checks them before the
    * owner's access, so an empty balance is a skip, not a failure (change add-schedules D3).
    */
-  readonly funds: 'ok' | 'credit_exhausted' | 'budget_exhausted';
+  readonly funds: FundsState;
 }
 
 /**
@@ -106,20 +108,16 @@ export async function readIntake(
   const now = await databaseNow(tx);
   const balanceVnd = account?.balance ?? 0;
   const monthSpendVnd = await workerMonthSpend(tx, worker.id, now);
-  const decision = evaluateIntake({
+  const snapshot = {
     workerStatus: worker.status,
     access,
     balanceVnd,
     monthSpendVnd,
     monthlyBudgetVnd: worker.monthlyBudgetVnd,
     channel: input.channel ?? 'web',
-  });
-  const funds =
-    balanceVnd <= 0
-      ? ('credit_exhausted' as const)
-      : monthSpendVnd >= worker.monthlyBudgetVnd
-        ? ('budget_exhausted' as const)
-        : ('ok' as const);
+  } as const;
+  const decision = evaluateIntake(snapshot);
+  const funds = fundsState(snapshot);
   return {
     worker: {
       id: worker.id,

@@ -26,6 +26,7 @@ import {
   recordProbationReminder,
   recordScheduleRun,
   registeredGroupsOf,
+  releaseProbationReminder,
   releaseRunNotice,
   retentionCleanupBatch,
   ruleOf,
@@ -282,6 +283,8 @@ export function createScheduleJobs(deps: ScheduleJobDeps): ScheduleJobs {
         ? ('owner_no_access' as const)
         : ('failures' as const)
       : null;
+    // Set once a message may have left (an outward call returned), as in approval-jobs.
+    let left = false;
     try {
       const text = disabledCause
         ? disabledCause === 'owner_no_access'
@@ -304,7 +307,10 @@ export function createScheduleJobs(deps: ScheduleJobDeps): ScheduleJobs {
           },
           { text, role: 'notice', taskId: null },
         );
-        if (sent.delivered !== false) return;
+        if (sent.delivered !== false) {
+          left = true;
+          return;
+        }
       }
       // No Telegram (or it could not be delivered): email instead (design D6).
       const email = disabledCause
@@ -324,9 +330,12 @@ export function createScheduleJobs(deps: ScheduleJobDeps): ScheduleJobs {
             url,
           });
       await deps.mailer.send({ to: manager.email, ...email });
+      left = true;
     } catch (error) {
-      // Not told: release the claim so the retried job tries again.
-      await inCompany(job.companyId, (tx) => releaseRunNotice(tx, run.id));
+      // Surely not told (the outward call itself failed; the Telegram adapter already turns a
+      // possible delivery into "not delivered"): release the claim so the retried job tries
+      // again. Once a message may have left, the claim stays: never told twice (#164).
+      if (!left) await inCompany(job.companyId, (tx) => releaseRunNotice(tx, run.id));
       throw error;
     }
   }
@@ -363,9 +372,9 @@ export function createScheduleJobs(deps: ScheduleJobDeps): ScheduleJobs {
     const due = await probationRemindersDue(deps.database, vnDate(now));
     for (const item of due) {
       try {
-        // Recorded and sent in one transaction: a failed send rolls the record back, so
-        // tomorrow's run tries again; a second run the same day finds it and sends nothing.
-        const outcome = await inCompany(item.companyId, async (tx) => {
+        // Claimed and committed first (no connection held while SMTP answers), then sent; a
+        // send that fails releases the claim so the next run tries again (like run notices).
+        const claim = await inCompany(item.companyId, async (tx) => {
           const [worker] = await tx
             .select({ name: workers.name, manager: workers.managerMemberId })
             .from(workers)
@@ -377,20 +386,27 @@ export function createScheduleJobs(deps: ScheduleJobDeps): ScheduleJobs {
             .where(eq(memberProfiles.id, worker.manager));
           if (!manager) return 'no_manager' as const;
           if (!(await recordProbationReminder(tx, item))) return 'already' as const;
-          const [year, month, day] = item.endsOn.split('-');
+          return { workerName: worker.name, ...manager };
+        });
+        if (claim === 'already') continue;
+        if (claim === 'no_manager') {
+          deps.logger.warn({ workerId: item.workerId }, 'probation reminder: no manager');
+          continue;
+        }
+        const [year, month, day] = item.endsOn.split('-');
+        try {
           await deps.mailer.send({
-            to: manager.email,
+            to: claim.email,
             ...probationEndedTemplate({
-              name: manager.name,
-              workerName: worker.name,
+              name: claim.name,
+              workerName: claim.workerName,
               endsOn: `${day}/${month}/${year}`,
               url: `${deps.webOrigin}/workers/${item.workerId}`,
             }),
           });
-          return 'sent' as const;
-        });
-        if (outcome === 'no_manager') {
-          deps.logger.warn({ workerId: item.workerId }, 'probation reminder: no manager');
+        } catch (error) {
+          await inCompany(item.companyId, (tx) => releaseProbationReminder(tx, item));
+          throw error;
         }
       } catch (error) {
         deps.logger.error(

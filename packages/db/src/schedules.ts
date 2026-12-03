@@ -563,6 +563,21 @@ export async function recordProbationReminder(
   return rows.length > 0;
 }
 
+/** Releases a reminder whose email could not be sent, so the next run tries again. */
+export async function releaseProbationReminder(
+  tx: CompanyTx,
+  input: { readonly workerId: string; readonly endsOn: string },
+): Promise<void> {
+  await tx
+    .delete(workerProbationReminders)
+    .where(
+      and(
+        eq(workerProbationReminders.workerId, input.workerId),
+        eq(workerProbationReminders.endsOn, input.endsOn),
+      ),
+    );
+}
+
 // ── Destinations (design D4) ─────────────────────────────────────────────────
 
 export async function hasTelegramLink(tx: CompanyTx, memberId: string): Promise<boolean> {

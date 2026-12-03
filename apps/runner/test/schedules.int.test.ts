@@ -531,6 +531,35 @@ describe('schedules in the runner (add-schedules groups 4–5)', () => {
       expect((await scheduleRow(w, id))?.failure_streak).toBe(0);
     });
 
+    it('a notice whose email fails is released: the retried job sends it once', async () => {
+      const w = await world('notice-retry');
+      const rt = runtime();
+      await schedule(w, { destination: 'telegram_dm' });
+      await rt.jobs.tick(at(DUE, 0.5));
+      const [job] = rt.schedules.jobs;
+      if (!job) throw new Error('no notice job');
+      const sent: string[] = [];
+      let down = true;
+      const jobs = createScheduleJobs({
+        database: app,
+        queue: rt.queue,
+        schedules: rt.schedules,
+        mailer: {
+          send: async (mail) => {
+            if (down) throw new Error('smtp down');
+            sent.push(mail.to);
+          },
+        },
+        webOrigin: 'https://app.dw.test',
+        logger: rt.log.logger,
+      });
+      await expect(jobs.notify(job)).rejects.toThrow('smtp down');
+      down = false;
+      await jobs.notify(job);
+      await jobs.notify(job);
+      expect(sent).toHaveLength(1);
+    });
+
     it('a worker without a manager: no notice is sent, a warning is logged', async () => {
       const w = await world('no-manager');
       const rt = runtime();

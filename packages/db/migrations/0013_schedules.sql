@@ -104,7 +104,8 @@ CREATE POLICY "worker_probation_reminders_tenant" ON "worker_probation_reminders
 -- Schedules are soft-deleted (design D9); runs are a log removed only by retention.
 REVOKE DELETE, TRUNCATE ON "worker_schedules" FROM dw_app;--> statement-breakpoint
 REVOKE DELETE, TRUNCATE ON "schedule_runs" FROM dw_app;--> statement-breakpoint
-REVOKE UPDATE, DELETE, TRUNCATE ON "worker_probation_reminders" FROM dw_app;--> statement-breakpoint
+-- DELETE stays: a reminder whose email failed releases its claim (claim → commit → send).
+REVOKE UPDATE, TRUNCATE ON "worker_probation_reminders" FROM dw_app;--> statement-breakpoint
 -- ── Cross-company sweeps (SECURITY DEFINER, run as dw_owner) ─────────────────
 -- They return ids only: the runner then works inside withCompany(company_id).
 CREATE POLICY "worker_schedules_owner_sweep" ON "worker_schedules" FOR SELECT TO dw_owner USING (true);--> statement-breakpoint
