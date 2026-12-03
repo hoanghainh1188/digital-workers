@@ -179,11 +179,11 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
         [w.managerId],
       )
     )[0]?.email ?? '';
-  const executedAudits = (w: World) =>
+  const actionAudits = (w: World) =>
     rows(
       app,
       w.tenant.companyId,
-      "select actor_member_id, target_type, target_id, fields from audit_events where action = 'action.executed'",
+      "select action, actor_member_id, target_type, target_id, fields from audit_events where action like 'action.%' order by created_at",
     );
 
   describe('4.1 an action with a rule does not run before approval (required test)', () => {
@@ -262,26 +262,28 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
       expect((await taskOf(app, w.tenant.companyId, taskId)).status).toBe('succeeded');
     });
 
-    it('no approval needed: decided and audited in the step, run only after it commits', async () => {
+    it('no approval needed: decided (action.started) in the step, run after it commits, then action.finished', async () => {
       const w = await world('after-commit');
       const rt = runtime();
       await insideOnlyRule(w);
       const seenAtRun: number[] = [];
       execute.mockImplementation(async () => {
         // Another connection sees the committed decision while the action runs.
-        seenAtRun.push((await executedAudits(w)).length);
+        seenAtRun.push((await actionAudits(w)).length);
         return { ok: true, text: 'đã gửi (thử)' };
       });
       rt.fake.script.push(demoCall({ ...OUTSIDE, to: await managerEmail(w) }));
       const { taskId } = await assign(rt, w, 'Gửi cho chị Lan');
       expect(seenAtRun).toEqual([1]);
-      expect(await executedAudits(w)).toEqual([
-        {
-          actor_member_id: null,
-          target_type: 'task',
-          target_id: taskId,
-          fields: ['action:demo.send'],
-        },
+      const row = {
+        actor_member_id: null,
+        target_type: 'task',
+        target_id: taskId,
+        fields: ['action:demo.send'],
+      };
+      expect(await actionAudits(w)).toEqual([
+        { action: 'action.started', ...row },
+        { action: 'action.finished', ...row },
       ]);
       expect(JSON.stringify(rt.fake.requests[1]?.prompt)).toContain('đã gửi (thử)');
     });
@@ -310,7 +312,7 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
       });
       const { taskId } = await assign(rt, w, 'Gửi cho chị Lan');
       expect(execute).not.toHaveBeenCalled();
-      expect(await executedAudits(w)).toEqual([]);
+      expect(await actionAudits(w)).toEqual([]);
       expect((await taskOf(app, w.tenant.companyId, taskId)).status).toBe('failed');
     });
 
@@ -323,6 +325,10 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
       const { taskId } = await assign(rt, w, 'Gửi cho chị Lan');
       expect(execute).toHaveBeenCalledTimes(1);
       expect(JSON.stringify(rt.fake.requests[1]?.prompt)).toContain('không chắc việc đã được làm');
+      expect((await actionAudits(w)).map((row) => (row as { action: string }).action)).toEqual([
+        'action.started',
+        'action.failed',
+      ]);
       expect((await taskOf(app, w.tenant.companyId, taskId)).status).toBe('succeeded');
     });
 

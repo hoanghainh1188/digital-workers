@@ -21,6 +21,7 @@ import {
   type ActionCallContext,
   type ActionToolOutcome,
   type DecidedAction,
+  recordActionEnd,
   runActionTool,
   runDecidedAction,
 } from './action-tools.ts';
@@ -241,7 +242,7 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
         }
         return { stop: null, results };
       });
-      // Committed: the decided actions (audit `action.executed`) run now, in order, outside
+      // Committed: the decided actions (audit `action.started`) run now, in order, outside
       // the transaction (D5). They run even when a later call of the step stopped the loop.
       const outputs: Array<{ call: StepCall; output: ToolOutput }> = [];
       for (const entry of step.results) {
@@ -249,12 +250,24 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
           call: entry.call,
           output:
             'run' in entry
-              ? await runDecidedAction(entry.run, deadline.signal, (error) =>
-                  deps.logger.warn(
-                    { ...log, action: entry.run.action.key, error: errorName(error) },
-                    'action failed',
-                  ),
-                )
+              ? await runDecidedAction(entry.run, deadline.signal, {
+                  onError: (error) =>
+                    deps.logger.warn(
+                      { ...log, action: entry.run.action.key, error: errorName(error) },
+                      'action failed',
+                    ),
+                  // Never fails the step: the action already ran; a missing end row reads as
+                  // "started, outcome unknown", which is true.
+                  onEnd: (outcome) =>
+                    withCompany(deps.database, input.companyId, (tx) =>
+                      recordActionEnd(tx, input.taskId, entry.run.action.key, outcome),
+                    ).catch((error: unknown) =>
+                      deps.logger.warn(
+                        { ...log, action: entry.run.action.key, error: errorName(error) },
+                        'action end not recorded',
+                      ),
+                    ),
+                })
               : entry.output,
         });
       }

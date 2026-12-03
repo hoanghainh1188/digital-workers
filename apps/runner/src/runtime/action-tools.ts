@@ -22,7 +22,7 @@ import type { ToolOutput } from './skill-tools.ts';
  * Action tools (change add-approval-inbox D5): every call goes through the approval rules in
  * code before anything runs (spec worker-runtime "Tool do code quyết định"). A call that needs
  * approval becomes an Approval and ends the Task's loop; nothing is executed. A call that needs
- * none is only **decided** here, in the step's transaction (`action.executed` audit, ids only);
+ * none is only **decided** here, in the step's transaction (`action.started` audit, ids only);
  * the caller runs it after that transaction commits (`runDecidedAction`), so a rollback never
  * hides an action that already happened and no connection is held while it runs.
  */
@@ -90,7 +90,7 @@ export async function runActionTool(
     // Committed with the step or not at all; the action runs only once this is committed.
     await recordAudit(tx, {
       actorMemberId: null,
-      action: 'action.executed',
+      action: 'action.started',
       targetType: 'task',
       targetId: ctx.taskId,
       fields: [`action:${action.key}`],
@@ -130,13 +130,36 @@ export async function runActionTool(
 export async function runDecidedAction(
   decided: DecidedAction,
   signal: AbortSignal,
-  onError: (error: unknown) => void,
+  hooks: {
+    readonly onError: (error: unknown) => void;
+    /** Records how it ended (`action.finished` / `action.failed`, ids only). Best effort. */
+    readonly onEnd: (outcome: 'finished' | 'failed') => Promise<void>;
+  },
 ): Promise<ToolOutput> {
+  let output: ToolOutput;
   try {
     const result = await runAction(decided.action, decided.params, { signal });
-    return result.ok ? { ok: true, text: result.text } : { ok: false, text: result.error };
+    output = result.ok ? { ok: true, text: result.text } : { ok: false, text: result.error };
   } catch (error) {
-    onError(error);
-    return { ok: false, text: APPROVAL_TEXTS.actionFailed };
+    hooks.onError(error);
+    output = { ok: false, text: APPROVAL_TEXTS.actionFailed };
   }
+  await hooks.onEnd(output.ok ? 'finished' : 'failed');
+  return output;
+}
+
+/** The AuditEvent written once a decided action has run (`action.started` was written before). */
+export async function recordActionEnd(
+  tx: CompanyTx,
+  taskId: string,
+  actionKey: string,
+  outcome: 'finished' | 'failed',
+): Promise<void> {
+  await recordAudit(tx, {
+    actorMemberId: null,
+    action: `action.${outcome}`,
+    targetType: 'task',
+    targetId: taskId,
+    fields: [`action:${actionKey}`],
+  });
 }
