@@ -9,6 +9,10 @@
  *
  * Approvals (change add-approval-inbox, task 8.3): a message with `demo:<email> [amount]`
  * makes the fake model call `demo_send`; approval jobs run in this process too.
+ *
+ * Schedules (change add-schedules, task 7.1): POST /__e2e/schedules/tick {at} runs the
+ * runner's minute tick in this process with `at` as the clock, so a test reaches 08:00 on
+ * the next weekday without waiting.
  */
 import type { AddressInfo } from 'node:net';
 import { createWebChannel } from '@dw/channels';
@@ -25,6 +29,8 @@ import {
   type ApprovalJob,
   type ApprovalQueue,
   createRecordingChannelQueue,
+  type ScheduleNotifyJob,
+  type ScheduleQueue,
   type TaskJob,
   type TaskQueue,
 } from '@dw/db/queue';
@@ -34,6 +40,7 @@ import { createFakeModels, type FakeReply, type FakeRequest } from '@dw/llm/test
 import { createMemoryMailer } from '@dw/mail';
 // Test-only bridge to the runner: the same handlers apps/runner/src/main.ts wires to pg-boss.
 import { type ApprovalJobs, createApprovalJobs } from '../../runner/src/approval-jobs.ts';
+import { createScheduleJobs, type ScheduleJobs } from '../../runner/src/schedule-jobs.ts';
 import { createTaskHandlers, type TaskHandlers } from '../../runner/src/tasks.ts';
 import { buildApp } from '../src/app.ts';
 import { startChatListener } from '../src/chat/listener.ts';
@@ -90,6 +97,16 @@ const approvalQueue: ApprovalQueue = {
     }
   },
 };
+// The manager's notice of a failed scheduled run: after the run's transaction committed.
+let scheduleJobs: ScheduleJobs | null = null;
+const scheduleQueue: ScheduleQueue = {
+  notify: async (job: ScheduleNotifyJob) =>
+    void setTimeout(() => {
+      scheduleJobs
+        ?.notify(job)
+        .catch((error: unknown) => logger.error({ error }, 'e2e schedule notice failed'));
+    }, 250),
+};
 const webChannel = createWebChannel(database);
 approvalJobs = createApprovalJobs({
   database,
@@ -98,6 +115,7 @@ approvalJobs = createApprovalJobs({
   webOrigin: config.WEB_ORIGIN,
   queue: approvalQueue,
   logger,
+  schedules: scheduleQueue,
 });
 handlers = createTaskHandlers({
   database,
@@ -114,6 +132,15 @@ handlers = createTaskHandlers({
   model: { provider: 'anthropic', id: FAKE_MODEL },
   limits: DEFAULT_TASK_LIMITS,
   window: WINDOW,
+  logger,
+  schedules: scheduleQueue,
+});
+scheduleJobs = createScheduleJobs({
+  database,
+  queue: chatQueue,
+  schedules: scheduleQueue,
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
   logger,
 });
 
@@ -144,6 +171,16 @@ const app = buildApp({
 app.get('/__e2e/emails', async (request) => {
   const to = (request.query as { to?: string }).to;
   return sent.filter((email) => email.to === to).map(({ subject, text }) => ({ subject, text }));
+});
+
+/** The runner's minute tick at a test-chosen time (task 7.1). */
+app.post('/__e2e/schedules/tick', async (request, reply) => {
+  const body = request.body as { at?: unknown } | null | undefined;
+  const at = new Date(typeof body?.at === 'string' ? body.at : '');
+  if (Number.isNaN(at.getTime()))
+    return reply.status(400).send({ error: 'at must be an ISO time' });
+  await scheduleJobs?.tick(at);
+  return { ok: true };
 });
 
 /**

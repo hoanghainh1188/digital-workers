@@ -18,6 +18,8 @@ export interface ChatMessage {
   readonly noticeKind: 'stop' | 'warn' | null;
   /** `approval` cards only (change add-approval-inbox 8.3): state and the viewer's right. */
   readonly approval?: ChatApprovalCard | null;
+  /** The instruction of a scheduled Task (change add-schedules 6.4): "08:00, Thứ 2 – Thứ 6". */
+  readonly schedule?: { readonly label: string } | null;
 }
 
 export interface ChatApprovalCard {

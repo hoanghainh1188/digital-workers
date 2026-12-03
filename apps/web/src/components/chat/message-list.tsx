@@ -1,4 +1,4 @@
-import { CircleAlert, CircleStop, Info, TriangleAlert } from 'lucide-react';
+import { CalendarClock, CircleAlert, CircleStop, Info, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { WorkerAvatar } from '@/components/workers/worker-badges';
@@ -167,6 +167,18 @@ function Message({
         <div className="chat-bubble">
           <WorkerText text={message.content} />
         </div>
+        <span className="meta">{time}</span>
+      </div>
+    );
+  }
+  if (message.schedule) {
+    return (
+      <div className="chat-scheduled" role="note">
+        <span className="chat-scheduled-label">
+          <CalendarClock aria-hidden="true" />
+          {tf('chat.schedule.label', { label: message.schedule.label })}
+        </span>
+        <p>{message.content}</p>
         <span className="meta">{time}</span>
       </div>
     );

@@ -172,7 +172,7 @@ const workerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/workers/$id',
   validateSearch: z.object({
-    tab: z.enum(['profile', 'skills', 'rules']).optional().catch(undefined),
+    tab: z.enum(['profile', 'skills', 'rules', 'schedules']).optional().catch(undefined),
   }),
   beforeLoad: requireCompany,
   component: function WorkerRoute() {

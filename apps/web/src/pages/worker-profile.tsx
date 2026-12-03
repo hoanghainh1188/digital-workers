@@ -6,6 +6,7 @@ import { MessageSquare } from 'lucide-react';
 import { useState } from 'react';
 import type { SignedInMe } from '@/components/app/app-shell';
 import { RulesTab } from '@/components/approvals/rules-tab';
+import { SchedulesTab } from '@/components/schedules/schedules-tab';
 import { WorkerSkillsTab } from '@/components/skills/assignments';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -47,15 +48,15 @@ const PRIMARY: ReadonlySet<WorkerEvent> = new Set([
 const SOON_TABS: ReadonlyArray<readonly [MessageKey, number]> = [
   ['profile.tab.channels', 6],
   ['profile.tab.data', 9],
-  ['profile.tab.schedules', 8],
   ['profile.tab.tasks', 5],
 ];
 
-export type ProfileTab = 'profile' | 'skills' | 'rules';
+export type ProfileTab = 'profile' | 'skills' | 'rules' | 'schedules';
 const TABS: ReadonlyArray<readonly [ProfileTab, MessageKey]> = [
   ['profile', 'profile.tab.profile'],
   ['skills', 'profile.tab.skills'],
   ['rules', 'profile.tab.approvals'],
+  ['schedules', 'profile.tab.schedules'],
 ];
 
 type Open = { kind: 'event'; event: DialogEvent } | { kind: 'testers' } | { kind: 'move' } | null;
@@ -253,6 +254,11 @@ export function WorkerProfilePage({
       {tab === 'rules' ? (
         <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules">
           <RulesTab worker={worker} me={me} />
+        </div>
+      ) : null}
+      {tab === 'schedules' ? (
+        <div role="tabpanel" id="panel-schedules" aria-labelledby="tab-schedules">
+          <SchedulesTab worker={worker} me={me} />
         </div>
       ) : null}
       {tab === 'skills' ? (
