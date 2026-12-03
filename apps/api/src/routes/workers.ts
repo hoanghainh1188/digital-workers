@@ -173,7 +173,7 @@ export function registerWorkerRoutes(app: FastifyInstance, deps: OrgRouteDeps): 
           request.body,
           new Date(),
           deps.channelsConfig?.queue,
-          deps.approvalsConfig?.queue,
+          deps.approvalsConfig.queue,
         ),
       ),
   );

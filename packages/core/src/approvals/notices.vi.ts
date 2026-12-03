@@ -38,6 +38,8 @@ export const APPROVAL_TEXTS = {
   /** Tool result for a call identical to one still waiting (0.2 #194). */
   duplicate: (code: string) =>
     `Việc này đã có yêu cầu duyệt ${code} đang chờ. Không tạo yêu cầu mới, không gửi lại.`,
+  /** Tool result when an action needing no approval failed or ran out of time. */
+  actionFailed: 'Có lỗi khi làm việc này, không chắc việc đã được làm. Không tự làm lại.',
   /** Tool result for a parameter error: the model may fix it and call again. */
   badParams: 'Tham số của hành động không hợp lệ: ',
   waitingData: 'Các việc của cuộc trò chuyện này đang chờ duyệt (mã việc · nội dung):',

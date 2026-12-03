@@ -40,7 +40,7 @@ interface ActionDefinition<P> {
   mandatoryConditions: ConditionKind[]; // điều kiện quy tắc Bắt buộc được dùng (#184)
   editable: (keyof P)[];                // trường người duyệt sửa được
   summarize(p: P): ApprovalSummary;     // dòng tóm tắt + thẻ (không chứa bí mật)
-  execute(ctx, p: P): Promise<ActionResult>; // chỉ gọi sau khi duyệt hoặc không cần duyệt
+  execute(p: P, { signal }): Promise<ActionResult>; // chỉ gọi sau khi duyệt hoặc không cần duyệt, ngoài mọi giao dịch; dừng khi signal huỷ
 }
 ```
 
@@ -82,7 +82,7 @@ else matched = rules (kèm Bắt buộc ảo) có condition(params) == true
 
 Trong `loop.ts`, tool hành động đi qua `runActionTool`:
 1. `params` qua Zod; sai → kết quả lỗi cho mô hình (một bước, không `Approval`).
-2. `evaluate` → `[]` thì `execute` ngay, trả kết quả cho mô hình, vòng lặp tiếp.
+2. `evaluate` → `[]`: trong giao dịch của bước chỉ **quyết định** và ghi `AuditEvent` `action.executed` (`task`, id `Task`, `action:<key>`; không nội dung). `execute` chạy **sau khi giao dịch commit** (`runAction`, giới hạn 240 giây, cùng `signal` với giới hạn thời gian của `Task`); kết quả (hoặc lỗi "không chắc việc đã được làm", không chạy lại) cho mô hình ở bước sau, vòng lặp tiếp. Giao dịch rollback (một tool sau lỗi) → không chạy, không `AuditEvent`. Nhờ vậy không có việc thật nào xảy ra mà mất dấu vết, và không giữ kết nối DB khi chờ mạng (review PR #65).
 3. Có nhóm → trong một giao dịch `withCompany`: chèn `approvals` (payload, mã ngắn, `expires_at = now() + 72h`, `remind_at = now() + 24h` theo giờ PostgreSQL) + `approval_requirements`; `Task` `running → waiting_approval`; tin `notice` cho người giao việc; job `approval.notify`. Vòng lặp **kết thúc**; các lời gọi tool còn lại trong bước bị bỏ (không chạy, không ghi kết quả).
 
 **Chống trùng (#194).** `runtime/messages.ts` bỏ mọi tin `notice`, nên nếu chỉ dựa vào câu báo, `Task` sau không biết có việc đang chờ và có thể gọi lại cùng hành động → hai `Approval` → duyệt cả hai = gửi trùng. Hai lớp:
@@ -105,7 +105,7 @@ Web, Telegram, thẻ web chat đều gọi `decide`. Lần bấm đầu thắng 
 
 ### D7. Thực hiện: `approval.execute` đúng một lần
 
-`approved → executing` có điều kiện (`WHERE status = 'approved'`); runner nào đổi được mới chạy. Trước khi chạy: worker còn `probation | active`? Không → `cancelled`. `execute` lỗi hoặc tiến trình chết giữa chừng (`executing` quá 5 phút, `reap` phát hiện) → `failed`, `Task` Lỗi, **không** chạy lại (giống #164: thà báo lỗi còn hơn gửi trùng). Không có `CostEntry` (không gọi mô hình).
+`approved → executing` có điều kiện (`WHERE status = 'approved'`); runner nào đổi được mới chạy. Trước khi chạy: worker còn `probation | active`? Không → `cancelled`. `execute` chạy qua `runAction`: quá 240 giây (< ngưỡng kẹt 5 phút) thì `signal` huỷ và tính là lỗi. `execute` lỗi hoặc tiến trình chết giữa chừng (`executing` quá 5 phút, `reap` phát hiện) → `failed`, `Task` Lỗi, **không** chạy lại (giống #164: thà báo lỗi còn hơn gửi trùng). Không có `CostEntry` (không gọi mô hình).
 
 ### D8. Báo người duyệt (#182)
 
@@ -115,7 +115,7 @@ Web, Telegram, thẻ web chat đều gọi `decide`. Lần bấm đầu thắng 
 - **Thẻ web chat**: khi `Task` từ web chat và người giao việc thuộc một nhóm — chèn tin `role = 'approval'` (`approval_id`) vào cuộc trò chuyện đó (thay cho tin Telegram / email của chính người đó).
 - Nhóm Telegram: chỉ câu báo chung (không nội dung), nút luôn đi riêng.
 
-Mỗi lần gửi ghi `approval_notifications(approval_id, member_id, via, external_message_id, kind: notify|remind)` — dùng để nhắc đúng đường và sửa tin Telegram sau khi quyết.
+Mỗi lần gửi ghi `approval_notifications(approval_id, member_id, via, external_message_id, kind: notify|remind)` — dùng để nhắc đúng đường và sửa tin Telegram sau khi quyết. Dòng được ghi (giữ chỗ) **trước** khi gửi; job thử lại bỏ qua người đã có dòng. Gửi lỗi thì chỉ trả lại chỗ khi **chắc chắn chưa gửi** (lời gọi gửi thất bại); khi tin có thể đã đi (lời gọi đã trả về, lỗi xảy ra sau đó) thì giữ chỗ — thà thiếu một lần báo còn hơn báo hai lần (#164).
 
 ### D9. Nhắc 24 giờ / huỷ 72 giờ (#186)
 

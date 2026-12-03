@@ -17,7 +17,13 @@ import {
   ProviderCallError,
   UsageNotRecordedError,
 } from '@dw/llm';
-import { type ActionCallContext, type ActionToolOutcome, runActionTool } from './action-tools.ts';
+import {
+  type ActionCallContext,
+  type ActionToolOutcome,
+  type DecidedAction,
+  runActionTool,
+  runDecidedAction,
+} from './action-tools.ts';
 import {
   REPLY_PRIVATELY,
   runSkillTool,
@@ -193,8 +199,12 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
           })),
         ],
       });
+      type StepCall = (typeof result.toolCalls)[number];
+      type StepResult =
+        | { readonly call: StepCall; readonly output: ToolOutput }
+        | { readonly call: StepCall; readonly run: DecidedAction };
       const step = await withCompany(deps.database, input.companyId, async (tx) => {
-        const results: Array<{ call: (typeof result.toolCalls)[number]; output: ToolOutput }> = [];
+        const results: StepResult[] = [];
         for (const call of result.toolCalls) {
           if (input.group && call.toolName === REPLY_PRIVATELY.name) {
             // The model may make the answer more private, never less (D9).
@@ -210,6 +220,10 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
               action,
               call.input,
             );
+            if (outcome.kind === 'run') {
+              results.push({ call, run: outcome.run });
+              continue;
+            }
             // Needs approval: stop here, the rest of the step is not run (0.2 #187).
             if (outcome.kind !== 'result') return { stop: outcome, results };
             results.push({ call, output: outcome.output });
@@ -227,11 +241,27 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
         }
         return { stop: null, results };
       });
+      // Committed: the decided actions (audit `action.executed`) run now, in order, outside
+      // the transaction (D5). They run even when a later call of the step stopped the loop.
+      const outputs: Array<{ call: StepCall; output: ToolOutput }> = [];
+      for (const entry of step.results) {
+        outputs.push({
+          call: entry.call,
+          output:
+            'run' in entry
+              ? await runDecidedAction(entry.run, deadline.signal, (error) =>
+                  deps.logger.warn(
+                    { ...log, action: entry.run.action.key, error: errorName(error) },
+                    'action failed',
+                  ),
+                )
+              : entry.output,
+        });
+      }
       if (step.stop?.kind === 'lost') return { kind: 'lost', steps };
       if (step.stop?.kind === 'waiting') {
         return { kind: 'waiting', approval: step.stop, steps, visibility: visibility() };
       }
-      const outputs = step.results;
       messages.push({
         role: 'tool',
         content: outputs.map(({ call, output }) => ({

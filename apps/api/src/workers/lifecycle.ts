@@ -82,9 +82,12 @@ export async function transitionWorker(
   input: TransitionRequest,
   now: Date,
   /** Chat-app jobs: the worker's bots leave their groups on offboarding (add-channel-telegram). */
-  channels?: ChannelQueue,
-  /** Approval jobs: pending approvals are cancelled with the worker (add-approval-inbox D10). */
-  approvals?: ApprovalQueue,
+  channels: ChannelQueue | undefined,
+  /**
+   * Approval jobs: pending approvals are cancelled with the worker and the assigner is told
+   * by the sync job (add-approval-inbox D10). Required: without it nobody would be told.
+   */
+  approvals: ApprovalQueue,
 ): Promise<Outcome<{ id: string; status: WorkerStatus }>> {
   const decided = await decide(tx, member, id, input.event, input);
   if (!decided.ok) return decided;
@@ -159,7 +162,7 @@ export async function transitionWorker(
         targetType: 'approval',
         targetId: approval.id,
       });
-      await approvals?.send(
+      await approvals.send(
         { kind: 'sync', companyId: approval.companyId, approvalId: approval.id },
         { tx },
       );

@@ -24,7 +24,7 @@ import {
 import { companyOutcome, type Outcome, sendFailure } from '../org/outcome.ts';
 import { perKeyLimit } from '../plugins/request-guards.ts';
 import type { ZodTypeProvider } from '../plugins/zod.ts';
-import { companyContext, sendError } from '../tenancy/index.ts';
+import { companyContext } from '../tenancy/index.ts';
 import type { OrgRouteDeps } from './departments.ts';
 
 const workerParams = z.object({ id: z.string() });
@@ -46,7 +46,7 @@ export const DECIDE_LIMIT = { max: 30, windowMs: 60_000 } as const;
 export function registerApprovalRoutes(app: FastifyInstance, deps: OrgRouteDeps): void {
   const routes = app.withTypeProvider<ZodTypeProvider>();
   const { guards, database } = deps;
-  const demo = deps.approvalsConfig?.demoActions ?? false;
+  const demo = deps.approvalsConfig.demoActions;
   const isUuid = (id: string) => z.uuid().safeParse(id).success;
   const decideLimit = perKeyLimit(
     DECIDE_LIMIT,
@@ -164,9 +164,7 @@ export function registerApprovalRoutes(app: FastifyInstance, deps: OrgRouteDeps)
     },
   ) {
     const { member } = companyContext(request);
-    const queue = deps.approvalsConfig?.queue;
-    if (!queue)
-      return sendError(reply, 503, 'APPROVALS_UNAVAILABLE', 'Approvals are not configured');
+    const { queue } = deps.approvalsConfig;
     if (!isUuid(id)) return guards.notFound(request, reply, 'approval', id);
     // Not companyOutcome: a refused click must keep its AuditEvent (written by decide).
     const outcome = await withCompany(database, member.companyId, (tx) =>

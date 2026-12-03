@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACTION_CATALOG,
+  type ActionDefinition,
   actionByKey,
   actionByToolName,
   demoSend,
   MAX_SUMMARY_LENGTH,
+  runAction,
   workerActions,
 } from './actions.ts';
 
@@ -50,9 +52,40 @@ describe('action catalog (add-approval-inbox 3.1)', () => {
   });
 
   it('sends nothing: execute only reports a test result', async () => {
-    await expect(demoSend.execute({ to: 'a@b.vn', subject: 's', body: 'b' })).resolves.toEqual({
-      ok: true,
-      text: 'đã gửi (thử)',
-    });
+    const signal = new AbortController().signal;
+    await expect(
+      demoSend.execute({ to: 'a@b.vn', subject: 's', body: 'b' }, { signal }),
+    ).resolves.toEqual({ ok: true, text: 'đã gửi (thử)' });
+  });
+});
+
+describe('runAction (design D7)', () => {
+  const slow = (seen: AbortSignal[]): ActionDefinition => ({
+    ...(demoSend as unknown as ActionDefinition),
+    execute: (_params, { signal }) => {
+      seen.push(signal);
+      return new Promise(() => {});
+    },
+  });
+
+  it('returns what the action returns', async () => {
+    await expect(
+      runAction(demoSend as unknown as ActionDefinition, { to: 'a@b.vn', subject: 's', body: 'b' }),
+    ).resolves.toEqual({ ok: true, text: 'đã gửi (thử)' });
+  });
+
+  it("past the time limit: rejects and aborts the action's own signal", async () => {
+    const seen: AbortSignal[] = [];
+    await expect(runAction(slow(seen), {}, { timeoutMs: 5 })).rejects.toThrow('action timed out');
+    expect(seen[0]?.aborted).toBe(true);
+  });
+
+  it('an outer abort (Task time limit) aborts the action too', async () => {
+    const seen: AbortSignal[] = [];
+    const outer = new AbortController();
+    const run = runAction(slow(seen), {}, { signal: outer.signal });
+    outer.abort(new Error('task time limit'));
+    await expect(run).rejects.toThrow('task time limit');
+    expect(seen[0]?.aborted).toBe(true);
   });
 });

@@ -676,6 +676,20 @@ describe('approvals API (add-approval-inbox group 6)', () => {
       expect(await statusOf(b, other.id)).toBe('pending');
     });
 
+    it("another worker's bot: refused like an unknown Approval, nothing changes", async () => {
+      const b1 = await bot(a, a.manager.memberId);
+      const b2 = await bot(a, a.manager.memberId);
+      await link(a, a.manager.memberId, 8107);
+      const approval = await pending(a, b1.workerId, a.member.memberId);
+      await press(b2, 8107, `ap:${approval.id}:a`);
+      expect(answers().at(-1)).toBe('Bạn không có quyền duyệt việc này.');
+      await press(b2, 8107, `ap:${approval.id}:c`);
+      expect(answers().at(-1)).toBe('Bạn không có quyền duyệt việc này.');
+      expect(await statusOf(a, approval.id)).toBe('pending');
+      const audit = await auditEventsOf(harness, a.companyId);
+      expect(audit.at(-1)).toMatchObject({ action: 'access.denied', target_id: approval.id });
+    });
+
     it('Từ chối decides at once (one tap)', async () => {
       const b1 = await bot(a, a.manager.memberId);
       await link(a, a.manager.memberId, 8105);

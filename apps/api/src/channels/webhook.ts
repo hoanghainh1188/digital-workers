@@ -65,7 +65,7 @@ export interface WebhookDeps {
   /** Logs a dropped update (ids and counts only, never content). */
   readonly logger?: { readonly error: (fields: Record<string, unknown>, message: string) => void };
   /** Approval buttons (change add-approval-inbox D11): decisions enqueue execute / sync. */
-  readonly approvals?: ApprovalQueue;
+  readonly approvals: ApprovalQueue;
   /** Answers a button press and edits its message, after commit. */
   readonly telegram?: Pick<TelegramChannel, 'answerCallback' | 'updateApproval'>;
 }
@@ -275,7 +275,7 @@ async function dispatch(
         ? groupMessage(deps, tx, channel, update)
         : directMessage(deps, tx, channel, update);
     case 'callback': {
-      const pressed = await approvalCallback(tx, update, deps.approvals);
+      const pressed = await approvalCallback(tx, update, channel.workerId, deps.approvals);
       return { handled: pressed.handled, budget: null, callback: pressed.effect };
     }
   }

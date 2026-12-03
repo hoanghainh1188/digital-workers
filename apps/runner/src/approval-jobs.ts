@@ -1,5 +1,5 @@
 import type { ChannelAdapter, ChannelKind } from '@dw/channels';
-import { APPROVAL_TEXTS, describeError, TELEGRAM_APPROVAL_TEXTS } from '@dw/core';
+import { APPROVAL_TEXTS, describeError, runAction, TELEGRAM_APPROVAL_TEXTS } from '@dw/core';
 import {
   type ApprovalRow,
   activeTelegramChannel,
@@ -65,20 +65,6 @@ export interface ApprovalJobDeps {
 export interface ApprovalJobs {
   readonly handle: (job: ApprovalJob) => Promise<void>;
   readonly sweep: () => Promise<void>;
-}
-
-/**
- * An action may run this long; then it counts as failed (never re-run). Below the stuck sweep
- * (5 minutes), so a slow action is never marked failed while it still runs (D7).
- */
-const EXECUTE_TIMEOUT_MS = 240_000;
-
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('action timed out')), ms);
-  });
-  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
 const STOP_FOR_WORKER = {
@@ -190,11 +176,18 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
     );
     // Already told (a retried job): never twice (design D8).
     if (!noticeId) return;
+    // Set once a message may have left (the outward call returned): from then on the claim is
+    // kept whatever fails, so a retried job never tells the person twice (#164).
+    let left = false;
     try {
-      await send(memberId, via, kind, ctx, noticeId);
+      await send(memberId, via, kind, ctx, noticeId, () => {
+        left = true;
+      });
     } catch (error) {
-      // Not told: release the claim so the retried job tries again.
-      await inCompany(approval.companyId, (tx) => releaseNotice(tx, noticeId));
+      // Surely not told (the call itself failed: Telegram's own at-most-once rules already
+      // turn a possible delivery into "not delivered" without retrying it, and a mailer error
+      // means the mail server refused it): release the claim so the retried job tries again.
+      if (!left) await inCompany(approval.companyId, (tx) => releaseNotice(tx, noticeId));
       throw error;
     }
   }
@@ -205,6 +198,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
     kind: 'notify' | 'remind',
     ctx: Parameters<typeof tell>[3],
     noticeId: string,
+    onLeft: () => void,
   ): Promise<void> {
     const { approval } = ctx;
     if (via === 'web_card' && ctx.plan.conversation) {
@@ -218,6 +212,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
           },
           { text: APPROVAL_TEXTS.remindedCard, role: 'notice', taskId: approval.taskId },
         );
+        onLeft();
         return;
       }
       const sent = await deps.channel.sendApproval?.(
@@ -229,6 +224,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
           taskId: approval.taskId,
         },
       );
+      onLeft();
       if (sent?.delivered) {
         await inCompany(approval.companyId, (tx) =>
           updateNotice(tx, noticeId, { externalMessageId: sent.externalId }),
@@ -250,6 +246,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         { approvalId: approval.id, text, buttons: 'decide', webUrl: ctx.url },
       );
       if (sent.delivered) {
+        onLeft();
         await inCompany(approval.companyId, (tx) =>
           updateNotice(tx, noticeId, { externalMessageId: sent.externalId }),
         );
@@ -271,6 +268,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         reminder: kind === 'remind',
       }),
     });
+    onLeft();
   }
 
   // ── execute (design D7) ───────────────────────────────────────────────────
@@ -303,7 +301,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
       let resultText: string | null = null;
       if (action && parsed?.success) {
         try {
-          const result = await withTimeout(action.execute(parsed.data), EXECUTE_TIMEOUT_MS);
+          const result = await runAction(action, parsed.data);
           ok = result.ok;
           resultText = result.ok ? result.text : result.error;
         } catch (error) {

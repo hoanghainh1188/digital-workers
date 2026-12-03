@@ -1,4 +1,10 @@
-import { type ActionDefinition, APPROVAL_TEXTS, evaluate, type RequiredGroup } from '@dw/core';
+import {
+  type ActionDefinition,
+  APPROVAL_TEXTS,
+  evaluate,
+  type RequiredGroup,
+  runAction,
+} from '@dw/core';
 import {
   type ApprovalRow,
   type CompanyTx,
@@ -15,7 +21,10 @@ import type { ToolOutput } from './skill-tools.ts';
 /**
  * Action tools (change add-approval-inbox D5): every call goes through the approval rules in
  * code before anything runs (spec worker-runtime "Tool do code quyết định"). A call that needs
- * approval becomes an Approval and ends the Task's loop; nothing is executed.
+ * approval becomes an Approval and ends the Task's loop; nothing is executed. A call that needs
+ * none is only **decided** here, in the step's transaction (`action.executed` audit, ids only);
+ * the caller runs it after that transaction commits (`runDecidedAction`), so a rollback never
+ * hides an action that already happened and no connection is held while it runs.
  */
 
 export function actionToolSet(actions: readonly ActionDefinition[]): ToolSet {
@@ -35,8 +44,10 @@ export interface ActionCallContext {
 }
 
 export type ActionToolOutcome =
-  /** Ran, refused or already waiting: the result goes back to the model, the loop goes on. */
+  /** Refused or already waiting: the result goes back to the model, the loop goes on. */
   | { readonly kind: 'result'; readonly output: ToolOutput }
+  /** No approval needed: run it after the transaction commits, then give the model the result. */
+  | { readonly kind: 'run'; readonly run: DecidedAction }
   /** Needs approval: the loop ends here, later calls of the step are not run. */
   | {
       readonly kind: 'waiting';
@@ -45,6 +56,11 @@ export type ActionToolOutcome =
     }
   /** The Task is not running any more (ended by the reaper). */
   | { readonly kind: 'lost' };
+
+export interface DecidedAction {
+  readonly action: ActionDefinition;
+  readonly params: Record<string, unknown>;
+}
 
 export async function runActionTool(
   tx: CompanyTx,
@@ -71,11 +87,15 @@ export async function runActionTool(
     await conditionContext(tx),
   );
   if (groups.length === 0) {
-    const result = await action.execute(parsed.data);
-    return {
-      kind: 'result',
-      output: result.ok ? { ok: true, text: result.text } : { ok: false, text: result.error },
-    };
+    // Committed with the step or not at all; the action runs only once this is committed.
+    await recordAudit(tx, {
+      actorMemberId: null,
+      action: 'action.executed',
+      targetType: 'task',
+      targetId: ctx.taskId,
+      fields: [`action:${action.key}`],
+    });
+    return { kind: 'run', run: { action, params: parsed.data } };
   }
   const created = await createApproval(tx, {
     taskId: ctx.taskId,
@@ -101,4 +121,22 @@ export async function runActionTool(
     { tx },
   );
   return { kind: 'waiting', approval: created.approval, groups };
+}
+
+/**
+ * Runs an action decided by `runActionTool`, outside any transaction, with the time limit
+ * (design D7). Any failure becomes an error result for the model; it is never re-run.
+ */
+export async function runDecidedAction(
+  decided: DecidedAction,
+  signal: AbortSignal,
+  onError: (error: unknown) => void,
+): Promise<ToolOutput> {
+  try {
+    const result = await runAction(decided.action, decided.params, { signal });
+    return result.ok ? { ok: true, text: result.text } : { ok: false, text: result.error };
+  } catch (error) {
+    onError(error);
+    return { ok: false, text: APPROVAL_TEXTS.actionFailed };
+  }
 }

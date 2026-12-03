@@ -17,7 +17,12 @@ import {
   onShutdown,
 } from '@dw/core';
 import { createDatabase } from '@dw/db';
-import { createRecordingChannelQueue, type TaskJob, type TaskQueue } from '@dw/db/queue';
+import {
+  createRecordingApprovalQueue,
+  createRecordingChannelQueue,
+  type TaskJob,
+  type TaskQueue,
+} from '@dw/db/queue';
 import { addModelPrice } from '@dw/db/testing/fixtures';
 import { createGateway } from '@dw/llm';
 import { createFakeModels } from '@dw/llm/testing';
@@ -88,6 +93,7 @@ const platform = createPlatform({
   chatQueue,
   chatWindow: WINDOW,
   channelQueue: createRecordingChannelQueue(),
+  approvalQueue: createRecordingApprovalQueue(),
 });
 const listener = startChatListener({
   connectionString: config.DATABASE_URL,

@@ -22,7 +22,8 @@ import type { ApprovalQueue } from '@dw/db/queue';
  * A press on an approval button in a private Telegram chat (change add-approval-inbox D11,
  * 0.2 #192). Decided inside the webhook's transaction; the Bot API calls (answer, edit) are
  * returned as an effect and made after commit. The person is found by their linked Telegram
- * account **in the bot's company**: an Approval of another company is simply not found.
+ * account **in the bot's company**: an Approval of another company is simply not found, and
+ * one of another worker's bot is refused like an unknown one.
  */
 
 export type CallbackUpdate = Extract<ParsedUpdate, { kind: 'callback' }>;
@@ -41,7 +42,9 @@ export interface CallbackEffect {
 export async function approvalCallback(
   tx: CompanyTx,
   update: CallbackUpdate,
-  queue: ApprovalQueue | undefined,
+  /** The worker whose bot received the press. */
+  botWorkerId: string,
+  queue: ApprovalQueue,
 ): Promise<{ readonly handled: string; readonly effect: CallbackEffect }> {
   const reply = (handled: string, answer: string, edit: CallbackEffect['edit'] = null) => ({
     handled,
@@ -50,12 +53,14 @@ export async function approvalCallback(
   const pressed = parseApprovalCallback(update.data);
   if (!pressed) return reply('callback_unknown', '');
   // Buttons only ever go privately; a press elsewhere (a forwarded message) decides nothing.
-  if (update.chat?.type !== 'direct' || !update.messageId || !queue) {
+  if (update.chat?.type !== 'direct' || !update.messageId) {
     return reply('callback_refused', APPROVAL_TEXTS.noRight);
   }
   const here = { chatId: update.chat.id, messageId: update.messageId };
   const memberId = await memberByTelegramUser(tx, update.from.id);
-  const approval = await approvalById(tx, pressed.approvalId);
+  const found = await approvalById(tx, pressed.approvalId);
+  // Buttons are only ever sent by the bot of the Approval's worker.
+  const approval = found?.workerId === botWorkerId ? found : null;
   if (!memberId || !approval) {
     await recordAudit(tx, {
       actorMemberId: memberId,

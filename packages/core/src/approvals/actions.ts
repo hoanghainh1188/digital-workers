@@ -48,8 +48,53 @@ export interface ActionDefinition<P extends Record<string, unknown> = Record<str
   summarize(params: P): string;
   /** The sentence after "{người duyệt} đã đồng ý." once done. */
   doneText(params: P): string;
-  /** Runs the action. Called only when no approval is needed, or after approval. */
-  execute(params: P): Promise<ActionResult>;
+  /**
+   * Runs the action. Called only when no approval is needed, or after approval, and never
+   * inside a database transaction. Must stop when `signal` aborts (time limit): a real
+   * connector passes it to its network calls so nothing happens after the run counts as
+   * failed.
+   */
+  execute(params: P, options: ActionRunOptions): Promise<ActionResult>;
+}
+
+export interface ActionRunOptions {
+  readonly signal: AbortSignal;
+}
+
+/**
+ * How long one action may run; then it counts as failed and is aborted, never re-run. Below
+ * the stuck sweep (5 minutes), so a slow action is never marked failed while it still runs
+ * (change add-approval-inbox D7).
+ */
+export const ACTION_TIMEOUT_MS = 240_000;
+
+/**
+ * Runs an action with a time limit (design D7). On timeout, or when `signal` aborts, the
+ * action's own signal aborts and this rejects. Throws whatever the action throws.
+ */
+export async function runAction(
+  action: ActionDefinition,
+  params: Record<string, unknown>,
+  options: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
+): Promise<ActionResult> {
+  const limit = new AbortController();
+  const timer = setTimeout(
+    () => limit.abort(new Error('action timed out')),
+    options.timeoutMs ?? ACTION_TIMEOUT_MS,
+  );
+  const signal = options.signal ? AbortSignal.any([options.signal, limit.signal]) : limit.signal;
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason ?? new Error('action aborted'));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([action.execute(params, { signal }), aborted]);
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
 }
 
 export function clip(text: string, max = MAX_SUMMARY_LENGTH): string {

@@ -66,7 +66,7 @@ export type PlatformOptions = {
   /** Chat-app jobs: pg-boss in production, a recording queue in tests (add-channel-telegram). */
   readonly channelQueue: ChannelQueue;
   /** Approval jobs: pg-boss in production, a recording queue in tests (add-approval-inbox). */
-  readonly approvalQueue?: ApprovalQueue;
+  readonly approvalQueue: ApprovalQueue;
   /** DEMO_ACTIONS (staging only): the test action is listed in approval rules. */
   readonly demoActions?: boolean;
   /** PUBLIC_BASE_URL and TELEGRAM_API_ROOT (design D3, D13). */
@@ -157,14 +157,10 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
       }),
       recheckMs: options.chatRecheckMs,
     },
-    ...(options.approvalQueue
-      ? {
-          approvalsConfig: {
-            queue: options.approvalQueue,
-            demoActions: options.demoActions ?? false,
-          },
-        }
-      : {}),
+    approvalsConfig: {
+      queue: options.approvalQueue,
+      demoActions: options.demoActions ?? false,
+    },
     channelsConfig: {
       secrets,
       apiRoot: options.channels?.telegramApiRoot ?? 'https://api.telegram.org',
@@ -181,7 +177,7 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
         now: options.now,
         onBudgetExhausted,
         onQueueError,
-        ...(options.approvalQueue ? { approvals: options.approvalQueue } : {}),
+        approvals: options.approvalQueue,
         telegram: createTelegramChannel({
           database,
           secrets,

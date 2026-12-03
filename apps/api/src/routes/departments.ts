@@ -24,7 +24,7 @@ export type OrgRouteDeps = {
    * Approvals (change add-approval-inbox): decisions enqueue execute / sync jobs; suspending a
    * worker cancels its pending approvals. `demoActions` = DEMO_ACTIONS (staging only).
    */
-  readonly approvalsConfig?: { readonly queue: ApprovalQueue; readonly demoActions: boolean };
+  readonly approvalsConfig: { readonly queue: ApprovalQueue; readonly demoActions: boolean };
 };
 
 const idParams = z.object({ id: z.string() });

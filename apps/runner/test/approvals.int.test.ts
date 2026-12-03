@@ -6,7 +6,7 @@ import {
   tokenAad,
 } from '@dw/channels';
 import { type FakeTelegram, startFakeTelegram } from '@dw/channels/testing-telegram';
-import { demoSend, workerActions } from '@dw/core';
+import { type ActionDefinition, demoSend, workerActions } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import {
   cancelWorkerApprovals,
@@ -88,13 +88,13 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
     return { tenant, managerId, workerId };
   }
 
-  function runtime() {
+  function runtime(actions: readonly ActionDefinition[] = workerActions({ demo: true })) {
     const approvalQueue = createRecordingApprovalQueue();
     const mail = createMemoryMailer();
     const rt = makeRuntime(app, {
       extra: {
         channels: { telegram },
-        approvals: { actions: workerActions({ demo: true }), queue: approvalQueue },
+        approvals: { actions, queue: approvalQueue },
       },
     });
     const jobs = createApprovalJobs({
@@ -154,6 +154,36 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
       w.tenant.companyId,
       'select role, content from task_messages where conversation_id = $1 order by seq',
       [conversationId],
+    );
+
+  /** demo.send needs approval only for people outside the company (the mandatory rule). */
+  const insideOnlyRule = (w: World) =>
+    withCompany(app, w.tenant.companyId, (tx) =>
+      insertApprovalRule(tx, {
+        workerId: w.workerId,
+        input: {
+          actionKey: 'demo.send',
+          condition: { kind: 'external_recipient' },
+          approver: { kind: 'manager' },
+        },
+        mandatory: true,
+        createdByMemberId: w.tenant.ownerMemberId,
+      }),
+    );
+  const managerEmail = async (w: World) =>
+    (
+      await rows<{ email: string }>(
+        app,
+        w.tenant.companyId,
+        'select email from member_profiles where id = $1',
+        [w.managerId],
+      )
+    )[0]?.email ?? '';
+  const executedAudits = (w: World) =>
+    rows(
+      app,
+      w.tenant.companyId,
+      "select actor_member_id, target_type, target_id, fields from audit_events where action = 'action.executed'",
     );
 
   describe('4.1 an action with a rule does not run before approval (required test)', () => {
@@ -229,6 +259,70 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
       const { taskId } = await assign(rt, w, 'Gửi cho chị Lan');
       expect(execute).toHaveBeenCalledTimes(1);
       expect(await approvalsOf(w)).toHaveLength(0);
+      expect((await taskOf(app, w.tenant.companyId, taskId)).status).toBe('succeeded');
+    });
+
+    it('no approval needed: decided and audited in the step, run only after it commits', async () => {
+      const w = await world('after-commit');
+      const rt = runtime();
+      await insideOnlyRule(w);
+      const seenAtRun: number[] = [];
+      execute.mockImplementation(async () => {
+        // Another connection sees the committed decision while the action runs.
+        seenAtRun.push((await executedAudits(w)).length);
+        return { ok: true, text: 'đã gửi (thử)' };
+      });
+      rt.fake.script.push(demoCall({ ...OUTSIDE, to: await managerEmail(w) }));
+      const { taskId } = await assign(rt, w, 'Gửi cho chị Lan');
+      expect(seenAtRun).toEqual([1]);
+      expect(await executedAudits(w)).toEqual([
+        {
+          actor_member_id: null,
+          target_type: 'task',
+          target_id: taskId,
+          fields: ['action:demo.send'],
+        },
+      ]);
+      expect(JSON.stringify(rt.fake.requests[1]?.prompt)).toContain('đã gửi (thử)');
+    });
+
+    it('a later tool of the same step fails: the step rolls back, the action never runs, no audit', async () => {
+      const w = await world('rollback');
+      await insideOnlyRule(w);
+      const broken: ActionDefinition = {
+        ...(demoSend as unknown as ActionDefinition),
+        key: 'demo.broken',
+        toolName: 'demo_broken',
+        params: {
+          safeParse: () => {
+            throw new Error('tool broke');
+          },
+        } as unknown as ActionDefinition['params'],
+      };
+      const rt = runtime([...workerActions({ demo: true }), broken]);
+      rt.fake.script.push({
+        inputTokens: 10,
+        outputTokens: 10,
+        toolCalls: [
+          { toolName: 'demo_send', input: { ...OUTSIDE, to: await managerEmail(w) } },
+          { toolName: 'demo_broken', input: {} },
+        ],
+      });
+      const { taskId } = await assign(rt, w, 'Gửi cho chị Lan');
+      expect(execute).not.toHaveBeenCalled();
+      expect(await executedAudits(w)).toEqual([]);
+      expect((await taskOf(app, w.tenant.companyId, taskId)).status).toBe('failed');
+    });
+
+    it('an action that throws or runs too long: an error result for the model, never re-run', async () => {
+      const w = await world('throws');
+      const rt = runtime();
+      await insideOnlyRule(w);
+      execute.mockRejectedValue(new Error('connector down'));
+      rt.fake.script.push(demoCall({ ...OUTSIDE, to: await managerEmail(w) }));
+      const { taskId } = await assign(rt, w, 'Gửi cho chị Lan');
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(rt.fake.requests[1]?.prompt)).toContain('không chắc việc đã được làm');
       expect((await taskOf(app, w.tenant.companyId, taskId)).status).toBe('succeeded');
     });
 
@@ -576,6 +670,42 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
       expect(keyboard).toContain(`ap:${approval?.id}:a`);
       expect(keyboard).toContain(`ap:${approval?.id}:r`);
       expect(keyboard).not.toContain('minhphat');
+      expect(rt.sentEmails).toHaveLength(0);
+    });
+
+    it('delivered on Telegram, then the job fails: the claim is kept, the retry never sends twice (#164)', async () => {
+      const w = await world('telegram-kept');
+      await withBot(w, '7005');
+      const rt = runtime();
+      rt.fake.script.push(demoCall());
+      await assign(rt, w, 'Gửi báo giá');
+      const job = rt.approvalQueue.jobs.shift();
+      if (!job) throw new Error('no notify job');
+      // The first transaction after the message went out (storing its id) fails once.
+      let broken = false;
+      const database = {
+        db: {
+          transaction: ((fn: never) => {
+            if (!broken && fake.callsOf('sendMessage').length > 0) {
+              broken = true;
+              return Promise.reject(new Error('db blip'));
+            }
+            return app.db.transaction(fn);
+          }) as typeof app.db.transaction,
+        },
+      } as unknown as Database;
+      const jobs = createApprovalJobs({
+        database,
+        channel: rt.channel,
+        channels: { telegram },
+        mailer: rt.approvalMailer,
+        webOrigin: 'https://app.dw.test',
+        queue: rt.approvalQueue,
+        logger: rt.log.logger,
+      });
+      await expect(jobs.handle(job)).rejects.toThrow('db blip');
+      await jobs.handle(job);
+      expect(fake.callsOf('sendMessage')).toHaveLength(1);
       expect(rt.sentEmails).toHaveLength(0);
     });
 
