@@ -25,11 +25,15 @@ Hệ thống SHALL ghi một `AuditEvent` cho mỗi: tạo công ty, đổi thô
 - **THEN** `AuditEvent` tạo lời mời có id lời mời nhưng không chứa địa chỉ email hay token của lời mời
 
 ### Requirement: Nhật ký chỉ thêm
-`AuditEvent` SHALL chỉ được thêm mới. Kết nối của ứng dụng MUST NOT sửa hoặc xoá được sự kiện đã ghi.
+`AuditEvent` SHALL chỉ được thêm mới. Kết nối của ứng dụng MUST NOT sửa hoặc xoá được sự kiện đã ghi. Chỉ việc dọn hạn lưu, qua một hàm của cơ sở dữ liệu, xoá được sự kiện quá 1 năm (#046).
 
 #### Scenario: Ứng dụng cố sửa nhật ký
 - **WHEN** ứng dụng chạy lệnh `UPDATE` hoặc `DELETE` trên bảng nhật ký
 - **THEN** cơ sở dữ liệu từ chối lệnh
+
+#### Scenario: Dọn theo hạn lưu
+- **WHEN** việc dọn hằng đêm chạy khi có sự kiện 366 ngày trước và 10 ngày trước
+- **THEN** chỉ sự kiện 366 ngày bị xoá
 
 ### Requirement: Không ghi nội dung nhạy cảm
 `AuditEvent` MUST NOT chứa mật khẩu, token, cookie, nội dung tin nhắn hay giá trị bí mật. Chỉ ghi định danh và tên trường đã đổi.
