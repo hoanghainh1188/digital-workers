@@ -41,8 +41,8 @@ Lý do và phạm vi: xem proposal.md. Hiện trạng liên quan:
 | `instruction` | text 1–2.000 ký tự | NULL sau khi xoá lịch (D9) |
 | `destination` | enum `web` / `telegram_dm` / `group` | D4 |
 | `chat_group_id` | uuid NULL | chỉ `group` |
-| `owner_member_id` | uuid | người đặt lịch = người lưu gần nhất |
-| `enabled`, `failure_streak`, `disabled_reason` | | D7 |
+| `owner_member_id` | uuid | người đặt lịch = người sửa giờ / kiểu lặp / chỉ dẫn / nơi nhận gần nhất (bật / tắt không đổi — D4) |
+| `enabled`, `failure_streak`, `disabled_reason` (vd. `failures`, `owner_no_access`) | | D7 |
 | `next_run_at` | timestamptz | luôn là giờ đến hạn kế tiếp |
 | `deleted_at` | timestamptz NULL | xoá mềm (D9) |
 
@@ -71,10 +71,14 @@ Thứ tự kiểm (lần chạy ghi `outcome` + `reason`):
 | `now − due_at > 60 phút` | skipped | `late` | không |
 | worker Tạm nghỉ | skipped | `worker_paused` | không |
 | `Task` trước của lịch còn `collecting/queued/running` | skipped | `previous_running` | không |
-| người đặt lịch bị khoá / không còn `task.assign` hay quyền trò chuyện với worker | failed | `owner_no_access` | có |
-| nơi nhận hỏng: nhóm không còn đăng ký / bot rời nhóm, bot không hoạt động, người đặt lịch bỏ ghép Telegram | failed | `destination_unavailable` | có |
-| hết credit / hết ngân sách (`readIntake`) | skipped | `credit_exhausted` / `budget_exhausted` | không (ngân sách: gọi `onBudgetExhausted` có sẵn — một email/tháng) |
+| hết credit / hết ngân sách (kiểm theo công ty / worker, **trước** hai dòng lỗi dưới) | skipped | `credit_exhausted` / `budget_exhausted` | không (ngân sách: gọi `onBudgetExhausted` có sẵn — một email/tháng) |
+| người đặt lịch bị khoá / không còn `task.assign` hay quyền trò chuyện với worker | failed | `owner_no_access` | **tắt lịch ngay** (D7, #204) |
+| nơi nhận hỏng: nhóm không còn đăng ký / bot rời nhóm, bot không hoạt động, người đặt lịch bỏ ghép Telegram | failed | `destination_unavailable` | có (+1 ngay) |
 | còn lại | task | — | xét khi `Task` kết thúc |
+
+Hết credit / ngân sách kiểm trước nơi nhận và quyền người đặt lịch: những lần đó lẽ ra là Bỏ qua, không được tính thành lỗi.
+
+Lần chạy `failed` lúc tick cập nhật `failure_streak` (và tắt lịch nếu cần, D7) **trong cùng giao dịch** ghi `schedule_runs` — không chờ `Task` kết thúc vì không có `Task`.
 
 Kiểm tra lặp lại lúc `Task` bắt đầu chạy là việc có sẵn của `run` (worker-runtime): nếu lúc đó bị huỷ (vd. vừa tạm nghỉ) thì `Task` Đã huỷ như việc thường, **không** tính lỗi lịch.
 
@@ -88,7 +92,7 @@ Kiểm tra lặp lại lúc `Task` bắt đầu chạy là việc có sẵn củ
 
 Nháp / Thử việc chỉ `web` (API kiểm khi lưu; tick kiểm lại). Vì việc thuộc về người đặt lịch nên quyền dữ liệu, `Approval`, gửi riêng (#017) đều theo người đó — không cần luật mới. "Nhắn riêng người quản lý" trên bản vẽ bị bỏ: kết quả cho người khác người giao việc sẽ lệch quyền (người quản lý có thể không được xem dữ liệu của người đặt lịch). Người quản lý muốn nhận thì tự đặt lịch.
 
-Sửa lịch → `owner_member_id` = người sửa (người đó chịu trách nhiệm việc từ nay), `next_run_at` tính lại từ `now`.
+Sửa giờ, kiểu lặp, chỉ dẫn hoặc nơi nhận → `owner_member_id` = người sửa (người đó chịu trách nhiệm việc từ nay; hộp thoại Sửa báo "Từ nay việc chạy dưới tên bạn, kết quả gửi cho bạn" khi người sửa khác người đặt lịch), `next_run_at` tính lại từ `now`. `PATCH {enabled}` (bật / tắt) **không** đổi `owner_member_id` hay nơi nhận: Admin bật lại lịch của Trưởng phòng thì việc vẫn chạy dưới tên và gửi về Trưởng phòng. Bật lại mà người đặt lịch đã mất quyền → API trả 409 `SCHEDULE_OWNER_INVALID`, người bật phải Sửa (thành người đặt lịch) rồi mới bật.
 
 ### D5. Tạo Task theo lịch
 
@@ -104,11 +108,19 @@ Mô hình thấy chỉ dẫn là tin của người giao việc (không bọc `<
 
 Khi `Task` nguồn lịch kết thúc `failed` hoặc `stopped`, hoặc lần chạy `failed` (D3): job `schedule.notify {companyId, runId}` gửi người quản lý worker — Telegram riêng qua bot của worker nếu người quản lý đã ghép, worker Chính thức, bot hoạt động và gửi được; không thì email (`scheduleFailedTemplate`: worker, câu lịch, lý do, link `/workers/:id?tab=schedules`). Không có chỉ dẫn hay nội dung việc. Ghi `schedule_runs.notified_at` để job chạy lại không báo hai lần. `cancelled` (từ chối / hết hạn duyệt, worker tạm nghỉ giữa chừng) không báo.
 
-Cập nhật `failure_streak` khi `Task` kết thúc (hook trong `finishTask` của runner cho `source='schedule'`): `succeeded` → 0; `failed`/`stopped` → +1; khác → giữ.
+Cập nhật `failure_streak` ở hai chỗ:
+- lúc tick, lần chạy `failed` (`destination_unavailable`) → +1 trong cùng giao dịch ghi lần chạy (D3); `owner_no_access` → tắt ngay (D7);
+- khi `Task` kết thúc (hook trong `finishTask` của runner cho `source='schedule'`): `succeeded` → 0; `failed`/`stopped` → +1; khác → giữ.
+
+`owner_no_access` chỉ gửi **một** tin: tin "đã tắt lịch" của D7 (không gửi thêm tin lỗi).
 
 ### D7. Tự tắt sau 3 lần (#200)
 
-`failure_streak` đạt 3 → `enabled=false`, `disabled_reason='failures'`, `AuditEvent` (người thực hiện: hệ thống), báo "đã tắt lịch" (cùng kênh D6). Bật lại tay → `failure_streak=0`, `next_run_at = nextRunAt(schedule, now)`.
+`failure_streak` đạt 3 → `enabled=false`, `disabled_reason='failures'`, `AuditEvent` (người thực hiện: hệ thống), báo "đã tắt lịch" (cùng kênh D6).
+
+Người đặt lịch mất quyền (`owner_no_access`) → tắt **ngay lần đầu** (#204): `enabled=false`, `disabled_reason='owner_no_access'`, `AuditEvent`, báo người quản lý một lần "đã tắt lịch — người đặt lịch không còn quyền, hãy đặt lại". Lỗi này không tự hết nên không chờ 3 lần.
+
+Bật lại tay → `failure_streak=0`, `disabled_reason=NULL`, `next_run_at = nextRunAt(schedule, now)`.
 
 ### D8. Quyền (#196)
 
@@ -123,14 +135,16 @@ Xoá = xoá mềm: `deleted_at = now`, `instruction = NULL`, `enabled=false` —
 - `GET /api/workers/:id/schedules` → `{ schedules: ScheduleView[], destinations, canManage, limit: 10 }` (`destinations`: web, Telegram nếu người xem đã ghép và bot hoạt động, các nhóm đã đăng ký của bot — chỉ worker Chính thức / Tạm nghỉ).
 - `POST /api/workers/:id/schedules`, `PATCH …/:scheduleId` (gồm `{enabled}`), `DELETE …/:scheduleId`.
 - `GET /api/workers/:id/schedule-runs?limit=10` → lần chạy gần nhất kèm câu lịch, outcome, lý do, trạng thái `Task`.
-- Zod ở biên; lỗi theo envelope có sẵn: `SCHEDULE_LIMIT` (409), `SCHEDULE_INVALID` (400), `DESTINATION_INVALID` (400), `WORKER_OFFBOARDED` (409).
+- Zod ở biên; lỗi theo envelope có sẵn: `SCHEDULE_LIMIT` (409), `SCHEDULE_INVALID` (400), `DESTINATION_INVALID` (400), `WORKER_OFFBOARDED` (409), `SCHEDULE_OWNER_INVALID` (409 — bật lại lịch mà người đặt lịch đã mất quyền).
 
 ### D11. Hạn lưu (#203): `app.retention_cleanup()`
 
-Hàm `SECURITY DEFINER` (chủ là role migration, `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE TO dw_app`), trả số dòng mỗi loại:
-- `DELETE FROM task_messages WHERE created_at < now() - interval '90 days'` (theo lô 5.000 dòng trong vòng lặp để không khoá lâu);
-- `DELETE FROM audit_events WHERE created_at < now() - interval '1 year'`;
-- `DELETE FROM schedule_runs WHERE created_at < now() - interval '1 year'`.
+Hàm `app.retention_cleanup(batch_limit int)` `SECURITY DEFINER` (chủ là role migration, `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE TO dw_app`) xoá **một lô** tối đa `batch_limit` dòng mỗi loại và trả số dòng đã xoá mỗi loại:
+- `task_messages` có `created_at < now() - interval '90 days'`;
+- `audit_events` có `created_at < now() - interval '1 year'`;
+- `schedule_runs` có `created_at < now() - interval '1 year'`.
+
+Mỗi loại: `DELETE … WHERE id IN (SELECT id … ORDER BY created_at LIMIT batch_limit)`. Hàm không commit giữa chừng, nên **job** gọi lặp `SELECT app.retention_cleanup(5000)` — mỗi lần gọi là một giao dịch riêng — tới khi cả ba số đều 0 (giới hạn số vòng để không chạy mãi). Không khoá bảng lâu, chạy lại không xoá thêm.
 
 Job `maintenance {kind:'retention'}` lúc 03:30 giờ Việt Nam (`boss.schedule(…, '30 3 * * *', …, { tz: 'Asia/Ho_Chi_Minh' })`). `dw_app` vẫn không có `DELETE` trên `audit_events`. Trước khi xoá `task_messages`, kiểm các khoá ngoại trỏ vào bảng này (vd. thẻ duyệt) — nếu có thì `ON DELETE SET NULL` trong migration.
 
@@ -144,7 +158,7 @@ Job `maintenance {kind:'probation'}` lúc 08:00 giờ Việt Nam: worker `probat
 - [Người đặt lịch đổi người / rời công ty, việc vẫn chạy với quyền cũ] → quyền kiểm lại mỗi lần chạy (D3) và lúc `Task` bắt đầu (`readIntake`); mất quyền → lỗi, 3 lần → tắt.
 - [Lịch tạo nhiều việc tốn credit] → tối đa 10 lịch / worker, bước 15 phút, mỗi việc chịu giới hạn bước / chi phí / thời gian có sẵn và ngân sách tháng.
 - [Xoá `task_messages` cũ làm hụt lịch sử 30 tin gửi cho mô hình] → chấp nhận; #019 đặt hạn 90 ngày.
-- [Xoá nhiều dòng một lúc khoá bảng] → xoá theo lô, chạy lúc 03:30.
+- [Xoá nhiều dòng một lúc khoá bảng] → mỗi lần gọi hàm xoá một lô trong giao dịch riêng, job gọi lặp; chạy lúc 03:30.
 - [Chỉ dẫn là câu lệnh của người trong công ty, không phải dữ liệu ngoài] → không bọc `<data>`; quyền vẫn kiểm trong code (hành động cần duyệt, quyền connector), không dựa vào chỉ dẫn.
 
 ## Migration Plan

@@ -6,7 +6,7 @@ Hạn lưu dữ liệu của platform và việc dọn hằng đêm: nội dung 
 ## ADDED Requirements
 
 ### Requirement: Dọn hằng đêm
-Runner SHALL chạy việc dọn hạn lưu mỗi đêm lúc 03:30 giờ Việt Nam. Việc dọn MUST chạy được nhiều lần trong một ngày mà kết quả không đổi, và chỉ đi qua một hàm của cơ sở dữ liệu; kết nối của ứng dụng không có quyền `DELETE` trực tiếp trên bảng nhật ký.
+Runner SHALL chạy việc dọn hạn lưu mỗi đêm lúc 03:30 giờ Việt Nam. Việc dọn MUST chạy được nhiều lần trong một ngày mà kết quả không đổi, chỉ đi qua một hàm của cơ sở dữ liệu, và xoá theo từng lô nhỏ, mỗi lô một giao dịch, để không khoá bảng lâu; kết nối của ứng dụng không có quyền `DELETE` trực tiếp trên bảng nhật ký.
 
 #### Scenario: Chạy hai lần
 - **WHEN** việc dọn chạy hai lần liền trong một đêm

@@ -70,7 +70,7 @@ Owner và Admin SHALL thêm, sửa, xoá, bật, tắt lịch của mọi worker
 - **THEN** có `AuditEvent` ghi id lịch và tên trường đã đổi, không chứa chỉ dẫn cũ hay mới
 
 ### Requirement: Việc theo lịch là của người đặt lịch
-Người lưu lịch gần nhất SHALL là người đặt lịch. Tới giờ, `Task` MUST được tạo như khi người đặt lịch nhắn đúng câu chỉ dẫn vào nơi nhận kết quả: người giao việc là người đặt lịch, quyền dữ liệu, duyệt hành động (change `add-approval-inbox`), gửi riêng khi dữ liệu không dành cho cả nhóm, tính credit và ngân sách đều như việc thường. Quyền kiểm tra trong code lúc chạy, không dựa vào chỉ dẫn hay prompt.
+Tới giờ, `Task` MUST được tạo như khi người đặt lịch nhắn đúng câu chỉ dẫn vào nơi nhận kết quả: người giao việc là người đặt lịch, quyền dữ liệu, duyệt hành động (change `add-approval-inbox`), gửi riêng khi dữ liệu không dành cho cả nhóm, tính credit và ngân sách đều như việc thường. Quyền kiểm tra trong code lúc chạy, không dựa vào chỉ dẫn hay prompt.
 
 #### Scenario: Tạo Task đúng giờ
 - **WHEN** đồng hồ tới 08:00 thứ 6 và worker Chính thức có lịch Theo thứ 2–6 lúc 08:00
@@ -80,13 +80,35 @@ Người lưu lịch gần nhất SHALL là người đặt lịch. Tới giờ,
 - **WHEN** việc theo lịch gọi một hành động khớp quy tắc duyệt
 - **THEN** `Task` sang Chờ duyệt, `Approval` có người giao việc là người đặt lịch và chưa có gì được thực hiện
 
-#### Scenario: Người đặt lịch không còn quyền
-- **WHEN** tới giờ chạy nhưng người đặt lịch đã bị khoá hoặc không còn được giao việc cho worker
-- **THEN** không có `Task`, lần chạy ghi Lỗi với lý do người đặt lịch không còn quyền và người quản lý worker được báo
-
 #### Scenario: Lịch của công ty khác
 - **WHEN** job lịch tạo `Task` cho lịch của công ty A
 - **THEN** `Task`, lần chạy và tin nhắn đều thuộc công ty A, người công ty B không đọc được
+
+### Requirement: Người đặt lịch
+Người gần nhất lưu giờ, kiểu lặp, chỉ dẫn hoặc nơi nhận của lịch SHALL là người đặt lịch. Bật hoặc tắt lịch MUST NOT đổi người đặt lịch hay nơi nhận kết quả. Khi người sửa khác người đặt lịch, hộp thoại Sửa báo việc từ nay chạy dưới tên người sửa và kết quả gửi cho người đó. Bật lại lịch mà người đặt lịch đã mất quyền MUST bị từ chối cho tới khi lịch được sửa.
+
+#### Scenario: Sửa chỉ dẫn
+- **WHEN** Admin sửa chỉ dẫn của lịch do Trưởng phòng đặt, nơi nhận là web chat
+- **THEN** Admin là người đặt lịch và lần chạy tới gửi vào web chat của Admin
+
+#### Scenario: Bật lại lịch của người khác
+- **WHEN** Admin bật lại lịch đang tắt do Trưởng phòng đặt, gửi nhắn riêng Telegram
+- **THEN** Trưởng phòng vẫn là người đặt lịch và kết quả vẫn gửi cho Trưởng phòng trên Telegram
+
+#### Scenario: Bật lại khi người đặt lịch mất quyền
+- **WHEN** Owner bật lại lịch mà người đặt lịch đã bị khoá
+- **THEN** API trả 409, lịch vẫn tắt
+
+### Requirement: Tắt ngay khi người đặt lịch mất quyền
+Tới giờ chạy mà người đặt lịch đã bị khoá hoặc không còn được giao việc cho worker, lần chạy SHALL ghi Lỗi, không tạo `Task`, và lịch MUST tắt ngay lần đầu. Người quản lý worker nhận đúng một tin "đã tắt lịch" kèm lý do người đặt lịch không còn quyền và lời nhắc đặt lại lịch.
+
+#### Scenario: Người đặt lịch bị khoá
+- **WHEN** tới giờ chạy nhưng người đặt lịch đã bị khoá
+- **THEN** không có `Task`, lần chạy ghi Lỗi vì người đặt lịch không còn quyền, lịch tắt và người quản lý nhận một tin "đã tắt lịch"
+
+#### Scenario: Không báo thêm
+- **WHEN** lịch đã tắt vì người đặt lịch mất quyền và tới giờ đến hạn kế tiếp
+- **THEN** không có lần chạy mới và người quản lý không nhận thêm tin nào
 
 ### Requirement: Chạy đúng một lần
 Mỗi lịch SHALL có nhiều nhất một lần chạy cho mỗi giờ đến hạn, kể cả khi hai runner cùng kiểm tra lịch hoặc job lặp lại. Sau mỗi lần xét, giờ chạy tới MUST được tính lại từ giờ đến hạn đó.
@@ -131,7 +153,7 @@ Lần đến hạn SHALL được ghi Bỏ qua, không tạo `Task` và không g
 - **THEN** không có `Task` và không có lần chạy nào được ghi
 
 ### Requirement: Báo lỗi cho người quản lý
-Khi việc theo lịch kết thúc Lỗi hoặc Đã dừng, hoặc lần chạy không tạo được `Task` vì lỗi (người đặt lịch mất quyền, nơi nhận không còn dùng được), người quản lý worker SHALL được báo mỗi lần: nhắn riêng trên Telegram khi người đó đã ghép và bot của worker gửi được, không thì qua email. Tin báo MUST chỉ có worker, giờ của lịch, lý do và link tab Lịch, không có chỉ dẫn hay nội dung việc.
+Khi việc theo lịch kết thúc Lỗi hoặc Đã dừng, hoặc lần chạy không tạo được `Task` vì nơi nhận không còn dùng được, người quản lý worker SHALL được báo mỗi lần: nhắn riêng trên Telegram khi người đó đã ghép và bot của worker gửi được, không thì qua email. Tin báo MUST chỉ có worker, giờ của lịch, lý do và link tab Lịch, không có chỉ dẫn hay nội dung việc.
 
 #### Scenario: Việc theo lịch lỗi
 - **WHEN** `Task` từ lịch 16:30 kết thúc Lỗi
@@ -146,15 +168,23 @@ Khi việc theo lịch kết thúc Lỗi hoặc Đã dừng, hoặc lần chạy
 - **THEN** không có tin báo lỗi lịch và không tính là lỗi
 
 ### Requirement: Tự tắt sau ba lần lỗi
-Ba lần chạy lỗi liền nhau của một lịch SHALL tự tắt lịch đó và báo người quản lý "đã tắt lịch". Một lần Xong đưa số lần lỗi liền về 0. Bỏ qua vì tạm nghỉ, hết credit, hết ngân sách, trễ hay lần trước còn chạy MUST NOT tính là lỗi.
+Ba lần chạy lỗi liền nhau của một lịch SHALL tự tắt lịch đó và báo người quản lý "đã tắt lịch". Lần chạy lỗi vì nơi nhận không còn dùng được (không có `Task`) MUST được tính ngay lúc đến hạn. Một lần Xong đưa số lần lỗi liền về 0. Bỏ qua vì tạm nghỉ, hết credit, hết ngân sách, trễ hay lần trước còn chạy MUST NOT tính là lỗi.
 
 #### Scenario: Ba lần lỗi liền
 - **WHEN** lần chạy thứ ba liên tiếp của một lịch kết thúc Lỗi
 - **THEN** lịch chuyển sang tắt, người quản lý nhận tin "đã tắt lịch" và lần đến hạn sau không chạy
 
+#### Scenario: Nơi nhận hỏng ba lần
+- **WHEN** nhóm nhận kết quả bị gỡ đăng ký và lịch hằng ngày đến hạn ba ngày liền
+- **THEN** ba lần chạy ghi Lỗi, không có `Task`, và sau lần thứ ba lịch tắt, người quản lý nhận tin "đã tắt lịch"
+
 #### Scenario: Lỗi rồi xong
 - **WHEN** một lịch lỗi hai lần rồi lần thứ ba Xong
 - **THEN** số lần lỗi liền về 0 và lịch vẫn bật
+
+#### Scenario: Hết credit khi nơi nhận hỏng
+- **WHEN** tới giờ khi công ty đã hết credit và nhóm nhận kết quả vừa bị gỡ đăng ký
+- **THEN** lần chạy ghi Bỏ qua vì hết credit và không tính là lỗi
 
 #### Scenario: Bỏ qua không tính
 - **WHEN** một lịch lỗi hai lần rồi lần sau bị bỏ qua vì worker Tạm nghỉ
