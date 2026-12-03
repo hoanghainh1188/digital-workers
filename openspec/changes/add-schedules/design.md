@@ -155,7 +155,7 @@ Job `maintenance {kind:'probation'}` lúc 08:00 giờ Việt Nam: worker `probat
 ## Risks / Trade-offs
 
 - [Tick dồn khi runner dừng lâu] → quá 60 phút thì bỏ qua (`late`), mỗi tick xử lý tối đa 200 lịch; `next_run_at` luôn nhảy qua `now`.
-- [Người đặt lịch đổi người / rời công ty, việc vẫn chạy với quyền cũ] → quyền kiểm lại mỗi lần chạy (D3) và lúc `Task` bắt đầu (`readIntake`); mất quyền → lỗi, 3 lần → tắt.
+- [Người đặt lịch đổi người / rời công ty, việc vẫn chạy với quyền cũ] → quyền kiểm lại mỗi lần chạy (D3) và lúc `Task` bắt đầu (`readIntake`); mất quyền → lỗi và tắt lịch ngay (#204).
 - [Lịch tạo nhiều việc tốn credit] → tối đa 10 lịch / worker, bước 15 phút, mỗi việc chịu giới hạn bước / chi phí / thời gian có sẵn và ngân sách tháng.
 - [Xoá `task_messages` cũ làm hụt lịch sử 30 tin gửi cho mô hình] → chấp nhận; #019 đặt hạn 90 ngày.
 - [Xoá nhiều dòng một lúc khoá bảng] → mỗi lần gọi hàm xoá một lô trong giao dịch riêng, job gọi lặp; chạy lúc 03:30.
