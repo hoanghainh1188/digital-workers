@@ -47,6 +47,34 @@ export interface ChannelCapabilities {
   readonly files: boolean;
 }
 
+/**
+ * An approval request (change add-approval-inbox D8, D11). Telegram: a private message with
+ * buttons whose data is `ap:<approval id>:<a|c|x|r>` only — never content (spec channel-telegram
+ * "Nút duyệt trên Telegram"). Web: an `approval` card in the conversation.
+ */
+export interface ApprovalCard {
+  readonly approvalId: string;
+  readonly text: string;
+  /** `decide`: Đồng ý / Từ chối (+ web link); `confirm`: Gửi / Thôi (#192); `none`: no buttons. */
+  readonly buttons: 'decide' | 'confirm' | 'none';
+  /** "Xem đủ / sửa trên web" — shown only for an https:// link (Telegram refuses others). */
+  readonly webUrl?: string;
+  /** Web cards: the Task the card belongs to. */
+  readonly taskId?: string | null;
+}
+
+export interface ApprovalDestination {
+  readonly companyId: string;
+  /** Telegram: the person's chat id; web: the conversation id. */
+  readonly chatExternalId: string;
+  /** Telegram: the worker's bot. */
+  readonly workerChannelId?: string;
+}
+
+export type ApprovalSendResult =
+  | { readonly delivered: true; readonly externalId: string }
+  | { readonly delivered: false; readonly error: string };
+
 export interface ChannelAdapter {
   readonly kind: ChannelKind;
   /** Web 8000, Telegram 4096, Zalo 2000. */
@@ -65,4 +93,15 @@ export interface ChannelAdapter {
   }>;
   /** "Đang làm…" */
   readonly sendTyping: (target: ChannelTarget) => Promise<void>;
+  /** Channels with buttons (Telegram, web card): an approval request. */
+  readonly sendApproval?: (
+    to: ApprovalDestination,
+    card: ApprovalCard,
+  ) => Promise<ApprovalSendResult>;
+  /** Edits a request sent before (result, confirm step, buttons removed). Best effort. */
+  readonly updateApproval?: (
+    to: ApprovalDestination,
+    externalId: string,
+    card: ApprovalCard,
+  ) => Promise<boolean>;
 }

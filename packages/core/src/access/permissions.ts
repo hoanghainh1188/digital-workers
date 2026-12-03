@@ -41,6 +41,8 @@ export const PERMISSIONS = {
   'skill.approve': ownerAdmin,
   'skill.assign': ownDept,
   'task.assign': { owner: 'all', admin: 'all', manager: 'own-department', member: 'assigned' },
+  // Add / edit / delete a worker's approval rules (0.2 #185); viewing follows worker.view.
+  'approvalRule.manage': ownDept,
   // Bot, webhook, groups (change add-channel-telegram, 0.2 #147).
   'channel.connect': ownerAdmin,
   // A member links / unlinks their own chat account (0.2 #149).

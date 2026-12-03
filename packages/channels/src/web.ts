@@ -37,6 +37,39 @@ export function createWebChannel(database: Pick<Database, 'db'>): ChannelAdapter
         }
         return { externalIds };
       }),
+    // The approval card (change add-approval-inbox D8): a `approval` message holding only the
+    // summary; buttons are drawn by the web from the Approval's state and the viewer's rights.
+    sendApproval: (to, card) =>
+      withCompany(database, to.companyId, async (tx) => {
+        const conversationId = to.chatExternalId;
+        await lockConversation(tx, conversationId);
+        const { message: stored } = await insertMessage(tx, {
+          companyId: to.companyId,
+          conversationId,
+          taskId: card.taskId ?? null,
+          role: 'approval',
+          content: card.text.slice(0, WEB_MAX_TEXT_LENGTH),
+          approvalId: card.approvalId,
+        });
+        await notifyChat(tx, {
+          companyId: to.companyId,
+          conversationId,
+          event: 'message',
+          messageId: stored.id,
+        });
+        return { delivered: true as const, externalId: stored.id };
+      }),
+    // The card is re-sent to open pages; they redraw it from the Approval's new state.
+    updateApproval: (to, externalId) =>
+      withCompany(database, to.companyId, async (tx) => {
+        await notifyChat(tx, {
+          companyId: to.companyId,
+          conversationId: to.chatExternalId,
+          event: 'message',
+          messageId: externalId,
+        });
+        return true;
+      }),
     sendTyping: (target) =>
       withCompany(database, target.companyId, (tx) =>
         notifyChat(tx, {

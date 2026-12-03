@@ -1,3 +1,10 @@
+export {
+  APPROVAL_CALLBACK_PREFIX,
+  type ApprovalChoice,
+  approvalCallbackData,
+  approvalKeyboard,
+  parseApprovalCallback,
+} from './approval-buttons.ts';
 export { type AlertLogger, createBudgetAlerter } from './budget-alert.ts';
 export {
   afterCommit,
@@ -31,6 +38,9 @@ export {
   type TelegramSender,
 } from './telegram-update.ts';
 export type {
+  ApprovalCard,
+  ApprovalDestination,
+  ApprovalSendResult,
   ChannelAdapter,
   ChannelCapabilities,
   ChannelKind,

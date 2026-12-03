@@ -7,10 +7,12 @@ import {
   describeError,
   loadConfigOrExit,
   onShutdown,
+  workerActions,
 } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { createDatabase, ping } from '@dw/db';
 import {
+  approvalJobSchema,
   channelJobSchema,
   deliverJobSchema,
   QUEUE_NAMES,
@@ -19,6 +21,7 @@ import {
 } from '@dw/db/queue';
 import { createGateway, createProviderKeyStore, providerModels } from '@dw/llm';
 import { createMailer } from '@dw/mail';
+import { createApprovalJobs } from './approval-jobs.ts';
 import { createChannelJobHandlers } from './channel-jobs.ts';
 import { runnerConfigSchema } from './config.ts';
 import { createTaskHandlers } from './tasks.ts';
@@ -78,11 +81,23 @@ const channelJobs = createChannelJobHandlers({
   logger,
 });
 onTokenRevoked = channelJobs.tokenRevoked;
+const webChannel = createWebChannel(database);
+// Approvals (change add-approval-inbox): actions of the catalog, the demo one only on staging.
+const approvalJobs = createApprovalJobs({
+  database,
+  channel: webChannel,
+  channels: { telegram },
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
+  queue: handle.approvals,
+  logger,
+});
 const handlers = createTaskHandlers({
   database,
   gateway,
-  channel: createWebChannel(database),
+  channel: webChannel,
   channels: { telegram },
+  approvals: { actions: workerActions({ demo: config.DEMO_ACTIONS }), queue: handle.approvals },
   queue: handle.queue,
   model: config.WORKER_MODEL,
   limits: {
@@ -114,7 +129,18 @@ const work = (
   );
 await work(QUEUE_NAMES.start, 2, handlers.start);
 await work(QUEUE_NAMES.run, config.RUNNER_CONCURRENCY, handlers.run);
-await handle.boss.work(QUEUE_NAMES.reap, { batchSize: 1 }, () => handlers.reap());
+// The 24 / 72-hour approval sweep runs in the same minute job (design D9).
+await handle.boss.work(QUEUE_NAMES.reap, { batchSize: 1 }, async () => {
+  await handlers.reap();
+  await approvalJobs.sweep();
+});
+await handle.boss.work(
+  QUEUE_NAMES.approval,
+  { localConcurrency: 4, batchSize: 1, pollingIntervalSeconds: 0.5 },
+  async (jobs) => {
+    for (const job of jobs) await approvalJobs.handle(approvalJobSchema.parse(job.data));
+  },
+);
 await handle.boss.schedule(QUEUE_NAMES.reap, '* * * * *');
 // Chat-app jobs (change add-channel-telegram): a failure retries (pg-boss), except deliver.
 await handle.boss.work(

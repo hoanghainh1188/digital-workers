@@ -13,13 +13,15 @@ import {
 } from '@dw/core';
 import {
   type CompanyTx,
+  cancelWorkerApprovals,
   onWorkerActivated,
   onWorkerOffboarded,
+  recordAudit,
   workerPromotionRequests,
   workers,
 } from '@dw/db';
 import { eq, sql } from '@dw/db/drizzle';
-import type { ChannelQueue } from '@dw/db/queue';
+import type { ApprovalQueue, ChannelQueue } from '@dw/db/queue';
 import { denied, notFound, type Outcome, ok, rejected } from '../org/outcome.ts';
 import { type FreshActor, workerActor } from './people.ts';
 import {
@@ -80,7 +82,12 @@ export async function transitionWorker(
   input: TransitionRequest,
   now: Date,
   /** Chat-app jobs: the worker's bots leave their groups on offboarding (add-channel-telegram). */
-  channels?: ChannelQueue,
+  channels: ChannelQueue | undefined,
+  /**
+   * Approval jobs: pending approvals are cancelled with the worker and the assigner is told
+   * by the sync job (add-approval-inbox D10). Required: without it nobody would be told.
+   */
+  approvals: ApprovalQueue,
 ): Promise<Outcome<{ id: string; status: WorkerStatus }>> {
   const decided = await decide(tx, member, id, input.event, input);
   if (!decided.ok) return decided;
@@ -141,6 +148,26 @@ export async function transitionWorker(
   if (to === 'active' && input.event === 'activate')
     await onWorkerActivated(tx, id, actor.memberId);
   if (to === 'offboarded') await onWorkerOffboarded(tx, id, channels);
+  if (to === 'suspended' || to === 'offboarded') {
+    // In this transaction (0.2 #188): a click after it sees "Việc này đã được xử lý".
+    const cancelled = await cancelWorkerApprovals(
+      tx,
+      id,
+      to === 'suspended' ? 'worker_suspended' : 'worker_offboarded',
+    );
+    for (const approval of cancelled) {
+      await recordAudit(tx, {
+        actorMemberId: actor.memberId,
+        action: 'approval.cancelled',
+        targetType: 'approval',
+        targetId: approval.id,
+      });
+      await approvals.send(
+        { kind: 'sync', companyId: approval.companyId, approvalId: approval.id },
+        { tx },
+      );
+    }
+  }
   return ok({ id, status: to });
 }
 

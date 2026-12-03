@@ -1,0 +1,539 @@
+import type { ChannelAdapter, ChannelKind } from '@dw/channels';
+import { APPROVAL_TEXTS, describeError, runAction, TELEGRAM_APPROVAL_TEXTS } from '@dw/core';
+import {
+  type ApprovalRow,
+  activeTelegramChannel,
+  approvalById,
+  approvalCards,
+  approvalsDue,
+  type CompanyTx,
+  claimNotice,
+  claimOutcomeNotice,
+  conversationById,
+  type Database,
+  expireApproval,
+  finishWaitingTask,
+  groupMemberIds,
+  markReminded,
+  memberEmails,
+  memberNames,
+  moveApproval,
+  noticesOf,
+  recordAudit,
+  releaseNotice,
+  releaseOutcomeNotice,
+  requirementApprover,
+  requirementsOf,
+  taskById,
+  telegramUserIds,
+  updateNotice,
+  withCompany,
+  workerApprovalFacts,
+} from '@dw/db';
+import type { ApprovalJob, ApprovalQueue } from '@dw/db/queue';
+import { approvalExpiredTemplate, approvalRequestTemplate, type Mailer } from '@dw/mail';
+import {
+  approvalAction,
+  approvalUrl,
+  effectivePayload,
+  summaryOf,
+  telegramDecidedText,
+  telegramRequestText,
+} from './approval-view.ts';
+import { createRouter } from './routing.ts';
+import type { LoopLogger } from './runtime/loop.ts';
+
+/**
+ * Approval jobs (change add-approval-inbox D7–D10): tell approvers, execute once, keep every
+ * message in sync, and the 24 / 72-hour sweep run inside `task.reap`. Jobs carry ids only and
+ * every handler is safe to run twice.
+ */
+
+export interface ApprovalJobDeps {
+  readonly database: Pick<Database, 'db' | 'pool'>;
+  /** Web chat (cards, notices). */
+  readonly channel: ChannelAdapter;
+  readonly channels?: Partial<Record<ChannelKind, ChannelAdapter>>;
+  readonly mailer: Mailer;
+  readonly webOrigin: string;
+  readonly queue: ApprovalQueue;
+  readonly logger: LoopLogger;
+  /** `executing` longer than this = the runner died mid-way → failed, never re-run (D7). */
+  readonly stuckAfterSeconds?: number;
+}
+
+export interface ApprovalJobs {
+  readonly handle: (job: ApprovalJob) => Promise<void>;
+  readonly sweep: () => Promise<void>;
+}
+
+const STOP_FOR_WORKER = {
+  suspended: 'worker_suspended',
+  offboarded: 'worker_offboarded',
+} as const;
+
+export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
+  const route = createRouter(deps);
+  const telegram = deps.channels?.telegram;
+  const inCompany = <T>(companyId: string, fn: (tx: CompanyTx) => Promise<T>) =>
+    withCompany(deps.database, companyId, fn);
+  const log = (approvalId: string, error: unknown, message: string) =>
+    deps.logger.error({ approvalId, error: describeError(error) }, message);
+
+  // ── notify (design D8) ────────────────────────────────────────────────────
+  async function notify(companyId: string, approvalId: string, kind: 'notify' | 'remind') {
+    const plan = await inCompany(companyId, async (tx) => {
+      const approval = await approvalById(tx, approvalId);
+      if (approval?.status !== 'pending') return null;
+      const facts = await workerApprovalFacts(tx, approval.workerId);
+      const task = await taskById(tx, approval.taskId);
+      if (!facts || !task) return null;
+      const conversation = task.conversationId
+        ? await conversationById(tx, task.conversationId)
+        : null;
+      const recipients = new Set<string>();
+      for (const requirement of await requirementsOf(tx, [approval.id])) {
+        if (requirement.decision !== null) continue;
+        for (const id of await groupMemberIds(tx, requirementApprover(requirement), facts)) {
+          recipients.add(id);
+        }
+      }
+      const ids = [...recipients];
+      return {
+        approval,
+        facts,
+        conversation,
+        ids,
+        // Telegram only for an active worker with an active bot (#146, design D8).
+        channel:
+          facts.workerStatus === 'active'
+            ? await activeTelegramChannel(tx, approval.workerId)
+            : null,
+        telegramIds: await telegramUserIds(tx, ids),
+        emails: await memberEmails(tx, ids),
+        previous: kind === 'remind' ? await noticesOf(tx, approval.id) : [],
+      };
+    });
+    if (!plan) return;
+    const { approval, facts } = plan;
+    const url = approvalUrl(deps.webOrigin, approval.id);
+    let failed: unknown = null;
+    for (const memberId of plan.ids) {
+      const first = plan.previous.find(
+        (notice) => notice.memberId === memberId && notice.kind === 'notify',
+      );
+      // The web card goes to the assigner's own web conversation instead of Telegram / email.
+      const webCard =
+        kind === 'notify' &&
+        plan.conversation?.kind === 'web' &&
+        approval.assignerMemberId === memberId;
+      const telegramUser = plan.telegramIds.get(memberId);
+      const via =
+        kind === 'remind' && first && first.via !== 'group'
+          ? first.via
+          : webCard
+            ? 'web_card'
+            : plan.channel && telegramUser && telegram?.sendApproval
+              ? 'telegram'
+              : 'email';
+      try {
+        await tell(memberId, via, kind, { approval, facts, plan, telegramUser, url });
+      } catch (error) {
+        log(approval.id, error, 'approval notice failed');
+        failed = error;
+      }
+    }
+    // Retried by pg-boss: people already told keep their claim and are skipped.
+    if (failed) throw failed;
+  }
+
+  async function tell(
+    memberId: string,
+    via: 'telegram' | 'email' | 'web_card',
+    kind: 'notify' | 'remind',
+    ctx: {
+      approval: ApprovalRow;
+      facts: { workerName: string };
+      plan: {
+        channel: { id: string } | null;
+        conversation: { id: string } | null;
+        emails: Record<string, string>;
+      };
+      telegramUser: string | undefined;
+      url: string;
+    },
+  ): Promise<void> {
+    const { approval } = ctx;
+    const noticeId = await inCompany(approval.companyId, (tx) =>
+      claimNotice(tx, {
+        approvalId: approval.id,
+        memberId,
+        via,
+        kind,
+        workerChannelId: via === 'telegram' ? (ctx.plan.channel?.id ?? null) : null,
+        externalChatId: via === 'telegram' ? (ctx.telegramUser ?? null) : null,
+      }),
+    );
+    // Already told (a retried job): never twice (design D8).
+    if (!noticeId) return;
+    // Set once a message may have left (the outward call returned): from then on the claim is
+    // kept whatever fails, so a retried job never tells the person twice (#164).
+    let left = false;
+    try {
+      await send(memberId, via, kind, ctx, noticeId, () => {
+        left = true;
+      });
+    } catch (error) {
+      // Surely not told (the call itself failed: Telegram's own at-most-once rules already
+      // turn a possible delivery into "not delivered" without retrying it, and a mailer error
+      // means the mail server refused it): release the claim so the retried job tries again.
+      if (!left) await inCompany(approval.companyId, (tx) => releaseNotice(tx, noticeId));
+      throw error;
+    }
+  }
+
+  async function send(
+    memberId: string,
+    via: 'telegram' | 'email' | 'web_card',
+    kind: 'notify' | 'remind',
+    ctx: Parameters<typeof tell>[3],
+    noticeId: string,
+    onLeft: () => void,
+  ): Promise<void> {
+    const { approval } = ctx;
+    if (via === 'web_card' && ctx.plan.conversation) {
+      if (kind === 'remind') {
+        await deps.channel.send(
+          {
+            kind: 'web',
+            companyId: approval.companyId,
+            workerId: approval.workerId,
+            chatExternalId: ctx.plan.conversation.id,
+          },
+          { text: APPROVAL_TEXTS.remindedCard, role: 'notice', taskId: approval.taskId },
+        );
+        onLeft();
+        return;
+      }
+      const sent = await deps.channel.sendApproval?.(
+        { companyId: approval.companyId, chatExternalId: ctx.plan.conversation.id },
+        {
+          approvalId: approval.id,
+          text: summaryOf(approval),
+          buttons: 'decide',
+          taskId: approval.taskId,
+        },
+      );
+      onLeft();
+      if (sent?.delivered) {
+        await inCompany(approval.companyId, (tx) =>
+          updateNotice(tx, noticeId, { externalMessageId: sent.externalId }),
+        );
+      }
+      return;
+    }
+    if (via === 'telegram' && telegram?.sendApproval && ctx.plan.channel && ctx.telegramUser) {
+      const text =
+        kind === 'remind'
+          ? `${TELEGRAM_APPROVAL_TEXTS.reminder(approval.code)}\n\n${telegramRequestText(approval, ctx.facts.workerName)}`
+          : telegramRequestText(approval, ctx.facts.workerName);
+      const sent = await telegram.sendApproval(
+        {
+          companyId: approval.companyId,
+          chatExternalId: ctx.telegramUser,
+          workerChannelId: ctx.plan.channel.id,
+        },
+        { approvalId: approval.id, text, buttons: 'decide', webUrl: ctx.url },
+      );
+      if (sent.delivered) {
+        onLeft();
+        await inCompany(approval.companyId, (tx) =>
+          updateNotice(tx, noticeId, { externalMessageId: sent.externalId }),
+        );
+        return;
+      }
+      // 403 (never wrote to the bot, blocked it) or any failure: email instead (design D8).
+      await inCompany(approval.companyId, (tx) => updateNotice(tx, noticeId, { via: 'email' }));
+    }
+    const to = ctx.plan.emails[memberId];
+    if (!to) return;
+    const action = approvalAction(approval);
+    await deps.mailer.send({
+      to,
+      ...approvalRequestTemplate({
+        workerName: ctx.facts.workerName,
+        actionLabel: action?.label ?? approval.actionKey,
+        code: approval.code,
+        url: ctx.url,
+        reminder: kind === 'remind',
+      }),
+    });
+    onLeft();
+  }
+
+  // ── execute (design D7) ───────────────────────────────────────────────────
+  async function execute(companyId: string, approvalId: string): Promise<void> {
+    const claimed = await inCompany(companyId, async (tx) => {
+      // Only the runner that moves approved → executing runs the action.
+      const row = await moveApproval(tx, approvalId, ['approved'], 'executing', {
+        stamp: 'executingAt',
+      });
+      if (!row) return null;
+      const facts = await workerApprovalFacts(tx, row.workerId);
+      const status = facts?.workerStatus;
+      if (status !== 'probation' && status !== 'active') {
+        await moveApproval(tx, approvalId, ['executing'], 'cancelled', { stamp: 'decidedAt' });
+        await finishWaitingTask(
+          tx,
+          row.taskId,
+          'cancelled',
+          status === 'offboarded' ? STOP_FOR_WORKER.offboarded : STOP_FOR_WORKER.suspended,
+        );
+        return 'cancelled' as const;
+      }
+      return row;
+    });
+    if (!claimed) return;
+    if (claimed !== 'cancelled') {
+      const action = approvalAction(claimed);
+      const parsed = action?.params.safeParse(effectivePayload(claimed));
+      let ok = false;
+      let resultText: string | null = null;
+      if (action && parsed?.success) {
+        try {
+          const result = await runAction(action, parsed.data);
+          ok = result.ok;
+          resultText = result.ok ? result.text : result.error;
+        } catch (error) {
+          log(approvalId, error, 'approved action failed');
+        }
+      }
+      await inCompany(companyId, async (tx) => {
+        await moveApproval(tx, approvalId, ['executing'], ok ? 'done' : 'failed', {
+          stamp: 'executedAt',
+          resultText,
+        });
+        await finishWaitingTask(
+          tx,
+          claimed.taskId,
+          ok ? 'succeeded' : 'failed',
+          ok ? null : 'error',
+        );
+        await deps.queue.send({ kind: 'sync', companyId, approvalId }, { tx });
+      });
+      return;
+    }
+    await deps.queue.send({ kind: 'sync', companyId, approvalId });
+  }
+
+  // ── sync (design D6, D9, D10) ─────────────────────────────────────────────
+  async function sync(companyId: string, approvalId: string): Promise<void> {
+    const state = await inCompany(companyId, async (tx) => {
+      const approval = await approvalById(tx, approvalId);
+      if (!approval) return null;
+      const task = await taskById(tx, approval.taskId);
+      const conversation = task?.conversationId
+        ? await conversationById(tx, task.conversationId)
+        : null;
+      const outcome = (await claimOutcomeNotice(tx, approvalId))
+        ? await outcomeText(tx, approval, Boolean(conversation?.chatGroupId))
+        : null;
+      return {
+        approval,
+        outcome,
+        notices: await noticesOf(tx, approvalId),
+        cards: await approvalCards(tx, approvalId),
+        task,
+      };
+    });
+    if (!state) return;
+    const { approval } = state;
+    // Every web card is redrawn from the Approval's state (buttons only while pending).
+    for (const card of state.cards) {
+      await deps.channel.updateApproval?.(
+        { companyId, chatExternalId: card.conversationId },
+        card.id,
+        { approvalId, text: '', buttons: 'none' },
+      );
+    }
+    const decided = telegramDecidedText(approval);
+    if (decided && telegram?.updateApproval) {
+      for (const notice of state.notices) {
+        if (notice.via !== 'telegram' || !notice.externalMessageId || !notice.externalChatId)
+          continue;
+        await telegram.updateApproval(
+          {
+            companyId,
+            chatExternalId: notice.externalChatId,
+            workerChannelId: notice.workerChannelId ?? undefined,
+          },
+          notice.externalMessageId,
+          { approvalId, text: decided, buttons: 'none' },
+        );
+      }
+    }
+    if (state.outcome && state.task) {
+      try {
+        const where = await route(state.task);
+        await where.adapter.send(where.target, {
+          text: state.outcome.text,
+          role: state.outcome.role,
+          taskId: approval.taskId,
+        });
+      } catch (error) {
+        // Not sent: the retried job sends it (the claim is released).
+        await inCompany(companyId, (tx) => releaseOutcomeNotice(tx, approvalId));
+        throw error;
+      }
+    }
+  }
+
+  /** The fixed sentence the assigner gets for a final Approval (spec approvals). */
+  async function outcomeText(
+    tx: CompanyTx,
+    approval: ApprovalRow,
+    /** A group sees no content: no done text, no reason (spec approval-inbox). */
+    group: boolean,
+  ): Promise<{ text: string; role: 'worker' | 'notice' } | null> {
+    const requirements = await requirementsOf(tx, [approval.id]);
+    const deciderIds = requirements
+      .map((row) => row.decidedByMemberId)
+      .filter((id): id is string => id !== null);
+    const names = await memberNames(tx, deciderIds);
+    const last = requirements
+      .filter((row) => row.decidedAt !== null)
+      .sort((a, b) => (b.decidedAt?.getTime() ?? 0) - (a.decidedAt?.getTime() ?? 0))[0];
+    const decider = names[last?.decidedByMemberId ?? ''] ?? '';
+    const facts = await workerApprovalFacts(tx, approval.workerId);
+    const workerName = facts?.workerName ?? '';
+    switch (approval.status) {
+      case 'done': {
+        const action = approvalAction(approval);
+        const parsed = action?.params.safeParse(effectivePayload(approval));
+        const done = action && parsed?.success && !group ? action.doneText(parsed.data) : '';
+        return { text: APPROVAL_TEXTS.approved(decider, done).trim(), role: 'worker' };
+      }
+      case 'failed':
+        return { text: APPROVAL_TEXTS.executeFailed(decider), role: 'notice' };
+      case 'rejected':
+        return {
+          text: APPROVAL_TEXTS.rejected(decider, group ? null : approval.rejectReason),
+          role: 'notice',
+        };
+      case 'expired':
+        return { text: APPROVAL_TEXTS.expired, role: 'notice' };
+      case 'cancelled': {
+        const task = await taskById(tx, approval.taskId);
+        return {
+          text:
+            task?.stopReason === 'worker_offboarded'
+              ? APPROVAL_TEXTS.cancelledOffboarded(workerName)
+              : APPROVAL_TEXTS.cancelledSuspended(workerName),
+          role: 'notice',
+        };
+      }
+      default:
+        return null;
+    }
+  }
+
+  // ── sweep, inside task.reap (design D9) ───────────────────────────────────
+  async function sweep(): Promise<void> {
+    const due = await approvalsDue(deps.database, deps.stuckAfterSeconds ?? 300);
+    for (const item of due) {
+      try {
+        if (item.kind === 'remind') await remind(item.companyId, item.approvalId);
+        else if (item.kind === 'expire') await expire(item.companyId, item.approvalId);
+        else await stuck(item.companyId, item.approvalId);
+      } catch (error) {
+        log(item.approvalId, error, 'approval sweep failed');
+      }
+    }
+  }
+
+  async function remind(companyId: string, approvalId: string): Promise<void> {
+    const first = await inCompany(companyId, async (tx) => {
+      if (!(await markReminded(tx, approvalId))) return false;
+      await recordAudit(tx, {
+        actorMemberId: null,
+        action: 'approval.reminded',
+        targetType: 'approval',
+        targetId: approvalId,
+      });
+      return true;
+    });
+    // Only the sweep that set reminded_at sends: one reminder, however often it runs.
+    if (first) await notify(companyId, approvalId, 'remind');
+  }
+
+  async function expire(companyId: string, approvalId: string): Promise<void> {
+    const expired = await inCompany(companyId, async (tx) => {
+      const row = await expireApproval(tx, approvalId);
+      if (!row) return false;
+      await finishWaitingTask(tx, row.taskId, 'cancelled', 'approval_expired');
+      await recordAudit(tx, {
+        actorMemberId: null,
+        action: 'approval.expired',
+        targetType: 'approval',
+        targetId: approvalId,
+      });
+      await deps.queue.send({ kind: 'sync', companyId, approvalId }, { tx });
+      return true;
+    });
+    if (!expired) return;
+    deps.logger.info({ companyId, approvalId }, 'approval expired');
+    // Approvers told by email hear it too; Telegram requests are edited by `sync` (D9).
+    const told = await inCompany(companyId, async (tx) => {
+      const approval = await approvalById(tx, approvalId);
+      const facts = approval ? await workerApprovalFacts(tx, approval.workerId) : null;
+      if (!approval || !facts) return null;
+      const undecided = new Set<string>();
+      for (const requirement of await requirementsOf(tx, [approvalId])) {
+        if (requirement.decision !== null) continue;
+        for (const id of await groupMemberIds(tx, requirementApprover(requirement), facts)) {
+          undecided.add(id);
+        }
+      }
+      const byEmail = (await noticesOf(tx, approvalId))
+        .filter((notice) => notice.via === 'email' && notice.kind === 'notify' && notice.memberId)
+        .map((notice) => notice.memberId ?? '')
+        .filter((id) => undecided.has(id));
+      return { approval, workerName: facts.workerName, emails: await memberEmails(tx, byEmail) };
+    });
+    if (!told) return;
+    for (const to of Object.values(told.emails)) {
+      await deps.mailer
+        .send({
+          to,
+          ...approvalExpiredTemplate({
+            workerName: told.workerName,
+            actionLabel: approvalAction(told.approval)?.label ?? told.approval.actionKey,
+            code: told.approval.code,
+            url: approvalUrl(deps.webOrigin, approvalId),
+          }),
+        })
+        .catch((error: unknown) => log(approvalId, error, 'expired email failed'));
+    }
+  }
+
+  async function stuck(companyId: string, approvalId: string): Promise<void> {
+    await inCompany(companyId, async (tx) => {
+      // The runner died while executing: failed, never run again (D7, like #164).
+      const row = await moveApproval(tx, approvalId, ['executing'], 'failed', {
+        stamp: 'executedAt',
+      });
+      if (!row) return;
+      await finishWaitingTask(tx, row.taskId, 'failed', 'runner_lost');
+      await deps.queue.send({ kind: 'sync', companyId, approvalId }, { tx });
+    });
+  }
+
+  return {
+    handle: async (job) => {
+      if (job.kind === 'notify') await notify(job.companyId, job.approvalId, 'notify');
+      else if (job.kind === 'execute') await execute(job.companyId, job.approvalId);
+      else await sync(job.companyId, job.approvalId);
+    },
+    sweep,
+  };
+}

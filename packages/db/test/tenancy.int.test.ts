@@ -183,6 +183,10 @@ describe('tenant isolation in the database (dw_app)', () => {
           order by 1`,
       );
       expect(rows.map((row) => row.proname)).toEqual([
+        // 90-day content clean-up and the 24 / 72-hour sweep, apps/runner only
+        // (change add-approval-inbox, design D9, D13).
+        'approval_content_cleanup',
+        'approvals_due',
         // Daily clean-up, apps/runner only (change add-channel-telegram, design D2, D1a).
         'channel_cleanup',
         'current_company_id',
@@ -196,6 +200,8 @@ describe('tenant isolation in the database (dw_app)', () => {
         'worker_channel_for_webhook',
       ]);
       for (const name of [
+        'approval_content_cleanup',
+        'approvals_due',
         'member_for_user',
         'invitation_by_token_hash',
         'platform_company_summaries',

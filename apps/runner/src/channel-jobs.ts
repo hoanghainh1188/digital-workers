@@ -2,6 +2,7 @@ import { type TelegramChannel, tokenAad } from '@dw/channels';
 import { CHANNEL_TEXTS, formatLinkCode, linkCodeFor, maskEmail } from '@dw/core';
 import type { SecretBox } from '@dw/crypto';
 import {
+  approvalContentCleanup,
   type CompanyTx,
   channelCleanup,
   channelGroupAlerts,
@@ -305,6 +306,9 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
           if (result.sendsFailed > 0) {
             deps.logger.warn({ sendsFailed: result.sendsFailed }, 'stuck sends marked failed');
           }
+          // Content of finished approvals after 90 days (change add-approval-inbox D13).
+          const purged = await approvalContentCleanup(deps.database);
+          if (purged > 0) deps.logger.warn({ purged }, 'approval content emptied after 90 days');
           return;
         }
       }

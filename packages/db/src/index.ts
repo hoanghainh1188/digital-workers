@@ -1,4 +1,11 @@
 export {
+  type DecideDeps,
+  type DecideInput,
+  type DecideOutcome,
+  decideApproval,
+} from './approval-decide.ts';
+export * from './approvals.ts';
+export {
   type BotChannelKind,
   type ChannelCleanupResult,
   type ConversationChannel,

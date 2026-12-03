@@ -5,6 +5,7 @@ import {
   type ParsedUpdate,
   parseTelegramUpdate,
   receiveInTransaction,
+  type TelegramChannel,
 } from '@dw/channels';
 import {
   CHANNEL_MESSAGE_NAMESPACE,
@@ -32,7 +33,8 @@ import {
   workerChannelForWebhook,
 } from '@dw/db';
 import { and, count, eq, gt, isNull, sql } from '@dw/db/drizzle';
-import type { ChannelQueue, TaskQueue } from '@dw/db/queue';
+import type { ApprovalQueue, ChannelQueue, TaskQueue } from '@dw/db/queue';
+import { approvalCallback, type CallbackEffect } from './approval-callback.ts';
 
 /**
  * POST /webhooks/telegram/:workerChannelId (change add-channel-telegram design D2, D5–D7).
@@ -62,6 +64,10 @@ export interface WebhookDeps {
   readonly linkReplies?: ReplyThrottle;
   /** Logs a dropped update (ids and counts only, never content). */
   readonly logger?: { readonly error: (fields: Record<string, unknown>, message: string) => void };
+  /** Approval buttons (change add-approval-inbox D11): decisions enqueue execute / sync. */
+  readonly approvals: ApprovalQueue;
+  /** Answers a button press and edits its message, after commit. */
+  readonly telegram?: Pick<TelegramChannel, 'answerCallback' | 'updateApproval'>;
 }
 
 /** Failed tries after which an update is dropped (0.2 #165). */
@@ -175,6 +181,7 @@ export async function handleTelegramUpdate(
   if (outcome.budget) {
     await afterCommit(deps, channel.companyId, { start: null, budget: outcome.budget });
   }
+  if (outcome.callback) await answerPress(deps, channel, outcome.callback);
   return { status: 200, handled: outcome.handled };
 }
 
@@ -183,6 +190,41 @@ interface Dispatched {
   readonly budget: IntakeWorker | null;
   /** Throttle key of a fixed reply to an unlinked person sent by this update. */
   readonly throttled?: string;
+  /** A button press: what to answer and which message to edit, after commit. */
+  readonly callback?: CallbackEffect;
+}
+
+/** Bot API calls of a button press, made only once the decision is committed. */
+async function answerPress(
+  deps: WebhookDeps,
+  channel: WebhookChannel,
+  effect: CallbackEffect,
+): Promise<void> {
+  if (!deps.telegram) return;
+  try {
+    if (effect.edit) {
+      await deps.telegram.updateApproval(
+        {
+          companyId: channel.companyId,
+          chatExternalId: effect.edit.chatId,
+          workerChannelId: channel.id,
+        },
+        effect.edit.messageId,
+        effect.edit.card,
+      );
+    }
+    await deps.telegram.answerCallback(
+      channel.companyId,
+      channel.id,
+      effect.callbackId,
+      effect.answer,
+    );
+  } catch (error) {
+    deps.logger?.error(
+      { workerChannelId: channel.id, error: error instanceof Error ? error.name : 'unknown' },
+      'telegram button answer failed',
+    );
+  }
 }
 
 const nowMs = (deps: Pick<WebhookDeps, 'now'>) => (deps.now?.() ?? new Date()).getTime();
@@ -232,6 +274,10 @@ async function dispatch(
       return update.chat.type === 'group'
         ? groupMessage(deps, tx, channel, update)
         : directMessage(deps, tx, channel, update);
+    case 'callback': {
+      const pressed = await approvalCallback(tx, update, channel.workerId, deps.approvals);
+      return { handled: pressed.handled, budget: null, callback: pressed.effect };
+    }
   }
 }
 

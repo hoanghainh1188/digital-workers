@@ -22,6 +22,8 @@ export interface ChatMessage {
   readonly senderMemberId: string | null;
   /** The chat app's message id (replies go to it, design D6). */
   readonly externalMessageId: string | null;
+  /** `approval` cards: the Approval drawn (change add-approval-inbox D8). */
+  readonly approvalId: string | null;
   readonly createdAt: Date;
 }
 
@@ -44,6 +46,7 @@ const messageColumns = {
   clientMessageId: taskMessages.clientMessageId,
   senderMemberId: taskMessages.senderMemberId,
   externalMessageId: taskMessages.externalMessageId,
+  approvalId: taskMessages.approvalId,
   createdAt: taskMessages.createdAt,
 };
 
@@ -139,6 +142,8 @@ export interface NewMessage {
   readonly senderMemberId?: string | null;
   /** The chat app's id of a received message (D6). */
   readonly externalMessageId?: string | null;
+  /** The Approval of an `approval` card (change add-approval-inbox D8). */
+  readonly approvalId?: string | null;
   /** Outgoing messages to a chat app start `pending` (D1a). */
   readonly deliveryStatus?: 'pending' | 'delivered' | 'failed' | null;
 }
@@ -163,6 +168,7 @@ export async function insertMessage(
       clientMessageId: message.clientMessageId ?? null,
       senderMemberId: message.senderMemberId ?? null,
       externalMessageId: message.externalMessageId ?? null,
+      approvalId: message.approvalId ?? null,
       deliveryStatus: message.deliveryStatus ?? null,
     })
     .onConflictDoNothing({
@@ -257,6 +263,7 @@ export async function conversationHistory(
       and(
         eq(taskMessages.conversationId, conversationId),
         ne(taskMessages.role, 'notice'),
+        ne(taskMessages.role, 'approval'),
         // A message the worker did not take as work (it was suspended, out of credit…)
         // was never a request it should act on later.
         sql`(${taskMessages.role} = 'worker' OR ${taskMessages.taskId} IS NOT NULL)`,

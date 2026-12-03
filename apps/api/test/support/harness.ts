@@ -1,5 +1,9 @@
 import { createDatabase, type Database } from '@dw/db';
-import { createRecordingChannelQueue, createRecordingQueue } from '@dw/db/queue';
+import {
+  createRecordingApprovalQueue,
+  createRecordingChannelQueue,
+  createRecordingQueue,
+} from '@dw/db/queue';
 import { startTestPostgres, type TestPostgres } from '@dw/db/testing';
 import { createMemoryMailer, type SentEmail } from '@dw/mail';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
@@ -77,6 +81,7 @@ export function makeApp(
     invitationLimit: { max: 10_000, windowMs: 60_000 },
     chatQueue: queue,
     channelQueue,
+    approvalQueue: createRecordingApprovalQueue(),
     ...overrides,
   });
   const app = buildApp({

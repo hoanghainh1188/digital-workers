@@ -60,6 +60,15 @@ const update = z.object({
   update_id: z.number().int().nonnegative(),
   message: message.optional(),
   edited_message: z.unknown().optional(),
+  /** A button press on an approval request (change add-approval-inbox D11). */
+  callback_query: z
+    .object({
+      id: z.string().max(100),
+      from: user,
+      data: z.string().max(64).optional(),
+      message: z.object({ message_id: z.number().int(), chat }).optional(),
+    })
+    .optional(),
   my_chat_member: z
     .object({
       chat,
@@ -110,6 +119,16 @@ export type ParsedUpdate =
       readonly updateId: number;
       readonly fromChatId: string;
       readonly toChatId: string;
+    }
+  | {
+      readonly kind: 'callback';
+      readonly updateId: number;
+      readonly callbackId: string;
+      readonly from: TelegramSender;
+      /** The message carrying the button; null when Telegram no longer has it. */
+      readonly chat: TelegramChat | null;
+      readonly messageId: string | null;
+      readonly data: string;
     };
 
 export function parseTelegramUpdate(raw: unknown, bot: BotIdentity): ParsedUpdate {
@@ -119,6 +138,18 @@ export function parseTelegramUpdate(raw: unknown, bot: BotIdentity): ParsedUpdat
     return { kind: 'ignore', updateId: typeof id === 'number' ? id : null, reason: 'invalid' };
   }
   const value = parsed.data;
+  if (value.callback_query) {
+    const query = value.callback_query;
+    return {
+      kind: 'callback',
+      updateId: value.update_id,
+      callbackId: query.id,
+      from: toSender(query.from),
+      chat: query.message ? toChat(query.message.chat) : null,
+      messageId: query.message ? String(query.message.message_id) : null,
+      data: query.data ?? '',
+    };
+  }
   if (value.my_chat_member) {
     const member = value.my_chat_member;
     if (member.new_chat_member.user.id !== bot.id || member.chat.type === 'channel') {

@@ -55,6 +55,7 @@ const ROW_ACTIONS: Record<string, ReadonlyArray<readonly [Action, CellReader]>> 
   ],
   'Giao / gỡ skill cho worker': [['skill.assign', plain]],
   'Giao việc cho worker': [['task.assign', plain]],
+  'Sửa quy tắc duyệt của worker (#185)': [['approvalRule.manage', plain]],
   'Kết nối kênh chat, connector': [['channel.connect', plain]],
   'Ghép / gỡ tài khoản chat của mình (#149)': [['channel.link', plain]],
   'Nạp credit, xem sao kê': [

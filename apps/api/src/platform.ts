@@ -1,5 +1,5 @@
 import { grantTrial, type Notifier } from '@dw/billing';
-import { createBudgetAlerter } from '@dw/channels';
+import { createBudgetAlerter, createTelegramChannel } from '@dw/channels';
 import {
   type CoalesceWindow,
   DEFAULT_COALESCE_WINDOW,
@@ -8,7 +8,7 @@ import {
 } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { type Database, memberForUser, messageById, recordAudit, withCompany } from '@dw/db';
-import type { ChannelQueue, TaskQueue } from '@dw/db/queue';
+import type { ApprovalQueue, ChannelQueue, TaskQueue } from '@dw/db/queue';
 import {
   createProviderKeyStore,
   type KeyCheck,
@@ -27,6 +27,7 @@ import {
   readSessionUser,
 } from './auth/index.ts';
 import { createReplyThrottle } from './channels/webhook.ts';
+import { withApprovalCard } from './chat/approval-cards.ts';
 import { createChatHub } from './chat/hub.ts';
 import { type ApiConfig, googleCredentials } from './config.ts';
 import { emailNotifier } from './credit/notifier.ts';
@@ -64,6 +65,10 @@ export type PlatformOptions = {
   readonly chatRecheckMs?: number;
   /** Chat-app jobs: pg-boss in production, a recording queue in tests (add-channel-telegram). */
   readonly channelQueue: ChannelQueue;
+  /** Approval jobs: pg-boss in production, a recording queue in tests (add-approval-inbox). */
+  readonly approvalQueue: ApprovalQueue;
+  /** DEMO_ACTIONS (staging only): the test action is listed in approval rules. */
+  readonly demoActions?: boolean;
   /** PUBLIC_BASE_URL and TELEGRAM_API_ROOT (design D3, D13). */
   readonly channels?: {
     readonly publicBaseUrl?: string;
@@ -144,11 +149,17 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
       onQueueError,
       hub: createChatHub({
         readMessage: (companyId, messageId) =>
-          withCompany(database, companyId, (tx) => messageById(tx, messageId)),
+          withCompany(database, companyId, async (tx) =>
+            withApprovalCard(tx, await messageById(tx, messageId)),
+          ),
         onError: (error) =>
           options.logger.error({ error: describeError(error) }, 'chat push failed'),
       }),
       recheckMs: options.chatRecheckMs,
+    },
+    approvalsConfig: {
+      queue: options.approvalQueue,
+      demoActions: options.demoActions ?? false,
     },
     channelsConfig: {
       secrets,
@@ -166,6 +177,13 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
         now: options.now,
         onBudgetExhausted,
         onQueueError,
+        approvals: options.approvalQueue,
+        telegram: createTelegramChannel({
+          database,
+          secrets,
+          apiRoot: options.channels?.telegramApiRoot ?? 'https://api.telegram.org',
+          logger: options.logger,
+        }),
       },
     },
     resolveContext: async (headers) => {

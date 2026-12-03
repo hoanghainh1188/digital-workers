@@ -12,7 +12,8 @@
     "./member-rules": "./src/access/member-rules.ts",
     "./workers": "./src/workers/index.ts",
     "./skills": "./src/skills/index.ts",
-    "./runtime": "./src/runtime/index.ts"
+    "./runtime": "./src/runtime/index.ts",
+    "./approvals": "./src/approvals/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

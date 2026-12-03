@@ -31,12 +31,20 @@ export const taskStatus = pgEnum('task_status', [
   'collecting',
   'queued',
   'running',
+  /** Stopped before an action that needs approval (change add-approval-inbox D5). */
+  'waiting_approval',
   'succeeded',
   'failed',
   'stopped',
   'cancelled',
 ]);
-export const taskMessageRole = pgEnum('task_message_role', ['user', 'worker', 'notice']);
+/** `approval`: the approval card in web chat (change add-approval-inbox D8). */
+export const taskMessageRole = pgEnum('task_message_role', [
+  'user',
+  'worker',
+  'notice',
+  'approval',
+]);
 /** Where a conversation lives (change add-channel-telegram, design D4). */
 export const conversationKind = pgEnum('chat_conversation_kind', ['web', 'telegram', 'zalo']);
 /** Whether a message reached the chat app (design D1a, 0.2 #159). NULL for web / user rows. */
@@ -59,6 +67,9 @@ export const STOP_REASONS = [
   'worker_offboarded',
   'worker_unavailable',
   'no_access',
+  /** Change add-approval-inbox D5: the Approval was rejected / not decided within 72 hours. */
+  'approval_rejected',
+  'approval_expired',
 ] as const;
 export type StopReason = (typeof STOP_REASONS)[number];
 
@@ -227,6 +238,8 @@ export const taskMessages = pgTable(
     /** Set by the web for messages it sends, so a resend is recognised (0.2 #135). */
     clientMessageId: uuid('client_message_id'),
     content: text('content').notNull(),
+    /** The approval card of a `approval` message (change add-approval-inbox D8). */
+    approvalId: uuid('approval_id'),
     /** Who wrote a `user` message in a group conversation (design D10). */
     senderMemberId: uuid('sender_member_id'),
     /** The chat app's message id: replies and "reply to the bot" detection (design D6). */
@@ -277,6 +290,8 @@ export const taskMessages = pgTable(
       'task_messages_delivery_only_outgoing',
       sql`${table.deliveryStatus} IS NULL OR ${table.role} <> 'user'`,
     ),
+    // No foreign key to approvals here (it would import approvals.ts into tasks.ts in a cycle):
+    // migration 0012 adds task_messages_company_approval_fk in SQL.
     check('task_messages_content_length', sql`char_length(${table.content}) BETWEEN 1 AND 8000`),
     check(
       'task_messages_client_id_only_user',
