@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api } from './api.ts';
+import type { ApprovalStatus } from './approvals.ts';
 
 /** Web chat data layer (change add-webchat-ui, design D1, D4, D5). */
 
@@ -7,7 +8,7 @@ import { api } from './api.ts';
 export interface ChatMessage {
   readonly id: string;
   readonly seq: number;
-  readonly role: 'user' | 'worker' | 'notice';
+  readonly role: 'user' | 'worker' | 'notice' | 'approval';
   readonly content: string;
   readonly createdAt: string;
   readonly taskId: string | null;
@@ -15,6 +16,15 @@ export interface ChatMessage {
   readonly clientMessageId: string | null;
   /** Colour of a notice, decided by the server (0.2 #166); null for other roles. */
   readonly noticeKind: 'stop' | 'warn' | null;
+  /** `approval` cards only (change add-approval-inbox 8.3): state and the viewer's right. */
+  readonly approval?: ChatApprovalCard | null;
+}
+
+export interface ChatApprovalCard {
+  readonly id: string;
+  readonly code: string;
+  readonly status: ApprovalStatus;
+  readonly canDecide: boolean;
 }
 
 export interface ChatConversation {

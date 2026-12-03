@@ -51,20 +51,20 @@
 
 ## 7. Giao diện — hộp duyệt (`apps/web`)
 
-- [ ] 7.1 `lib/approvals.ts` (TanStack Query, refetch 30 giây + khi focus), `i18n/approvals.vi.ts`; mục "Hộp duyệt việc" + số việc chờ ở `AppShell`. Kiểm: unit test hook; số hiện khi > 0.
-- [ ] 7.2 Trang `/approvals` và `/approvals/$id` theo `approval-inbox.html`: ba danh sách, trống, chi tiết (vì sao cần duyệt, việc được giao, nội dung, thanh hạn 72 giờ có vạch 24 giờ, lịch sử), người không có quyền, đã xử lý ở nơi khác, quá hạn. Kiểm: Playwright theo kịch bản spec `approval-inbox`.
-- [ ] 7.3 Nút Từ chối (hộp thoại lý do không bắt buộc), Sửa (trường `editable`, đếm chỗ sửa, Bỏ sửa, Đồng ý bản đã sửa), Đồng ý (câu "không lấy lại được"). Ẩn Sửa khi đã có nhóm đồng ý (#193). Kiểm: Playwright — sửa rồi đồng ý → `approved_payload` là bản sửa; bản sửa vượt ngưỡng hiện lỗi 409; `Approval` hai nhóm sau khi nhóm đầu đồng ý → không có nút Sửa.
+- [x] 7.1 `lib/approvals.ts` (TanStack Query, refetch 30 giây + khi focus), `i18n/approvals.vi.ts`; mục "Hộp duyệt việc" + số việc chờ ở `AppShell`. Kiểm: unit test hook; số hiện khi > 0.
+- [x] 7.2 Trang `/approvals` và `/approvals/$id` theo `approval-inbox.html`: ba danh sách, trống, chi tiết (vì sao cần duyệt, việc được giao, nội dung, thanh hạn 72 giờ có vạch 24 giờ, lịch sử), người không có quyền, đã xử lý ở nơi khác, quá hạn. Kiểm: Playwright theo kịch bản spec `approval-inbox`.
+- [x] 7.3 Nút Từ chối (hộp thoại lý do không bắt buộc), Sửa (trường `editable`, đếm chỗ sửa, Bỏ sửa, Đồng ý bản đã sửa), Đồng ý (câu "không lấy lại được"). Ẩn Sửa khi đã có nhóm đồng ý (#193). Kiểm: Playwright — sửa rồi đồng ý → `approved_payload` là bản sửa; bản sửa vượt ngưỡng hiện lỗi 409; `Approval` hai nhóm sau khi nhóm đầu đồng ý → không có nút Sửa.
 
 ## 8. Giao diện — quy tắc và web chat
 
-- [ ] 8.1 Tab "Quy tắc duyệt" trên `worker-profile` (`?tab=rules`): danh sách câu, nhãn Bắt buộc, banner Nháp / Thử việc, "Duyệt diễn ra thế nào", trạng thái trống khi chưa có hành động; Nhân viên chỉ xem. Kiểm: Playwright theo vai trò.
-- [ ] 8.2 Hộp thoại Thêm / Sửa quy tắc: ba ô (hành động / điều kiện / người duyệt), câu xem trước, Bắt buộc chỉ cho điều kiện được thu hẹp, không có nút xoá. Kiểm: Playwright thêm quy tắc ngưỡng → câu hiện đúng.
-- [ ] 8.3 Thẻ duyệt trong web chat (`components/chat`): mã, tóm tắt, nút khi `canDecide`, Sửa mở `/approvals/$id`, cập nhật qua WebSocket. Kiểm: Playwright — người quản lý giao việc cho worker Thử việc (mô hình giả gọi `demo_send`) → thẻ → Đồng ý → câu "đã đồng ý".
+- [x] 8.1 Tab "Quy tắc duyệt" trên `worker-profile` (`?tab=rules`): danh sách câu, nhãn Bắt buộc, banner Nháp / Thử việc, "Duyệt diễn ra thế nào", trạng thái trống khi chưa có hành động; Nhân viên chỉ xem. Kiểm: Playwright theo vai trò.
+- [x] 8.2 Hộp thoại Thêm / Sửa quy tắc: ba ô (hành động / điều kiện / người duyệt), câu xem trước, Bắt buộc chỉ cho điều kiện được thu hẹp, không có nút xoá. Kiểm: Playwright thêm quy tắc ngưỡng → câu hiện đúng.
+- [x] 8.3 Thẻ duyệt trong web chat (`components/chat`): mã, tóm tắt, nút khi `canDecide`, Sửa mở `/approvals/$id`, cập nhật qua WebSocket. Kiểm: Playwright — người quản lý giao việc cho worker Thử việc (mô hình giả gọi `demo_send`) → thẻ → Đồng ý → câu "đã đồng ý".
 
 ## 9. Kiểm tra toàn bộ
 
-- [ ] 9.1 `pnpm lint && pnpm typecheck && pnpm test && pnpm test:int && pnpm e2e` xanh; `openspec validate add-approval-inbox --strict` hợp lệ.
-- [ ] 9.2 Ảnh chụp 320 / 768 / 1024 / 1440 cho `/approvals` và tab quy tắc; axe không có lỗi nghiêm trọng; không tràn ngang. Kiểm: Playwright snapshot + `@axe-core/playwright`.
+- [x] 9.1 `pnpm lint && pnpm typecheck && pnpm test && pnpm test:int && pnpm e2e` xanh; `openspec validate add-approval-inbox --strict` hợp lệ.
+- [x] 9.2 Ảnh chụp 320 / 768 / 1024 / 1440 cho `/approvals` và tab quy tắc; axe không có lỗi nghiêm trọng; không tràn ngang. Kiểm: Playwright snapshot + `@axe-core/playwright`.
 
 ## Workflow follow-up
 

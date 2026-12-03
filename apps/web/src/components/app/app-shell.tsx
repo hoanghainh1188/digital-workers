@@ -1,5 +1,5 @@
 import { can } from '@dw/core/permissions';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   BookOpenCheck,
@@ -7,6 +7,7 @@ import {
   Building2,
   CircleDollarSign,
   House,
+  Inbox,
   LogOut,
   MessageSquare,
   Users,
@@ -17,7 +18,8 @@ import { initials } from '@/components/ui/avatar';
 import { RoleBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
-import { t } from '@/i18n/t';
+import { t, tf } from '@/i18n/t';
+import { approvalCountQuery } from '@/lib/approvals';
 import { authClient } from '@/lib/auth-client';
 import type { Me } from '@/lib/queries';
 import { meQuery } from '@/lib/queries';
@@ -104,6 +106,7 @@ export function AppShell({
             <MessageSquare aria-hidden="true" className="size-4.25 shrink-0" />
             <span className="max-[560px]:sr-only">{t('shell.nav.chat')}</span>
           </Link>
+          <ApprovalsLink />
           <Link to="/workers" className={navLinkClass} activeProps={{ className: navActiveClass }}>
             <Bot aria-hidden="true" className="size-4.25 shrink-0" />
             <span className="max-[560px]:sr-only">{t('shell.nav.orgChart')}</span>
@@ -175,6 +178,27 @@ export function AppShell({
         )}
       </div>
     </div>
+  );
+}
+
+/** "Hộp duyệt việc" with the number waiting for the viewer, shown when above 0 (spec approval-inbox). */
+function ApprovalsLink() {
+  const { data } = useQuery(approvalCountQuery);
+  const count = data?.count ?? 0;
+  return (
+    <Link to="/approvals" className={navLinkClass} activeProps={{ className: navActiveClass }}>
+      <Inbox aria-hidden="true" className="size-4.25 shrink-0" />
+      <span className="max-[560px]:sr-only">{t('shell.nav.approvals')}</span>
+      {count > 0 ? (
+        <span
+          data-testid="approvals-count"
+          className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-[0.6875rem] font-semibold text-primary-foreground tabular-nums max-[560px]:ml-0"
+        >
+          <span aria-hidden="true">{count > 99 ? '99+' : count}</span>
+          <span className="sr-only">{tf('shell.nav.approvals.count', { count })}</span>
+        </span>
+      ) : null}
+    </Link>
   );
 }
 

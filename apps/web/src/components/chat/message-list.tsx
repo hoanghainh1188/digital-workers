@@ -5,6 +5,7 @@ import { WorkerAvatar } from '@/components/workers/worker-badges';
 import { t, tf } from '@/i18n/t';
 import { type ChatMessage, dayLabel, groupByDay, type RosterWorker, vnTime } from '@/lib/chat';
 import type { PendingMessage } from '@/lib/chat-send';
+import { ApprovalCard } from './approval-card.tsx';
 import { WorkerText } from './message-text.tsx';
 
 /** "Near the bottom": new messages scroll into view only then (design D6). */
@@ -155,6 +156,9 @@ function Message({
         <span>{message.content}</span>
       </div>
     );
+  }
+  if (message.role === 'approval') {
+    return <ApprovalCard worker={worker} message={message} />;
   }
   if (message.role === 'worker') {
     return (

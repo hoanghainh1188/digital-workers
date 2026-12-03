@@ -16,7 +16,9 @@ import { NotFoundPage } from '@/components/app/not-found';
 import { PlatformShell } from '@/components/platform/platform-shell';
 import { Callout } from '@/components/ui/callout';
 import { t } from '@/i18n/t';
+import { INBOX_BOXES } from '@/lib/approvals';
 import { type Me, meQuery } from '@/lib/queries';
+import { ApprovalsPage } from '@/pages/approvals';
 import { ChatPage } from '@/pages/chat';
 import { CreditPage } from '@/pages/credit';
 import { DepartmentsPage } from '@/pages/departments';
@@ -165,13 +167,50 @@ const workersRoute = createRoute({
   },
 });
 
+/** The open tab lives in the URL: `?tab=rules` (task 8.1). */
 const workerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/workers/$id',
+  validateSearch: z.object({
+    tab: z.enum(['profile', 'skills', 'rules']).optional().catch(undefined),
+  }),
   beforeLoad: requireCompany,
   component: function WorkerRoute() {
     const { id } = workerRoute.useParams();
-    return <InApp render={(me) => <WorkerProfilePage key={id} me={me} id={id} />} />;
+    const { tab } = workerRoute.useSearch();
+    return (
+      <InApp
+        render={(me) => <WorkerProfilePage key={id} me={me} id={id} tab={tab ?? 'profile'} />}
+      />
+    );
+  },
+});
+
+/** Approval inbox (change add-approval-inbox, task 7.2): the box lives in the URL. */
+const approvalsSearch = z.object({
+  box: z.enum(INBOX_BOXES).optional().catch(undefined),
+});
+
+const approvalsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/approvals',
+  validateSearch: approvalsSearch,
+  beforeLoad: requireCompany,
+  component: function ApprovalsRoute() {
+    const { box } = approvalsRoute.useSearch();
+    return <InApp render={(me) => <ApprovalsPage me={me} box={box ?? 'to_me'} />} />;
+  },
+});
+
+const approvalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/approvals/$id',
+  validateSearch: approvalsSearch,
+  beforeLoad: requireCompany,
+  component: function ApprovalRoute() {
+    const { id } = approvalRoute.useParams();
+    const { box } = approvalRoute.useSearch();
+    return <InApp render={(me) => <ApprovalsPage me={me} box={box ?? 'to_me'} id={id} />} />;
   },
 });
 
@@ -386,6 +425,8 @@ const routeTree = rootRoute.addChildren([
   workerRoute,
   chatRoute,
   chatWorkerRoute,
+  approvalsRoute,
+  approvalRoute,
   skillsRoute,
   skillRoute,
   skillEditRoute,

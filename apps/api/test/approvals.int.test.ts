@@ -403,6 +403,7 @@ describe('approvals API (add-approval-inbox group 6)', () => {
       expect(JSON.stringify(await auditEventsOf(harness, a.companyId))).not.toContain('gọi điện');
       const done = (await call(app(), 'GET', '/api/approvals?box=done', a.member.cookie)).json();
       expect(done.items.map((row: { id: string }) => row.id)).toContain(approval.id);
+      expect(done.items.find((row: { id: string }) => row.id === approval.id).edited).toBe(false);
     });
 
     it('an edit of a field that is not editable → 400', async () => {
