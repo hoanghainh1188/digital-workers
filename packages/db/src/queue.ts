@@ -17,6 +17,8 @@ export const QUEUE_NAMES = {
   channel: 'channel.work',
   /** Sends stored `pending` messages; never retried, so nothing is sent twice (D1a). */
   deliver: 'channel.deliver',
+  /** Approvals (change add-approval-inbox D6–D8): notify approvers, execute, sync messages. */
+  approval: 'approval.work',
 } as const;
 
 /**
@@ -58,6 +60,22 @@ export const deliverJobSchema = z.strictObject({
 });
 export type DeliverJob = z.infer<typeof deliverJobSchema>;
 
+/**
+ * Approval jobs carry ids only (design D6–D8). `execute` runs the action at most once (a
+ * conditional `approved → executing`), so a retried job is harmless; `notify` records each
+ * notice once per person; `sync` only edits what was sent.
+ */
+export const approvalJobSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('notify'), companyId: uuid, approvalId: uuid }),
+  z.strictObject({ kind: z.literal('execute'), companyId: uuid, approvalId: uuid }),
+  z.strictObject({ kind: z.literal('sync'), companyId: uuid, approvalId: uuid }),
+]);
+export type ApprovalJob = z.infer<typeof approvalJobSchema>;
+
+export interface ApprovalQueue {
+  readonly send: (job: ApprovalJob, options?: SendOptions) => Promise<void>;
+}
+
 export interface SendOptions {
   /** Enqueue inside this transaction: rolled back with it (0.2 #161). */
   readonly tx?: CompanyTx;
@@ -85,6 +103,7 @@ export interface QueueHandle {
   readonly boss: PgBoss;
   readonly queue: TaskQueue;
   readonly channels: ChannelQueue;
+  readonly approvals: ApprovalQueue;
   /** Stops fetching, waits up to `timeoutMs` for running handlers (design D9). */
   readonly stop: (timeoutMs: number) => Promise<void>;
 }
@@ -126,6 +145,11 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
     retryBackoff: true,
   });
   await ensureQueue(boss, QUEUE_NAMES.deliver, { retryLimit: 0 });
+  await ensureQueue(boss, QUEUE_NAMES.approval, {
+    retryLimit: 3,
+    retryDelay: 5,
+    retryBackoff: true,
+  });
 
   const queue: TaskQueue = {
     sendStart: async (job, afterMs, sendOptions) => {
@@ -152,10 +176,16 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
       await boss.send(QUEUE_NAMES.deliver, deliverJobSchema.parse(job), dbOption(sendOptions));
     },
   };
+  const approvals: ApprovalQueue = {
+    send: async (job, sendOptions) => {
+      await boss.send(QUEUE_NAMES.approval, approvalJobSchema.parse(job), dbOption(sendOptions));
+    },
+  };
   return Object.freeze({
     boss,
     queue,
     channels,
+    approvals,
     stop: (timeoutMs: number) => boss.stop({ graceful: true, timeout: timeoutMs }),
   });
 }
@@ -209,6 +239,17 @@ export function createRecordingChannelQueue(): ChannelQueue & {
   };
 }
 
+/** An approval queue that records jobs, for tests that do not run pg-boss. */
+export function createRecordingApprovalQueue(): ApprovalQueue & { readonly jobs: ApprovalJob[] } {
+  const jobs: ApprovalJob[] = [];
+  return {
+    jobs,
+    send: async (job) => {
+      jobs.push(approvalJobSchema.parse(job));
+    },
+  };
+}
+
 /** A queue that records jobs, for tests that do not run pg-boss. */
 export function createRecordingQueue(): TaskQueue & {
   readonly starts: Array<{ job: TaskJob; afterMs: number }>;
@@ -236,6 +277,7 @@ export function createRecordingQueue(): TaskQueue & {
 export function startQueueInBackground(options: QueueOptions & { readonly retryMs?: number }): {
   readonly queue: TaskQueue;
   readonly channels: ChannelQueue;
+  readonly approvals: ApprovalQueue;
   readonly stop: (timeoutMs: number) => Promise<void>;
 } {
   let handle: QueueHandle | null = null;
@@ -268,6 +310,9 @@ export function startQueueInBackground(options: QueueOptions & { readonly retryM
     channels: {
       send: (job, sendOptions) => started().channels.send(job, sendOptions),
       deliver: (job, sendOptions) => started().channels.deliver(job, sendOptions),
+    },
+    approvals: {
+      send: (job, sendOptions) => started().approvals.send(job, sendOptions),
     },
     stop: async (timeoutMs) => {
       stopped = true;

@@ -12,6 +12,7 @@ import {
 import type { TaskQueue } from '@dw/db/queue';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { withApprovalCards } from '../chat/approval-cards.ts';
 import { messageView } from '../chat/hub.ts';
 import { chatWorkers, chatWorkersResponse } from '../chat/roster.ts';
 import { perKeyLimit, type RequestLimit } from '../plugins/request-guards.ts';
@@ -41,7 +42,7 @@ const message = z.strictObject({
   id: z.uuid(),
   /** Order within the conversation: sort by this, not by createdAt. */
   seq: z.number().int(),
-  role: z.enum(['user', 'worker', 'notice']),
+  role: z.enum(['user', 'worker', 'notice', 'approval']),
   content: z.string(),
   createdAt: z.string(),
   taskId: z.uuid().nullable(),
@@ -49,6 +50,15 @@ const message = z.strictObject({
   clientMessageId: z.string().nullable(),
   /** Colour of a notice (design D1, 0.2 #166); null for user / worker messages. */
   noticeKind: z.enum(['stop', 'warn']).nullable(),
+  /** `approval` cards only (change add-approval-inbox 6.4): buttons when `canDecide`. */
+  approval: z
+    .strictObject({
+      id: z.uuid(),
+      code: z.string(),
+      status: z.string(),
+      canDecide: z.boolean(),
+    })
+    .nullable(),
 });
 const conversation = z.strictObject({
   id: z.uuid(),
@@ -180,11 +190,15 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
       const row = await ownConversation(request, reply, request.params.id);
       if (!row) return reply;
       const { member } = companyContext(request);
-      const list = await withCompany(database, member.companyId, (tx) =>
-        listMessages(tx, row.id, {
-          afterId: request.query.after ?? null,
-          limit: request.query.limit,
-        }),
+      const list = await withCompany(database, member.companyId, async (tx) =>
+        withApprovalCards(
+          tx,
+          await listMessages(tx, row.id, {
+            afterId: request.query.after ?? null,
+            limit: request.query.limit,
+          }),
+          member.memberId,
+        ),
       );
       return { messages: list.map(messageView) };
     },

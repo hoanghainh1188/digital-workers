@@ -32,6 +32,25 @@ const encryptionKey = z
   })
   .transform((value) => Buffer.from(value, 'base64'));
 
+/**
+ * `DEMO_ACTIONS=1` turns on the test action "Gửi tin thử ra ngoài" (change add-approval-inbox
+ * D1, 0.2 #189). Staging only: `demoActionsGuard` refuses it in production.
+ */
+const demoActions = z
+  .enum(['0', '1', ''])
+  .default('0')
+  .transform((value) => value === '1');
+
+/** Adds a config issue when DEMO_ACTIONS is on in production (the process must not start). */
+export function demoActionsGuard(
+  config: { NODE_ENV: string; DEMO_ACTIONS: boolean },
+  ctx: z.RefinementCtx,
+): void {
+  if (config.NODE_ENV === 'production' && config.DEMO_ACTIONS) {
+    ctx.addIssue({ code: 'custom', path: ['DEMO_ACTIONS'], message: 'not allowed in production' });
+  }
+}
+
 /** Reusable environment field schemas shared by every process. */
 export const envFields = {
   encryptionKey,
@@ -42,4 +61,5 @@ export const envFields = {
   nodeEnv: z.enum(['development', 'test', 'production']).default('development'),
   /** Telegram Bot API root; tests point it at the fake Bot API (add-channel-telegram D13). */
   telegramApiRoot: z.url({ protocol: /^https?$/ }).default('https://api.telegram.org'),
+  demoActions,
 } as const;

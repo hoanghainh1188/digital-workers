@@ -30,6 +30,8 @@ const platform = createPlatform({
   logger,
   chatQueue: queue.queue,
   channelQueue: queue.channels,
+  approvalQueue: queue.approvals,
+  demoActions: config.DEMO_ACTIONS,
   channels: { publicBaseUrl: config.PUBLIC_BASE_URL, telegramApiRoot: config.TELEGRAM_API_ROOT },
 });
 // Runner → api events for web chat (design D3): one dedicated LISTEN connection.

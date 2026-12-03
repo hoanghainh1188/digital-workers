@@ -1,12 +1,9 @@
 import type { Provider } from '@dw/billing';
+import { type ChannelAdapter, type ChannelKind, type IntakeWorker, readIntake } from '@dw/channels';
 import {
-  type ChannelAdapter,
-  type ChannelKind,
-  type ChannelTarget,
-  type IntakeWorker,
-  readIntake,
-} from '@dw/channels';
-import {
+  type ActionDefinition,
+  APPROVAL_TEXTS,
+  actionByKey,
   buildSystemPrompt,
   CHANNEL_TEXTS,
   type CoalesceWindow,
@@ -14,9 +11,9 @@ import {
   noticeText,
   type TaskLimits,
   type Visibility,
+  wrapData,
 } from '@dw/core';
 import {
-  type ConversationRow,
   claimTask,
   closeWindowIfDue,
   conversationById,
@@ -29,14 +26,19 @@ import {
   lockConversation,
   memberName,
   nextRunnable,
+  pendingApprovalsOfConversation,
   type StopReason,
   type TaskRow,
   taskById,
   tasksNeedingAttention,
   withCompany,
+  workerApprovalFacts,
 } from '@dw/db';
-import type { TaskJob, TaskQueue } from '@dw/db/queue';
+import type { ApprovalQueue, TaskJob, TaskQueue } from '@dw/db/queue';
 import type { Gateway } from '@dw/llm';
+import { approversNamed, summaryOf } from './approval-view.ts';
+import { createRouter, type Route } from './routing.ts';
+import { actionToolSet } from './runtime/action-tools.ts';
 import { loadTaskContext } from './runtime/context.ts';
 import { type LoopLogger, runLoop } from './runtime/loop.ts';
 import { toModelMessages } from './runtime/messages.ts';
@@ -69,6 +71,14 @@ export interface TaskHandlerDeps {
   readonly lostAfterSeconds?: number;
   readonly orphanAfterSeconds?: number;
   readonly now?: () => number;
+  /**
+   * Action tools and the approval queue (change add-approval-inbox D5). Without them the worker
+   * has read-only tools only, as before change 7.
+   */
+  readonly approvals?: {
+    readonly actions: readonly ActionDefinition[];
+    readonly queue: ApprovalQueue;
+  };
 }
 
 export interface TaskHandlers {
@@ -100,31 +110,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
   const now = deps.now ?? Date.now;
   const heartbeatMs = deps.heartbeatMs ?? 15_000;
 
-  interface Route {
-    readonly adapter: ChannelAdapter;
-    readonly target: ChannelTarget;
-    readonly conversation: ConversationRow | null;
-  }
-
-  /** The adapter and target of a Task's conversation, by the conversation's kind (D1). */
-  async function route(task: TaskRow): Promise<Route> {
-    const conversation = task.conversationId
-      ? await withCompany(deps.database, task.companyId, (tx) =>
-          conversationById(tx, task.conversationId ?? ''),
-        )
-      : null;
-    const adapter = (conversation && deps.channels?.[conversation.kind]) || deps.channel;
-    return {
-      adapter,
-      conversation,
-      target: {
-        kind: adapter.kind,
-        companyId: task.companyId,
-        workerId: task.workerId,
-        chatExternalId: task.conversationId ?? '',
-      },
-    };
-  }
+  const route = createRouter(deps);
 
   /** Sends the next queued Task of the conversation, if it may start now (design D2). */
   async function dispatchNext(companyId: string, conversationId: string | null): Promise<void> {
@@ -218,16 +204,31 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           companyId: task.companyId,
           workerId: task.workerId,
           taskId: task.id,
-          system: buildSystemPrompt(context.profile, context.summaries, promptAt),
+          system: await systemWithPending(
+            task,
+            buildSystemPrompt(context.profile, context.summaries, promptAt),
+          ),
           messages: toModelMessages(
             context.history,
             context.taskMessages,
             group ? { requesterMemberId: task.requestedByMemberId } : undefined,
           ),
           skills: context.skills,
-          tools: group ? groupToolSet() : skillToolSet(),
+          tools: {
+            ...(group ? groupToolSet() : skillToolSet()),
+            ...actionToolSet(deps.approvals?.actions ?? []),
+          },
           group,
           startedAtMs,
+          actions: deps.approvals?.actions ?? [],
+          ...(deps.approvals
+            ? {
+                actionContext: {
+                  assignerMemberId: task.requestedByMemberId,
+                  queue: deps.approvals.queue,
+                },
+              }
+            : {}),
         },
       );
       stopTyping();
@@ -235,6 +236,13 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       const replyTo = context.taskMessages.at(-1)?.externalMessageId ?? undefined;
       if (result.kind === 'lost') {
         deps.logger.warn({ companyId: task.companyId, taskId: task.id }, 'task ended elsewhere');
+      } else if (result.kind === 'waiting') {
+        await waiting(
+          task,
+          result.approval.groups.map((group) => group.approver),
+          name,
+          replyTo,
+        );
       } else if (result.kind === 'answer' && result.text.trim()) {
         await end(task, 'succeeded', null, result.text.trim(), 'worker', '', {
           visibility: result.visibility,
@@ -326,6 +334,57 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       deps.logger.error({ taskId: task.id, error: describe(error) }, 'reply not sent');
     }
     await dispatchNext(task.companyId, task.conversationId);
+  }
+
+  /**
+   * The Task stopped before an action that needs approval (change add-approval-inbox D5): it
+   * stays `waiting_approval` (set with the Approval), the assigner hears who must approve —
+   * never the content, also in a group — and the next Task of the conversation may start.
+   */
+  async function waiting(
+    task: TaskRow,
+    approvers: Parameters<typeof approversNamed>[1],
+    workerName: string,
+    replyTo: string | undefined,
+  ): Promise<void> {
+    deps.logger.info({ companyId: task.companyId, taskId: task.id }, 'task waiting for approval');
+    try {
+      const names = await withCompany(deps.database, task.companyId, async (tx) => {
+        const facts = await workerApprovalFacts(tx, task.workerId);
+        return facts ? approversNamed(tx, approvers, facts) : '';
+      });
+      const where = await route(task);
+      await where.adapter.send(where.target, {
+        text: APPROVAL_TEXTS.waiting(names, workerName),
+        role: 'notice',
+        taskId: task.id,
+        ...(where.conversation?.chatGroupId && replyTo ? { replyToExternalId: replyTo } : {}),
+      });
+    } catch (error) {
+      deps.logger.error({ taskId: task.id, error: describe(error) }, 'waiting notice not sent');
+    }
+    await dispatchNext(task.companyId, task.conversationId);
+  }
+
+  /**
+   * The approvals still pending in this conversation, as data (0.2 #194): the model can answer
+   * "đang chờ duyệt K7Q2" instead of asking again. Code-side dedupe stays the real guard.
+   */
+  async function systemWithPending(task: TaskRow, system: string): Promise<string> {
+    const requester = task.requestedByMemberId;
+    if (!deps.approvals || !task.conversationId || !requester) return system;
+    const found = await withCompany(deps.database, task.companyId, async (tx) => ({
+      pending: await pendingApprovalsOfConversation(tx, task.conversationId ?? '', requester),
+      group: Boolean((await conversationById(tx, task.conversationId ?? ''))?.chatGroupId),
+    }));
+    if (found.pending.length === 0) return system;
+    // In a group the answer may be seen by everyone: the code and kind of action only.
+    const lines = found.pending.map((row) =>
+      found.group
+        ? `${row.code} · ${actionByKey(row.actionKey)?.label ?? row.actionKey}`
+        : `${row.code} · ${summaryOf(row).replace(/\n/g, ' ')}`,
+    );
+    return `${system}\n\n${APPROVAL_TEXTS.waitingData}\n${wrapData('approvals:pending', lines.join('\n'))}`;
   }
 
   /**

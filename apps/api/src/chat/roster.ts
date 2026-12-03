@@ -14,7 +14,7 @@ import { z } from 'zod';
 
 const lastMessage = z.strictObject({
   content: z.string(),
-  role: z.enum(['user', 'worker', 'notice']),
+  role: z.enum(['user', 'worker', 'notice', 'approval']),
   createdAt: z.string(),
 });
 

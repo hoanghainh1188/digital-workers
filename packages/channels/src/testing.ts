@@ -1,8 +1,21 @@
-import type { ChannelAdapter, ChannelTarget, OutgoingMessage } from './types.ts';
+import type {
+  ApprovalCard,
+  ApprovalDestination,
+  ChannelAdapter,
+  ChannelTarget,
+  OutgoingMessage,
+} from './types.ts';
 
 export type RecordedSend =
   | { readonly type: 'send'; readonly target: ChannelTarget; readonly message: OutgoingMessage }
-  | { readonly type: 'typing'; readonly target: ChannelTarget };
+  | { readonly type: 'typing'; readonly target: ChannelTarget }
+  | { readonly type: 'approval'; readonly to: ApprovalDestination; readonly card: ApprovalCard }
+  | {
+      readonly type: 'approval_update';
+      readonly to: ApprovalDestination;
+      readonly externalId: string;
+      readonly card: ApprovalCard;
+    };
 
 /** A channel that records every send and typing call, in order (tests only). */
 export function createFakeChannel(
@@ -22,6 +35,15 @@ export function createFakeChannel(
     },
     sendTyping: async (target) => {
       sent.push({ type: 'typing', target });
+    },
+    sendApproval: async (to, card) => {
+      sent.push({ type: 'approval', to, card });
+      counter += 1;
+      return { delivered: true, externalId: `fake-${counter}` };
+    },
+    updateApproval: async (to, externalId, card) => {
+      sent.push({ type: 'approval_update', to, externalId, card });
+      return true;
     },
   };
 }

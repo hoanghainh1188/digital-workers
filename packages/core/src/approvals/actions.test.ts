@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ACTION_CATALOG,
+  actionByKey,
+  actionByToolName,
+  demoSend,
+  MAX_SUMMARY_LENGTH,
+  workerActions,
+} from './actions.ts';
+
+describe('action catalog (add-approval-inbox 3.1)', () => {
+  it('has demo.send only when DEMO_ACTIONS is on', () => {
+    expect(workerActions({ demo: false })).toEqual([]);
+    expect(workerActions({ demo: true }).map((action) => action.key)).toEqual(['demo.send']);
+    expect(actionByKey('demo.send')?.toolName).toBe('demo_send');
+    expect(actionByToolName(ACTION_CATALOG, 'load_skill')).toBeNull();
+  });
+
+  it('declares demo.send as a high-risk send-out action (#010, #189)', () => {
+    expect(demoSend.risk).toBe('high');
+    expect(demoSend.conditions).toEqual(['always', 'external_recipient', 'amount_gt']);
+    expect(demoSend.mandatoryConditions).toEqual(['always', 'external_recipient']);
+    expect(demoSend.editable).toEqual(['subject', 'body', 'amountVnd']);
+  });
+
+  it('accepts valid parameters and refuses a bad address, long subject or fractional amount', () => {
+    const valid = {
+      to: 'minhphat.dl@gmail.com',
+      subject: 'Báo giá',
+      body: 'Gửi anh',
+      amountVnd: 1,
+    };
+    expect(demoSend.params.safeParse(valid).success).toBe(true);
+    expect(demoSend.params.safeParse({ ...valid, to: 'anh Phát' }).success).toBe(false);
+    expect(demoSend.params.safeParse({ ...valid, subject: 'x'.repeat(201) }).success).toBe(false);
+    expect(demoSend.params.safeParse({ ...valid, amountVnd: 1.5 }).success).toBe(false);
+    expect(demoSend.params.safeParse({ ...valid, extra: 1 }).success).toBe(false);
+  });
+
+  it('summarises in at most 600 characters', () => {
+    const summary = demoSend.summarize({
+      to: 'a@b.vn',
+      subject: 'Báo giá',
+      body: 'x'.repeat(5000),
+      amountVnd: 285_000,
+    });
+    expect(summary.length).toBeLessThanOrEqual(MAX_SUMMARY_LENGTH);
+    expect(summary).toContain('285.000đ');
+    expect(summary).toContain('a@b.vn');
+  });
+
+  it('sends nothing: execute only reports a test result', async () => {
+    await expect(demoSend.execute({ to: 'a@b.vn', subject: 's', body: 'b' })).resolves.toEqual({
+      ok: true,
+      text: 'đã gửi (thử)',
+    });
+  });
+});

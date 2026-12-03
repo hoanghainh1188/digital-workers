@@ -1,6 +1,6 @@
 import { can, departmentInput, departmentPatchInput } from '@dw/core';
 import { type Database, withCompany } from '@dw/db';
-import type { ChannelQueue } from '@dw/db/queue';
+import type { ApprovalQueue, ChannelQueue } from '@dw/db/queue';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -20,6 +20,11 @@ export type OrgRouteDeps = {
   readonly audit: AuditWriter;
   /** Chat-app jobs (change add-channel-telegram): offboarding makes bots leave groups. */
   readonly channelsConfig?: { readonly queue: ChannelQueue };
+  /**
+   * Approvals (change add-approval-inbox): decisions enqueue execute / sync jobs; suspending a
+   * worker cancels its pending approvals. `demoActions` = DEMO_ACTIONS (staging only).
+   */
+  readonly approvalsConfig?: { readonly queue: ApprovalQueue; readonly demoActions: boolean };
 };
 
 const idParams = z.object({ id: z.string() });

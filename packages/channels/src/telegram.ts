@@ -12,8 +12,15 @@ import {
   withCompany,
 } from '@dw/db';
 import { Api, GrammyError, HttpError } from 'grammy';
+import { approvalKeyboard } from './approval-buttons.ts';
 import { splitText } from './split-text.ts';
-import type { ChannelAdapter, ChannelTarget, OutgoingMessage } from './types.ts';
+import type {
+  ApprovalCard,
+  ApprovalDestination,
+  ChannelAdapter,
+  ChannelTarget,
+  OutgoingMessage,
+} from './types.ts';
 
 /**
  * Telegram adapter (change add-channel-telegram design D1, D1a). grammY is used only as a Bot
@@ -67,6 +74,15 @@ export interface TelegramChannel extends ChannelAdapter {
   readonly sendNotice: (notice: TelegramNotice) => Promise<SendOutcome>;
   /** Bot API calls the api makes for Admin actions (getMe, setWebhook …) with a known token. */
   readonly apiFor: (token: string) => Api;
+  readonly sendApproval: NonNullable<ChannelAdapter['sendApproval']>;
+  readonly updateApproval: NonNullable<ChannelAdapter['updateApproval']>;
+  /** Ends the spinner of a button press, with a short text (design D11). Best effort. */
+  readonly answerCallback: (
+    companyId: string,
+    workerChannelId: string,
+    callbackId: string,
+    text: string,
+  ) => Promise<void>;
 }
 
 /** Sealed tokens are bound to their row (packages/crypto aad). */
@@ -292,6 +308,74 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
       await apiFor(token)
         .sendChatAction(where.externalChatId, 'typing')
         .catch(() => undefined);
+    },
+
+    // Approval requests go privately to the approver with the worker's bot (design D8).
+    sendApproval: async (to: ApprovalDestination, card: ApprovalCard) => {
+      if (!to.workerChannelId) return { delivered: false, error: 'no_channel' };
+      const keyboard = approvalKeyboard(card);
+      const outcome = await deliver(
+        to.companyId,
+        to.workerChannelId,
+        (api) =>
+          api.sendMessage(to.chatExternalId, card.text.slice(0, TELEGRAM_MAX_TEXT_LENGTH), {
+            ...(keyboard ? { reply_markup: keyboard } : {}),
+            link_preview_options: { is_disabled: true },
+          }),
+        `${to.workerChannelId}:${to.chatExternalId}`,
+        MIN_GAP_MS.direct,
+      );
+      if (outcome.kind === 'failed') {
+        options.logger.warn(
+          { companyId: to.companyId, workerChannelId: to.workerChannelId, error: outcome.error },
+          'telegram approval request failed',
+        );
+        return { delivered: false, error: outcome.error };
+      }
+      return { delivered: true, externalId: outcome.messageId };
+    },
+
+    updateApproval: async (to: ApprovalDestination, externalId: string, card: ApprovalCard) => {
+      if (!to.workerChannelId) return false;
+      const token = await activeToken(to.companyId, to.workerChannelId);
+      if (!token) return false;
+      const keyboard = approvalKeyboard(card);
+      try {
+        await apiFor(token).editMessageText(
+          to.chatExternalId,
+          Number(externalId),
+          card.text.slice(0, TELEGRAM_MAX_TEXT_LENGTH),
+          {
+            // An empty keyboard removes the buttons (design D11).
+            reply_markup: keyboard ?? { inline_keyboard: [] },
+            link_preview_options: { is_disabled: true },
+          },
+        );
+        return true;
+      } catch (error) {
+        options.logger.warn(
+          {
+            companyId: to.companyId,
+            workerChannelId: to.workerChannelId,
+            error: classify(error).code,
+          },
+          'telegram approval edit failed',
+        );
+        return false;
+      }
+    },
+
+    answerCallback: async (companyId, workerChannelId, callbackId, text) => {
+      const token = await activeToken(companyId, workerChannelId);
+      if (!token) return;
+      await apiFor(token)
+        .answerCallbackQuery(callbackId, text ? { text: text.slice(0, 200) } : {})
+        .catch((error: unknown) =>
+          options.logger.warn(
+            { companyId, workerChannelId, error: classify(error).code },
+            'telegram callback answer failed',
+          ),
+        );
     },
 
     sendNotice: async (notice: TelegramNotice) => {

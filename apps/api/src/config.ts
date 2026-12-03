@@ -1,4 +1,4 @@
-import { envFields } from '@dw/core';
+import { demoActionsGuard, envFields } from '@dw/core';
 import { z } from 'zod';
 
 const optionalText = z.preprocess(
@@ -52,8 +52,11 @@ export const apiConfigSchema = z
       z.url({ protocol: /^https?$/ }).optional(),
     ),
     TELEGRAM_API_ROOT: envFields.telegramApiRoot,
+    /** Lists the test action in approval rules (change add-approval-inbox D1). Staging only. */
+    DEMO_ACTIONS: envFields.demoActions,
   })
   .superRefine((config, ctx) => {
+    demoActionsGuard(config, ctx);
     // Telegram only posts webhooks to HTTPS (design D3).
     if (
       config.NODE_ENV === 'production' &&

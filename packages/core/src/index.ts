@@ -1,5 +1,6 @@
 export * from './access/member-rules.ts';
 export * from './access/permissions.ts';
+export * from './approvals/index.ts';
 export * from './auth/password.ts';
 export * from './auth/schemas.ts';
 export * from './channels/index.ts';

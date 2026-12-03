@@ -75,14 +75,16 @@ Chi tiết: `openspec/specs/worker-tasks`, `worker-runtime` (change `add-worker-
 ```
 collecting ──(hết cửa sổ gom)──► queued ──(runner nhận)──► running ──► succeeded
      │                              │                         ├──► failed     (lỗi, mô hình chưa có giá, runner mất)
-     └──► cancelled ◄───────────────┘                         └──► stopped    (vượt bước / thời gian / chi phí, hết credit)
-          (worker không còn nhận việc lúc bắt đầu)
+     └──► cancelled ◄───────────────┘                         ├──► stopped    (vượt bước / thời gian / chi phí, hết credit)
+          (worker không còn nhận việc lúc bắt đầu)            └──► waiting_approval ──► succeeded | failed | cancelled
+                                                                   (hành động cần duyệt — change 7: duyệt xong / lỗi khi làm /
+                                                                    từ chối, quá 72 giờ, worker tạm nghỉ / nghỉ việc)
 ```
 
 - `tasks` chỉ có số liệu (giữ 1 năm); nội dung ở `task_messages` (xoá sau 90 ngày, #019). Tin không thành việc (câu báo cố định) có `task_id` NULL (#134).
 - Hàng đợi **pg-boss** (schema `pgboss`, cài sẵn trong migration, `dw_app` chỉ có quyền DML): `task.start` (đóng cửa sổ gom), `task.run` (không thử lại, #132), `task.reap` (mỗi phút). Job chỉ mang `{ companyId, taskId }`.
 - **Không chạy trùng**: chỉ chạy khi `UPDATE tasks SET status='running' WHERE id=$1 AND status='queued'` (và không có `Task` khác của cuộc trò chuyện đang chạy / chờ trước) trả về một dòng. Không tin pg-boss cho việc này.
-- **Tuần tự trong một cuộc trò chuyện**: mọi thay đổi của một cuộc trò chuyện giữ `pg_advisory_xact_lock(conversation)`; xong một `Task` thì gửi `task.run` cho `Task` chờ cũ nhất.
+- **Tuần tự trong một cuộc trò chuyện**: mọi thay đổi của một cuộc trò chuyện giữ `pg_advisory_xact_lock(conversation)`; xong một `Task` thì gửi `task.run` cho `Task` chờ cũ nhất. `waiting_approval` **không giữ** cuộc trò chuyện (#187): việc sau chạy ngay.
 - **Gom tin** (FR-04-07, #124): 5 giây sau tin trước; đóng sau 30 giây hoặc 20 tin. Giờ lấy từ PostgreSQL.
 - **Dọn việc treo** (#132, #137): `running` không báo còn sống quá 60 giây → `failed/runner_lost`, báo "gửi lại", **không** chạy lại; `collecting` / `queued` mồ côi quá 2 phút → gửi lại job.
 - **Deploy** (#136): runner ngừng nhận job, chờ tới `TASK_MAX_SECONDS` + 10 giây; `stop_grace_period: 200s`.
@@ -95,7 +97,10 @@ collecting ──(hết cửa sổ gom)──► queued ──(runner nhận)─
 3. Vòng lặp mô hình ⇄ tool, **một bước = một lần gọi** `packages/llm`; runtime tự lặp. Giới hạn kiểm tra trước mỗi lần gọi: **12 bước / 180 giây / 8.000đ** (#123); hết giờ thì cắt lần gọi đang chạy.
    - `load_skill(name)`: `SKILL.md` của version đang dùng + danh sách file. `read_skill_file(name, path)`: file văn bản, tối đa 32 KB (#138), bọc `<data>`. Script không bao giờ chạy.
    - Danh sách tool dựng trong code; tool lạ → lỗi, không chạy gì.
-   - (Change 7, 9, 10) Tool connector: **kiểm tra quyền trong code**; tool có quy tắc duyệt → `Approval`, `Task` chuyển `waiting_approval`.
+   - Tool hành động (change 7: `demo_send` khi `DEMO_ACTIONS=1`; change 9, 10: connector): Zod tham số → `evaluate` (hàm thuần, `packages/core/src/approvals`) → không nhóm nào thì chạy ngay; có nhóm → trong một giao dịch tạo `Approval` + `approval_requirements`, `Task` → `waiting_approval`, job `approval.notify`. Vòng lặp **dừng**, lời gọi còn lại trong bước bị bỏ, **không** gọi lại mô hình sau khi duyệt. Gọi lại cùng tham số khi việc cũ còn mở → không tạo `Approval` mới (`dedupe_key`, #194).
+   - Quyết định: **một** hàm `decideApproval` (`packages/db`) cho web, Telegram và thẻ web chat — khoá dòng (`FOR UPDATE`, lần bấm đầu thắng), quyền tính **lúc bấm** (`isEligible`), đủ đồng ý → job `approval.execute` trong cùng giao dịch.
+   - Job `approval.work` (pg-boss, ids only): `notify` (Telegram riêng có nút → email khi 403 / không đủ điều kiện; thẻ web khi người giao việc là người duyệt; nhóm chỉ câu chung), `execute` (`approved → executing` có điều kiện, chạy đúng một lần, không `CostEntry`), `sync` (sửa tin Telegram, vẽ lại thẻ web, câu kết quả cho người giao việc — một lần).
+   - Quét hạn nằm trong `task.reap` (mỗi phút, giờ PostgreSQL, `app.approvals_due`): nhắc 24 giờ **một lần**, hết hạn 72 giờ → `Task` `cancelled/approval_expired`, `executing` quá 5 phút → `failed`. Nội dung `Approval` xoá sau 90 ngày (`app.approval_content_cleanup`, job dọn 03:17).
 4. Mỗi lần gọi mô hình → `CostEntry` (`task_id` có khoá ngoại); `tasks.charge_vnd` là số cộng dồn.
 5. Kết thúc: gửi câu trả lời / câu báo qua `ChannelAdapter`, cập nhật `Task`, đẩy `Task` kế tiếp.
 
@@ -129,7 +134,10 @@ interface ChannelAdapter {
   readonly capabilities: { groups: boolean; buttons: boolean; files: boolean };
   send(target: ChannelTarget, message: OutgoingMessage): Promise<{ externalIds: string[] }>; // tự chia (splitText)
   sendTyping(target: ChannelTarget): Promise<void>; // "đang làm…"
-  // Change 7 thêm sendApproval (nút Đồng ý / Từ chối).
+  // Change 7 (add-approval-inbox D8, D11): yêu cầu duyệt. Telegram: tin riêng, nút `ap:<uuid>:a|c|x|r`
+  // (chỉ id + lựa chọn); web: tin `role = approval` (thẻ duyệt). `updateApproval` sửa tin / bỏ nút.
+  sendApproval?(to: ApprovalDestination, card: ApprovalCard): Promise<ApprovalSendResult>;
+  updateApproval?(to: ApprovalDestination, externalId: string, card: ApprovalCard): Promise<boolean>;
 }
 ```
 

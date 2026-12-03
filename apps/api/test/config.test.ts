@@ -80,4 +80,12 @@ describe('api startup configuration', () => {
     expect(result.stderr + result.stdout).not.toContain('hunter2');
     expect(result.stderr).not.toContain('shout');
   });
+
+  it('refuses DEMO_ACTIONS=1 in production, naming it once (add-approval-inbox 1.3)', async () => {
+    const result = await runNode(entry, { ...authEnv, NODE_ENV: 'production', DEMO_ACTIONS: '1' });
+    expect(result.code).not.toBe(0);
+    expect(result.stderr.match(/DEMO_ACTIONS: invalid/g)).toHaveLength(1);
+    expect(result.stderr).not.toContain(authEnv.ENCRYPTION_KEY);
+    expect(result.stdout).not.toContain('started');
+  });
 });

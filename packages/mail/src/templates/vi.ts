@@ -253,3 +253,43 @@ export function botTokenRevokedTemplate(input: {
   );
   return { subject, text, html };
 }
+
+/**
+ * An approval waits for the recipient (change add-approval-inbox D8, spec approval-inbox
+ * "Báo người duyệt"): worker, kind of action, code and link only — never the action's content,
+ * since an email may be forwarded.
+ */
+export function approvalRequestTemplate(input: {
+  workerName: string;
+  actionLabel: string;
+  code: string;
+  url: string;
+  reminder: boolean;
+}): RenderedEmail {
+  const subject = input.reminder
+    ? `Nhắc: việc ${input.code} của ${input.workerName} đã chờ hơn 24 giờ`
+    : `Cần duyệt việc ${input.code} của ${input.workerName}`;
+  const lead = `${input.workerName} định ${input.actionLabel} và đang chờ bạn duyệt (mã việc ${input.code}).`;
+  const tail = 'Quá 72 giờ không ai duyệt thì việc tự hủy.';
+  const text = [lead, '', 'Xem và duyệt tại:', input.url, '', tail].join('\n');
+  const html = page(
+    `<p>${escapeHtml(lead)}</p>${button(escapeHtml(input.url), 'Mở hộp duyệt việc')}<p style="font-size:13px;color:#6b7280">${escapeHtml(tail)}</p>`,
+  );
+  return { subject, text, html };
+}
+
+/** An approval expired after 72 hours (spec approvals "Huỷ sau 72 giờ"): no content either. */
+export function approvalExpiredTemplate(input: {
+  workerName: string;
+  actionLabel: string;
+  code: string;
+  url: string;
+}): RenderedEmail {
+  const subject = `Việc ${input.code} của ${input.workerName} đã hủy vì quá 72 giờ`;
+  const lead = `Quá 72 giờ không ai duyệt, việc ${input.code} (${input.workerName} định ${input.actionLabel}) đã hủy.`;
+  const text = [lead, '', 'Xem lại tại:', input.url].join('\n');
+  const html = page(
+    `<p>${escapeHtml(lead)}</p>${button(escapeHtml(input.url), 'Mở hộp duyệt việc')}`,
+  );
+  return { subject, text, html };
+}

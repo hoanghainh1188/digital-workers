@@ -52,4 +52,20 @@ describe('runner startup configuration', () => {
       expect(text).not.toContain('pw-secret');
     }
   });
+
+  it('keeps DEMO_ACTIONS off by default and refuses it in production (add-approval-inbox 1.3)', async () => {
+    expect(loadConfig(runnerConfigSchema, validEnv).DEMO_ACTIONS).toBe(false);
+    expect(loadConfig(runnerConfigSchema, { ...validEnv, DEMO_ACTIONS: '1' }).DEMO_ACTIONS).toBe(
+      true,
+    );
+    const result = await runNode(entry, {
+      ...validEnv,
+      NODE_ENV: 'production',
+      DEMO_ACTIONS: '1',
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.stderr.match(/DEMO_ACTIONS: invalid/g)).toHaveLength(1);
+    expect(result.stderr).not.toContain('pw-secret');
+    expect(result.stdout).not.toContain('started');
+  });
 });

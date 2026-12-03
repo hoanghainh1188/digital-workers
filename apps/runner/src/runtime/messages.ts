@@ -19,7 +19,7 @@ export function toModelMessages(
 ): ModelMessage[] {
   const turns: Array<{ role: 'user' | 'assistant'; text: string }> = [];
   for (const message of [...history, ...taskMessages]) {
-    if (message.role === 'notice') continue;
+    if (message.role === 'notice' || message.role === 'approval') continue;
     const role = message.role === 'user' ? 'user' : 'assistant';
     const text =
       group && message.role === 'user' && message.senderMemberId !== group.requesterMemberId

@@ -1,5 +1,7 @@
 import type { Provider } from '@dw/billing';
 import {
+  type ActionDefinition,
+  actionByToolName,
   checkTaskLimits,
   type LimitReason,
   type TaskLimits,
@@ -15,7 +17,14 @@ import {
   ProviderCallError,
   UsageNotRecordedError,
 } from '@dw/llm';
-import { REPLY_PRIVATELY, runSkillTool, SKILL_TOOL_NAMES, TOOL_VISIBILITY } from './skill-tools.ts';
+import { type ActionCallContext, type ActionToolOutcome, runActionTool } from './action-tools.ts';
+import {
+  REPLY_PRIVATELY,
+  runSkillTool,
+  SKILL_TOOL_NAMES,
+  TOOL_VISIBILITY,
+  type ToolOutput,
+} from './skill-tools.ts';
 
 export interface LoopLogger {
   readonly info: (details: object, message: string) => void;
@@ -35,6 +44,9 @@ export interface LoopInput {
   readonly group?: boolean;
   /** When the Task started (process clock: only for the time limit). */
   readonly startedAtMs: number;
+  /** Action tools of the worker (change add-approval-inbox D1), checked against its rules. */
+  readonly actions?: readonly ActionDefinition[];
+  readonly actionContext?: Omit<ActionCallContext, 'workerId' | 'taskId'>;
 }
 
 export interface LoopDeps {
@@ -60,6 +72,13 @@ export type LoopResult =
       readonly reason: LimitReason | 'credit_exhausted';
       /** Text the model produced in its last step, sent along with the notice (D6). */
       readonly partialText: string;
+      readonly steps: number;
+      readonly visibility: Visibility;
+    }
+  /** An action needs approval (D5): the Task waits, no further model call. */
+  | {
+      readonly kind: 'waiting';
+      readonly approval: Extract<ActionToolOutcome, { kind: 'waiting' }>;
       readonly steps: number;
       readonly visibility: Visibility;
     }
@@ -174,13 +193,26 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
           })),
         ],
       });
-      const outputs = await withCompany(deps.database, input.companyId, async (tx) => {
-        const results = [];
+      const step = await withCompany(deps.database, input.companyId, async (tx) => {
+        const results: Array<{ call: (typeof result.toolCalls)[number]; output: ToolOutput }> = [];
         for (const call of result.toolCalls) {
           if (input.group && call.toolName === REPLY_PRIVATELY.name) {
             // The model may make the answer more private, never less (D9).
             choice = 'private';
             results.push({ call, output: { ok: true, text: REPLY_PRIVATELY.result } });
+            continue;
+          }
+          const action = actionByToolName(input.actions ?? [], call.toolName);
+          if (action && input.actionContext) {
+            const outcome = await runActionTool(
+              tx,
+              { ...input.actionContext, workerId: input.workerId, taskId: input.taskId },
+              action,
+              call.input,
+            );
+            // Needs approval: stop here, the rest of the step is not run (0.2 #187).
+            if (outcome.kind !== 'result') return { stop: outcome, results };
+            results.push({ call, output: outcome.output });
             continue;
           }
           // A tool outside the list built in code is never run (spec "Tool do code quyết định").
@@ -193,8 +225,13 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
           }
           results.push({ call, output });
         }
-        return results;
+        return { stop: null, results };
       });
+      if (step.stop?.kind === 'lost') return { kind: 'lost', steps };
+      if (step.stop?.kind === 'waiting') {
+        return { kind: 'waiting', approval: step.stop, steps, visibility: visibility() };
+      }
+      const outputs = step.results;
       messages.push({
         role: 'tool',
         content: outputs.map(({ call, output }) => ({

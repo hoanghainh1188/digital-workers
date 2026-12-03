@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryMailer } from './mailer.ts';
-import { inviteTemplate, resetPasswordTemplate, verifyEmailTemplate } from './templates/vi.ts';
+import {
+  approvalRequestTemplate,
+  inviteTemplate,
+  resetPasswordTemplate,
+  verifyEmailTemplate,
+} from './templates/vi.ts';
 
 describe('verifyEmailTemplate', () => {
   const email = verifyEmailTemplate({
@@ -65,5 +70,37 @@ describe('resetPasswordTemplate', () => {
 
   it('escapes the name', () => {
     expect(email.html).toContain('An &lt;b&gt;');
+  });
+});
+
+describe('approvalRequestTemplate (add-approval-inbox 5.3)', () => {
+  const input = {
+    workerName: 'An',
+    actionLabel: 'gửi tin thử ra ngoài',
+    code: 'K7Q2',
+    url: 'https://app.example.vn/approvals/0d2f',
+    reminder: false,
+  };
+
+  it('has the worker, the kind of action, the code and the link', () => {
+    const email = approvalRequestTemplate(input);
+    expect(email.subject).toBe('Cần duyệt việc K7Q2 của An');
+    for (const part of ['An', 'gửi tin thử ra ngoài', 'K7Q2', input.url]) {
+      expect(email.text).toContain(part);
+      expect(email.html).toContain(part);
+    }
+    expect(approvalRequestTemplate({ ...input, reminder: true }).subject).toContain('Nhắc');
+  });
+
+  it('takes no parameter of the action, so none can be in it', () => {
+    expect(Object.keys(input).sort()).toEqual([
+      'actionLabel',
+      'code',
+      'reminder',
+      'url',
+      'workerName',
+    ]);
+    const email = approvalRequestTemplate(input);
+    expect(email.text).not.toContain('@gmail.com');
   });
 });

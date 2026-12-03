@@ -20,9 +20,21 @@ export interface MessageView {
   readonly clientMessageId: string | null;
   /** Colour of a notice, decided by the server (0.2 #166). Null for other roles. */
   readonly noticeKind: NoticeKindView;
+  /** `approval` cards (change add-approval-inbox 6.4): state and the viewer's right to decide. */
+  readonly approval: ApprovalCardView | null;
 }
 
-export function messageView(message: ChatMessageWithTask): MessageView {
+export interface ApprovalCardView {
+  readonly id: string;
+  readonly code: string;
+  readonly status: string;
+  readonly canDecide: boolean;
+}
+
+/** A message as read for one viewer: cards carry their Approval's state. */
+export type ViewedMessage = ChatMessageWithTask & { readonly approval?: ApprovalCardView | null };
+
+export function messageView(message: ViewedMessage): MessageView {
   return {
     id: message.id,
     seq: message.seq,
@@ -32,6 +44,7 @@ export function messageView(message: ChatMessageWithTask): MessageView {
     taskId: message.taskId,
     clientMessageId: message.clientMessageId,
     noticeKind: noticeKindOf(message.role, message.taskStatus, message.taskId !== null),
+    approval: message.role === 'approval' ? (message.approval ?? null) : null,
   };
 }
 
@@ -46,10 +59,7 @@ export interface Subscriber {
  * subscription passed the permission check (routes/chat.ts).
  */
 export function createChatHub(deps: {
-  readonly readMessage: (
-    companyId: string,
-    messageId: string,
-  ) => Promise<ChatMessageWithTask | null>;
+  readonly readMessage: (companyId: string, messageId: string) => Promise<ViewedMessage | null>;
   readonly onError: (error: unknown) => void;
 }) {
   const byConversation = new Map<string, Set<Subscriber>>();

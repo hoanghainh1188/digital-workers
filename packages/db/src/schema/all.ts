@@ -1,5 +1,7 @@
 // Every table, for drizzle-kit and the Drizzle client. Application code imports
 // business tables from ./index.ts and Better Auth tables only inside apps/api/src/auth/.
+
+export * from './approvals.ts';
 export * from './auth.ts';
 export * from './billing.ts';
 export * from './channels.ts';
