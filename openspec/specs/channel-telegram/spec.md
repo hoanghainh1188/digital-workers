@@ -109,8 +109,12 @@ Tin 1:1 hay tin gửi cho worker trong nhóm SHALL chỉ tạo `Task` khi ngư�
 - **THEN** không có `Task` và bot trả câu chưa được giao việc
 
 #### Scenario: Câu trả lời chưa cần duyệt
-- **WHEN** worker Chính thức trả lời câu hỏi trên Telegram ở change này
-- **THEN** câu trả lời được gửi không tạo `Approval`, vì change này chưa có tool hành động (quy tắc duyệt từ change 7)
+- **WHEN** worker Chính thức trả lời câu hỏi trên Telegram mà không gọi hành động nào
+- **THEN** câu trả lời được gửi, không tạo `Approval`
+
+#### Scenario: Việc cần duyệt
+- **WHEN** worker Chính thức gọi hành động khớp quy tắc duyệt trong việc giao trên Telegram
+- **THEN** người giao việc nhận câu "Việc này cần … duyệt" trong chat đó và hành động chưa chạy
 
 ### Requirement: Chỉ worker Chính thức làm việc trên Telegram
 Worker Nháp và Thử việc SHALL không nhận việc trên Telegram (FR-02-03): người đã ghép nhắn bot nhận câu cố định "… đang thử việc, chỉ nhận việc qua web chat." (Nháp: "… chưa bắt đầu làm việc."). Worker Tạm nghỉ, Nghỉ việc trả câu cố định như web chat. Không có `Task`, không gọi mô hình.
@@ -207,3 +211,18 @@ Khi Telegram báo token không còn hợp lệ lúc gửi tin, kênh SHALL sang 
 #### Scenario: Token bị đổi trong BotFather
 - **WHEN** worker gửi câu trả lời mà Telegram trả lỗi 401
 - **THEN** kênh sang lỗi, Admin nhận email, `Task` không chạy lại
+
+### Requirement: Nút duyệt trên Telegram
+Bot của worker SHALL nhận lần bấm nút trên tin yêu cầu duyệt nó đã gửi, xác định người bấm qua tài khoản Telegram đã ghép trong công ty của bot và quyết như trên web (Đồng ý cần bước xác nhận, #192). Người chưa ghép, bị khoá hoặc không có quyền MUST nhận "Bạn không có quyền duyệt việc này." và `Approval` không đổi. Dữ liệu nút MUST chỉ chứa id `Approval` và lựa chọn.
+
+#### Scenario: Người quản lý đồng ý
+- **WHEN** người quản lý đã ghép bấm Đồng ý rồi bấm Gửi trên tin yêu cầu duyệt
+- **THEN** `Approval` được duyệt, tin được sửa thành "Đã đồng ý · <mã>" không còn nút
+
+#### Scenario: Người không có quyền bấm
+- **WHEN** một tài khoản Telegram chưa ghép bấm Gửi trên tin được chuyển tiếp tới họ
+- **THEN** bot trả "Bạn không có quyền duyệt việc này.", `Approval` vẫn chờ và có `AuditEvent`
+
+#### Scenario: Nút của công ty khác
+- **WHEN** dữ liệu nút mang id `Approval` của công ty khác với công ty của bot
+- **THEN** bot trả "Bạn không có quyền duyệt việc này." và không có gì thay đổi

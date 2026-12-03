@@ -17,7 +17,7 @@ Mỗi `Task` SHALL thuộc đúng một công ty, một worker, một cuộc tr�
 - **THEN** không có dòng nào được trả về và không có gì thay đổi
 
 ### Requirement: Trạng thái của Task
-`Task` SHALL đi qua các trạng thái Đang gom → Chờ chạy → Đang chạy → một trạng thái kết thúc: Xong, Lỗi, Đã dừng (vượt giới hạn hoặc hết credit) hoặc Đã huỷ (worker không còn nhận việc lúc bắt đầu). Trạng thái kết thúc MUST NOT đổi nữa.
+`Task` SHALL đi qua các trạng thái Đang gom → Chờ chạy → Đang chạy → (có thể Chờ duyệt) → một trạng thái kết thúc: Xong, Lỗi, Đã dừng (vượt giới hạn hoặc hết credit) hoặc Đã huỷ (worker không còn nhận việc lúc bắt đầu, việc bị từ chối, hết hạn duyệt hoặc worker ngừng làm việc khi đang chờ duyệt). Chờ duyệt chỉ đi tới Xong, Lỗi hoặc Đã huỷ. Trạng thái kết thúc MUST NOT đổi nữa.
 
 #### Scenario: Việc chạy xong
 - **WHEN** worker trả lời xong một `Task` mà không vượt giới hạn
@@ -30,6 +30,14 @@ Mỗi `Task` SHALL thuộc đúng một công ty, một worker, một cuộc tr�
 #### Scenario: Không đổi trạng thái kết thúc
 - **WHEN** một `Task` đã Xong nhận lệnh chuyển sang Đang chạy
 - **THEN** trạng thái vẫn là Xong
+
+#### Scenario: Dừng chờ duyệt
+- **WHEN** worker gọi một hành động cần duyệt trong lúc `Task` Đang chạy
+- **THEN** `Task` sang Chờ duyệt, không còn lần gọi mô hình nào cho `Task` đó
+
+#### Scenario: Bị từ chối
+- **WHEN** `Approval` của một `Task` Chờ duyệt bị từ chối
+- **THEN** `Task` sang Đã huỷ với lý do bị từ chối
 
 ### Requirement: Task không chứa nội dung
 `Task` SHALL chỉ lưu số liệu (trạng thái, lý do dừng, số bước, credit, thời điểm). Nội dung tin nhắn MUST nằm riêng để xoá được sau 90 ngày mà vẫn giữ log việc 1 năm (#019).
@@ -46,7 +54,7 @@ Một `Task` SHALL được chạy nhiều nhất một lần, kể cả khi hà
 - **THEN** chỉ một tiến trình chạy nó, chỉ có một chuỗi lần gọi mô hình và một câu trả lời
 
 ### Requirement: Chạy theo thứ tự trong một cuộc trò chuyện
-Trong một cuộc trò chuyện, `Task` SHALL chạy lần lượt theo thứ tự tạo; `Task` sau chỉ bắt đầu khi `Task` trước đã kết thúc. Các cuộc trò chuyện khác nhau chạy song song được.
+Trong một cuộc trò chuyện, `Task` SHALL chạy lần lượt theo thứ tự tạo; `Task` sau chỉ bắt đầu khi `Task` trước đã kết thúc hoặc đang Chờ duyệt. Các cuộc trò chuyện khác nhau chạy song song được.
 
 #### Scenario: Hai việc nối tiếp
 - **WHEN** người dùng gửi việc thứ hai khi việc thứ nhất của cùng cuộc trò chuyện đang chạy
@@ -55,6 +63,10 @@ Trong một cuộc trò chuyện, `Task` SHALL chạy lần lượt theo thứ t
 #### Scenario: Hai người cùng lúc
 - **WHEN** hai người trò chuyện với cùng một worker cùng lúc
 - **THEN** hai `Task` chạy song song, mỗi câu trả lời chỉ về đúng cuộc trò chuyện của người đó
+
+#### Scenario: Việc trước đang chờ duyệt
+- **WHEN** người dùng gửi việc mới khi việc trước của cùng cuộc trò chuyện đang Chờ duyệt
+- **THEN** việc mới chạy ngay, không đợi việc trước được duyệt
 
 ### Requirement: Gom tin nhắn ngắn liên tiếp
 Tin của cùng một người trong cùng cuộc trò chuyện tới trong 5 giây sau tin trước SHALL vào cùng một `Task` khi `Task` đó còn đang gom. Cửa sổ gom MUST đóng sau 30 giây kể từ tin đầu hoặc khi đủ 20 tin (FR-04-07).
