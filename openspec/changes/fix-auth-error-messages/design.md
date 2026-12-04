@@ -69,6 +69,7 @@ Mất mạng không có nghĩa là yêu cầu chưa tới máy chủ: phản h�
 
 - [Máy chủ lỗi tạm thời (5xx) khi đăng xuất khiến người dùng kẹt trong app] → Thông báo là `app.error.generic` ("thử lại sau ít phút"), có nút bấm lại. Người dùng vẫn có thể xoá cookie hoặc đóng trình duyệt. Đây là đánh đổi có chủ đích (D4).
 - [Better Auth đổi cách báo lỗi (ném lỗi thay vì trả `error`) ở bản sau] → Unit test của `classifyAuthCall` và e2e chặn `/api/auth/sign-out` sẽ phát hiện.
+- [Link **đổi email** (token có `updateTo`) không đi qua `rejectUsedVerificationLink`: phản hồi bị cắt sau khi đã đổi xong rồi bấm Thử lại có thể báo "không hợp lệ"] → Hiếm, chấp nhận trong change này. Xử lý khi làm luồng đổi email (review PR #74).
 - [Better Auth trả 200 ngay cả khi xoá phiên trong cơ sở dữ liệu lỗi (chỉ ghi log)] → Ngoài phạm vi change này. Spec "Đăng xuất" hiện có đã kiểm bằng `GET /api/me` trả 401.
 
 ## Migration Plan
