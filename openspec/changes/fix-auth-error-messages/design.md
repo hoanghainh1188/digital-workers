@@ -45,7 +45,7 @@ Hook gọi `authClient.signOut()` qua `classifyAuthCall` và chỉ khi `ok` mớ
 
 Hook trả `failure` để nơi gọi hiện `Callout`. Không gom luôn phần chuyển trang vào hook, vì mỗi nơi chuyển đi khác nhau.
 
-**D3. Chuỗi i18n.**
+**D3. Chuỗi i18n (0.2 #205).**
 - `shell.signOut.failed` đổi thành câu chỉ nói về mạng: "Chưa đăng xuất được: không kết nối được máy chủ. Kiểm tra mạng rồi thử lại."
 - Thêm `shell.signOut.refused`: "Máy chủ chưa cho đăng xuất. Tải lại trang bằng địa chỉ chính thức của ứng dụng rồi thử lại; vẫn lỗi thì báo quản trị."
 - Quên mật khẩu khi máy chủ lỗi dùng `app.error.generic` có sẵn.
@@ -53,7 +53,7 @@ Hook trả `failure` để nơi gọi hiện `Callout`. Không gom luôn phần 
 
 Không hiện mã lỗi hay chữ "403" cho người dùng.
 
-**D4. Platform: ở lại trang khi đăng xuất lỗi.**
+**D4. Platform: ở lại trang khi đăng xuất lỗi (0.2 #205).**
 Hiện nay khu platform vẫn về /login dù đăng xuất lỗi. Đổi sang ở lại trang và hiện `Callout` giống khung công ty. Lý do: spec yêu cầu đăng xuất phải huỷ phiên. Với tài khoản quản trị platform (có 2FA), việc tưởng đã thoát mà phiên vẫn sống là rủi ro thật. *Đã cân nhắc:* vẫn về /login nhưng hiện cảnh báo. Cách này bị loại vì trang /login sẽ lại tự vào app bằng phiên còn sống, gây khó hiểu hơn.
 
 **D5. Xác minh email: nút "Thử lại" gọi lại đúng yêu cầu cũ.**
