@@ -226,3 +226,31 @@ for (const width of [375, 1440]) {
     await expect(page).toHaveURL('/users');
   });
 }
+
+test('fix-auth-error-messages 2.3 the invite page keeps a refused sign-out signed in', async ({
+  page,
+}) => {
+  const ownerEmail = uniqueEmail('owner');
+  const staffEmail = uniqueEmail('staff');
+  await signUpOwner(page, ownerEmail);
+  await verifyOwner(page, ownerEmail);
+  const invited = await page.request.post('/api/invitations', {
+    data: { emails: [staffEmail], role: 'admin', departmentId: null },
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(invited.ok(), await invited.text()).toBe(true);
+  const link = await linkTo(page.request, staffEmail, /\/invite#token=/);
+
+  // Signed in as the Owner (already in a company): the page offers to sign out.
+  await page.goto(link.pathname + link.hash);
+  await page.route('**/api/auth/sign-out', (route) =>
+    route.fulfill({ status: 403, json: { message: 'Invalid origin' } }),
+  );
+  await page.getByRole('button', { name: vi['invite.signOut'] }).click();
+  await expect(page.getByRole('alert')).toHaveText(vi['shell.signOut.refused']);
+  await expect(page.getByText(ownerEmail)).toBeVisible();
+
+  await page.unroute('**/api/auth/sign-out');
+  await page.getByRole('button', { name: vi['invite.signOut'] }).click();
+  await expect(page.getByText(ownerEmail)).toHaveCount(0);
+});

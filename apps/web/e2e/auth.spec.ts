@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 import { vi } from '../src/i18n/vi.ts';
 
 const PASSWORD = 'gom an phu bat trang';
@@ -125,4 +125,117 @@ test('a signed-in user without a company goes through "Tạo công ty"', async (
   await page.getByRole('button', { name: vi['onboarding.submit'] }).click();
   await expect(page).toHaveURL('/');
   await expect(page.getByText('Gốm Chi')).toBeVisible();
+});
+
+// fix-auth-error-messages (issue #73): a failed sign-out says why and keeps the session.
+test.describe('a failed sign-out stays and names the cause', () => {
+  const SIGN_OUT = '**/api/auth/sign-out';
+  // A new company has no credit in e2e, so its "hết credit" banner is an alert too.
+  const signOutAlert = (page: Page, text: string) =>
+    page.getByRole('alert').filter({ hasText: text });
+
+  test.beforeEach(async ({ page }) => {
+    await fillSignup(page, { email: uniqueEmail(), password: PASSWORD });
+    await expect(page).toHaveURL('/');
+  });
+
+  test('4.1 no answer → network message, then a working retry', async ({ page }) => {
+    await page.route(SIGN_OUT, (route) => route.abort('internetdisconnected'));
+    await page.getByRole('button', { name: vi['shell.signOut'] }).click();
+    await expect(signOutAlert(page, vi['shell.signOut.failed'])).toHaveText(
+      vi['shell.signOut.failed'],
+    );
+    await expect(page).toHaveURL('/');
+
+    await page.unroute(SIGN_OUT);
+    await page.getByRole('button', { name: vi['shell.signOut'] }).click();
+    await expect(page).toHaveURL('/login');
+  });
+
+  test('4.2 403 → refused message without "mạng", and the session is still alive', async ({
+    page,
+  }) => {
+    await page.route(SIGN_OUT, (route) =>
+      route.fulfill({ status: 403, json: { message: 'Invalid origin' } }),
+    );
+    await page.getByRole('button', { name: vi['shell.signOut'] }).click();
+    const alert = signOutAlert(page, vi['shell.signOut.refused']);
+    await expect(alert).toHaveText(vi['shell.signOut.refused']);
+    await expect(alert).not.toContainText('mạng');
+    await page.reload();
+    await expect(page).toHaveURL('/');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Nguyễn An');
+  });
+
+  test('4.2b 502 from the proxy → generic message, not a refusal', async ({ page }) => {
+    await page.route(SIGN_OUT, (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }));
+    await page.getByRole('button', { name: vi['shell.signOut'] }).click();
+    const alert = signOutAlert(page, vi['app.error.generic']);
+    await expect(alert).toHaveText(vi['app.error.generic']);
+    await expect(page.getByText(vi['shell.signOut.refused'])).toHaveCount(0);
+    await expect(alert).not.toContainText('mạng');
+    await expect(page).toHaveURL('/');
+  });
+});
+
+test('4.4 forgot password: a server error is not a network error', async ({ page }) => {
+  const RESET = '**/api/auth/request-password-reset';
+  await page.goto('/forgot-password');
+  await page.getByLabel(vi['login.email']).fill(uniqueEmail());
+
+  await page.route(RESET, (route) => route.fulfill({ status: 500, json: { message: 'boom' } }));
+  await page.getByRole('button', { name: vi['forgot.submit'] }).click();
+  await expect(page.getByRole('alert')).toHaveText(vi['app.error.generic']);
+
+  await page.unroute(RESET);
+  await page.route(RESET, (route) => route.abort('internetdisconnected'));
+  await page.getByRole('button', { name: vi['forgot.submit'] }).click();
+  await expect(page.getByRole('alert')).toHaveText(vi['app.error.network']);
+});
+
+async function verificationPath(page: Page, request: APIRequestContext): Promise<string> {
+  const email = uniqueEmail();
+  await fillSignup(page, { email, password: PASSWORD });
+  await expect(page).toHaveURL('/');
+  const emails = await request.get(
+    `http://127.0.0.1:4310/__e2e/emails?to=${encodeURIComponent(email)}`,
+  );
+  const [message] = (await emails.json()) as Array<{ text: string }>;
+  const link = new URL(message?.text.match(/https?:\/\/\S+/)?.[0] ?? '');
+  return link.pathname + link.search;
+}
+
+test('4.5 verify email: no answer → network message and retry, not "invalid link"', async ({
+  page,
+  request,
+}) => {
+  const path = await verificationPath(page, request);
+  await page.route('**/api/auth/verify-email?**', (route) => route.abort('internetdisconnected'));
+  await page.goto(path);
+  await expect(page.getByRole('alert')).toHaveText(vi['app.error.network']);
+  await expect(page.getByText(vi['verify.invalid'])).toHaveCount(0);
+
+  await page.unroute('**/api/auth/verify-email?**');
+  await page.getByRole('button', { name: vi['verify.retry'] }).click();
+  await expect(page.getByText(vi['verify.success'])).toBeVisible();
+});
+
+test('4.6 verify email: answer lost after the server verified → retry says verified', async ({
+  page,
+  request,
+}) => {
+  const path = await verificationPath(page, request);
+  let first = true;
+  await page.route('**/api/auth/verify-email?**', async (route) => {
+    if (!first) return route.continue();
+    first = false;
+    await route.fetch(); // the server verifies the email…
+    await route.abort('connectionreset'); // …but the answer never reaches the page
+  });
+  await page.goto(path);
+  await expect(page.getByRole('alert')).toHaveText(vi['app.error.network']);
+
+  await page.getByRole('button', { name: vi['verify.retry'] }).click();
+  await expect(page.getByText(vi['verify.success'])).toBeVisible();
+  await expect(page.getByText(vi['verify.used'])).toHaveCount(0);
 });

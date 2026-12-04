@@ -78,6 +78,7 @@ export const vi = {
   'verify.used': 'Link này đã được dùng và không còn hiệu lực.',
   'verify.invalid': 'Link xác minh không hợp lệ hoặc đã hết hạn. Gửi lại link mới trong ứng dụng.',
   'verify.continue': 'Vào ứng dụng',
+  'verify.retry': 'Thử lại',
 
   'banner.verify': 'Xác minh email để mời đồng nghiệp và nạp credit. Kiểm tra hộp thư của',
   'banner.resend': 'Gửi lại',
@@ -92,7 +93,10 @@ export const vi = {
   'shell.nav.people': 'Người dùng',
   'shell.nav.soon': 'sắp có',
   'shell.signOut': 'Đăng xuất',
-  'shell.signOut.failed': 'Chưa đăng xuất được. Kiểm tra mạng rồi thử lại.',
+  'shell.signOut.failed':
+    'Chưa đăng xuất được: không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.',
+  'shell.signOut.refused':
+    'Máy chủ chưa cho đăng xuất. Tải lại trang bằng địa chỉ chính thức của ứng dụng rồi thử lại; vẫn lỗi thì báo quản trị.',
 
   'role.owner': 'Owner',
   'role.admin': 'Admin',

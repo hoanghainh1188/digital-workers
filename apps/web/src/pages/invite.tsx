@@ -18,6 +18,7 @@ import { ApiError, api } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
 import { type FieldErrors, fromZodIssues, toFieldErrors } from '@/lib/form-errors';
 import { forgetMe, meQuery, publicConfigQuery } from '@/lib/queries';
+import { useSignOut } from '@/lib/sign-out';
 
 /** Survives the round trip to Google; cleared once the invitation is used (design D4). */
 const TOKEN_KEY = 'dw.invite.token';
@@ -181,18 +182,18 @@ function AcceptInvitation({ token, invitation }: { token: string; invitation: Pr
     void authClient.signIn.social({ provider: 'google', callbackURL: '/invite' });
   }
 
-  async function signOut() {
-    await authClient.signOut().catch(() => null);
-    forgetMe(queryClient);
-  }
+  // Stays signed in, and says why, when the server did not end the session (0.2 #205).
+  const { signOut, failureMessage: signOutFailure } = useSignOut({
+    after: () => forgetMe(queryClient),
+  });
 
   return (
     <AuthLayout>
       <AuthHeader eyebrow={t('invite.eyebrow')} title={t('invite.title')} lead={t('invite.lead')} />
       <InvitationCard invitation={invitation} />
-      {failure ? (
+      {failure || signOutFailure ? (
         <Callout tone="danger" role="alert">
-          {failure}
+          {failure ?? (signOutFailure ? t(signOutFailure) : null)}
         </Callout>
       ) : null}
 

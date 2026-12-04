@@ -7,13 +7,14 @@ import { Callout } from '@/components/ui/callout';
 import { Field, Input } from '@/components/ui/field';
 import { t } from '@/i18n/t';
 import { authClient } from '@/lib/auth-client';
+import { classifyAuthResult } from '@/lib/auth-failure';
 import { type FieldErrors, fromZodIssues, toFieldErrors } from '@/lib/form-errors';
 
 /** Quên mật khẩu (0.2 #069: login-page style, no separate design). */
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [result, setResult] = useState<'sent' | 'tooMany' | 'failed' | null>(null);
+  const [result, setResult] = useState<'sent' | 'tooMany' | 'failed' | 'network' | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   async function onSubmit(event: FormEvent) {
@@ -29,9 +30,18 @@ export function ForgotPasswordPage() {
         redirectTo: `${window.location.origin}/reset-password`,
       });
       // Same message whether or not the email has an account (spec authentication).
-      setResult(error ? (error.status === 429 ? 'tooMany' : 'failed') : 'sent');
+      const outcome = classifyAuthResult({ error });
+      setResult(
+        outcome === 'ok'
+          ? 'sent'
+          : error?.status === 429
+            ? 'tooMany'
+            : outcome === 'network'
+              ? 'network'
+              : 'failed',
+      );
     } catch {
-      setResult('failed');
+      setResult('network');
     } finally {
       setSubmitting(false);
     }
@@ -45,9 +55,13 @@ export function ForgotPasswordPage() {
           {t('forgot.sent')}
         </Callout>
       ) : null}
-      {result === 'tooMany' || result === 'failed' ? (
+      {result === 'tooMany' || result === 'failed' || result === 'network' ? (
         <Callout tone="danger" role="alert">
-          {result === 'tooMany' ? t('forgot.tooMany') : t('app.error.network')}
+          {result === 'tooMany'
+            ? t('forgot.tooMany')
+            : result === 'network'
+              ? t('app.error.network')
+              : t('app.error.generic')}
         </Callout>
       ) : null}
       <form className="grid gap-4" noValidate onSubmit={onSubmit}>
