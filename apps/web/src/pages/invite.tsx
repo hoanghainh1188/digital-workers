@@ -183,7 +183,11 @@ function AcceptInvitation({ token, invitation }: { token: string; invitation: Pr
   }
 
   // Stays signed in, and says why, when the server did not end the session (0.2 #205).
-  const { signOut, failureMessage: signOutFailure } = useSignOut({
+  const {
+    signOut,
+    pending: signingOut,
+    failureMessage: signOutFailure,
+  } = useSignOut({
     after: () => forgetMe(queryClient),
   });
 
@@ -213,7 +217,7 @@ function AcceptInvitation({ token, invitation }: { token: string; invitation: Pr
                   {signedIn.member ? t('invite.error.otherCompany') : t('invite.error.mismatch')}
                 </Callout>
               )}
-              <Button type="button" variant="outline" onClick={signOut}>
+              <Button type="button" variant="outline" onClick={signOut} disabled={signingOut}>
                 {t('invite.signOut')}
               </Button>
             </>

@@ -7,7 +7,9 @@ import { Callout } from '@/components/ui/callout';
 import { t } from '@/i18n/t';
 import { forgetMe } from '@/lib/queries';
 
-type State = 'pending' | 'success' | 'used' | 'invalid' | 'network';
+type State = 'pending' | 'success' | 'used' | 'invalid' | 'network' | 'server';
+/** Failures worth another try: no answer, or a 5xx that may have come after the work was done. */
+const RETRYABLE: ReadonlySet<State> = new Set(['network', 'server']);
 
 /** Opens from the email link: /verify-email?token=… → asks Better Auth to verify it. */
 export function VerifyEmailPage({ token }: { token: string | undefined }) {
@@ -15,8 +17,8 @@ export function VerifyEmailPage({ token }: { token: string | undefined }) {
   const [state, setState] = useState<State>(token ? 'pending' : 'invalid');
   const started = useRef(false);
 
-  // `retry`: an earlier attempt got no answer, so the server may have verified the email
-  // before the answer was lost. "Already used" then means this token's email is verified
+  // `retry`: an earlier attempt got no answer or a 5xx, so the server may have verified the
+  // email before that answer. "Already used" then means this token's email is verified
   // (design D5): the API checks the token's signature before it says so.
   const verify = useCallback(
     async (retry: boolean) => {
@@ -29,6 +31,10 @@ export function VerifyEmailPage({ token }: { token: string | undefined }) {
         if (response.ok) {
           setState('success');
           forgetMe(queryClient);
+          return;
+        }
+        if (response.status >= 500) {
+          setState('server');
           return;
         }
         const body = await response.json().catch(() => null);
@@ -63,18 +69,18 @@ export function VerifyEmailPage({ token }: { token: string | undefined }) {
         ) : null}
         {state === 'used' ? <Callout tone="warning">{t('verify.used')}</Callout> : null}
         {state === 'invalid' ? <Callout tone="danger">{t('verify.invalid')}</Callout> : null}
-        {state === 'network' ? (
+        {RETRYABLE.has(state) ? (
           <Callout tone="danger" role="alert">
-            {t('app.error.network')}
+            {state === 'server' ? t('app.error.generic') : t('app.error.network')}
           </Callout>
         ) : null}
       </div>
-      {state === 'network' ? (
+      {RETRYABLE.has(state) ? (
         <Button type="button" size="lg" block onClick={() => void verify(true)}>
           {t('verify.retry')}
         </Button>
       ) : null}
-      {state !== 'pending' && state !== 'network' ? (
+      {state !== 'pending' && !RETRYABLE.has(state) ? (
         <Button asChild size="lg" block>
           <Link to="/">{t('verify.continue')}</Link>
         </Button>

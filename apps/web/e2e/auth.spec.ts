@@ -220,6 +220,23 @@ test('4.5 verify email: no answer → network message and retry, not "invalid li
   await expect(page.getByText(vi['verify.success'])).toBeVisible();
 });
 
+test('4.5b verify email: a 502 is a server error with retry, not "invalid link"', async ({
+  page,
+  request,
+}) => {
+  const path = await verificationPath(page, request);
+  await page.route('**/api/auth/verify-email?**', (route) =>
+    route.fulfill({ status: 502, body: 'Bad Gateway' }),
+  );
+  await page.goto(path);
+  await expect(page.getByRole('alert')).toHaveText(vi['app.error.generic']);
+  await expect(page.getByText(vi['verify.invalid'])).toHaveCount(0);
+
+  await page.unroute('**/api/auth/verify-email?**');
+  await page.getByRole('button', { name: vi['verify.retry'] }).click();
+  await expect(page.getByText(vi['verify.success'])).toBeVisible();
+});
+
 test('4.6 verify email: answer lost after the server verified → retry says verified', async ({
   page,
   request,

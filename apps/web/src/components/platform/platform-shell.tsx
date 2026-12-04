@@ -26,7 +26,11 @@ export function PlatformShell({ me, children }: { me: Me; children: ReactNode })
   const queryClient = useQueryClient();
 
   // A failed sign-out stays here: a live platform session must not look ended (0.2 #205).
-  const { signOut, failureMessage: signOutFailure } = useSignOut({
+  const {
+    signOut,
+    pending: signingOut,
+    failureMessage: signOutFailure,
+  } = useSignOut({
     after: async () => {
       queryClient.clear();
       queryClient.setQueryData(meQuery.queryKey, null);
@@ -87,6 +91,7 @@ export function PlatformShell({ me, children }: { me: Me; children: ReactNode })
             aria-label={t('shell.signOut')}
             title={t('shell.signOut')}
             onClick={signOut}
+            disabled={signingOut}
           >
             <LogOut />
           </Button>
@@ -110,7 +115,11 @@ export function PlatformShell({ me, children }: { me: Me; children: ReactNode })
 export function PlatformError({ error }: { error: unknown }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { signOut, failureMessage: signOutFailure } = useSignOut({
+  const {
+    signOut,
+    pending: signingOut,
+    failureMessage: signOutFailure,
+  } = useSignOut({
     after: async () => {
       queryClient.clear();
       await navigate({ to: '/login' });
@@ -120,7 +129,13 @@ export function PlatformError({ error }: { error: unknown }) {
     return (
       <Callout tone="warning" role="alert">
         <p>{t('platform.reauth')}</p>
-        <Button type="button" variant="outline" className="mt-3 bg-background" onClick={signOut}>
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-3 bg-background"
+          onClick={signOut}
+          disabled={signingOut}
+        >
           {t('platform.reauth.cta')}
         </Button>
         {signOutFailure ? (

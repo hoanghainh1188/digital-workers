@@ -51,7 +51,11 @@ export function AppShell({
   const queryClient = useQueryClient();
 
   // Leaves only once the server ended the session (0.2 #205).
-  const { signOut, failureMessage: signOutFailure } = useSignOut({
+  const {
+    signOut,
+    pending: signingOut,
+    failureMessage: signOutFailure,
+  } = useSignOut({
     after: async () => {
       queryClient.setQueryData(meQuery.queryKey, null);
       await navigate({ to: '/login' });
@@ -148,6 +152,7 @@ export function AppShell({
             aria-label={t('shell.signOut')}
             title={t('shell.signOut')}
             onClick={signOut}
+            disabled={signingOut}
           >
             <LogOut />
           </Button>

@@ -31,7 +31,7 @@
   - Thông báo "đã gửi" vẫn giống hệt nhau dù email có tài khoản hay không.
 
   Kiểm: e2e 4.4. E2e "email không có tài khoản" hiện có vẫn xanh.
-- [x] 3.2 `verify-email.tsx`: khi `fetch` ném lỗi thì vào trạng thái `network`, hiện `app.error.network` kèm nút `verify.retry`. Bấm nút thì gọi lại đúng token. Lần thử lại nhận `TOKEN_ALREADY_USED` thì hiện `verify.success`; lần mở đầu tiên nhận mã này vẫn hiện `verify.used` (design D5). Kiểm: e2e 4.5, 4.6, và e2e "dùng lại link" hiện có vẫn xanh.
+- [x] 3.2 `verify-email.tsx`: khi `fetch` ném lỗi thì vào trạng thái `network`, hiện `app.error.network` kèm nút `verify.retry`. Bấm nút thì gọi lại đúng token. Máy chủ trả 5xx thì vào trạng thái `server`, hiện `app.error.generic` kèm `verify.retry`, không báo link hỏng (review PR #75). Lần thử lại (sau lỗi mạng hoặc 5xx) nhận `TOKEN_ALREADY_USED` thì hiện `verify.success`; lần mở đầu tiên nhận mã này vẫn hiện `verify.used` (design D5). Kiểm: e2e 4.5, 4.6, và e2e "dùng lại link" hiện có vẫn xanh.
 - [x] 3.3 `i18n/vi.ts`:
   - sửa `shell.signOut.failed` (chỉ nói về mạng);
   - thêm `shell.signOut.refused` và `verify.retry` (design D3).
@@ -46,6 +46,7 @@
 - [x] 4.3 Quản trị platform: `/api/auth/sign-out` trả 403 → không chuyển về `/login`, thấy `shell.signOut.refused`.
 - [x] 4.4 Quên mật khẩu: `/api/auth/request-password-reset` trả 500 → thấy `app.error.generic`. Bị `abort` → thấy `app.error.network`.
 - [x] 4.5 Xác minh email: lần gọi đầu bị `abort` → thấy `app.error.network`, không thấy `verify.invalid`. Bỏ chặn rồi bấm `verify.retry` → thấy `verify.success`.
+- [x] 4.5b Xác minh email: lần gọi đầu trả 502 → thấy `app.error.generic`, không thấy `verify.invalid`. Bỏ chặn rồi bấm `verify.retry` → thấy `verify.success`.
 - [x] 4.6 Xác minh email, phản hồi bị cắt: lần gọi đầu được chuyển tới máy chủ thật (`route.fetch()`) rồi `route.abort()` thay cho phản hồi → thấy `app.error.network`. Bấm `verify.retry` → thấy `verify.success`, không thấy `verify.used`.
 
 ## 5. Kiểm tra cuối
