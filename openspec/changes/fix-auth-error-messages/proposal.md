@@ -13,11 +13,12 @@ Khi rà các luồng tài khoản khác, tôi thấy hai kiểu lỗi cùng lo�
 - Mọi nút đăng xuất (khung công ty, khung quản trị platform, nút "Đăng nhập lại" của platform, trang nhận lời mời) dùng chung một cách xử lý:
   - chỉ rời trang khi máy chủ xác nhận đã huỷ phiên;
   - nếu không, ở lại trang và báo lỗi.
-- Báo lỗi theo đúng nguyên nhân:
-  - **Lỗi mạng** (không có phản hồi): dùng thông báo mạng có sẵn `app.error.network`.
-  - **Máy chủ từ chối** (có phản hồi 4xx/5xx): thông báo mới. Câu này không nhắc tới mạng, khuyên tải lại trang và mở app bằng địa chỉ chính thức; nếu vẫn lỗi thì báo quản trị.
+- Báo lỗi theo đúng nguyên nhân, chia ba loại:
+  - **Lỗi mạng** (không có phản hồi): thông báo về mạng.
+  - **Máy chủ từ chối** (4xx): thông báo mới. Câu này không nhắc tới mạng, khuyên tải lại trang và mở app bằng địa chỉ chính thức; nếu vẫn lỗi thì báo quản trị.
+  - **Máy chủ lỗi** (5xx, ví dụ API tắt và proxy trả 502): dùng câu có sẵn "Có lỗi xảy ra. Thử lại sau ít phút."
 - Trang Quên mật khẩu tách "máy chủ lỗi" khỏi "lỗi mạng". Vẫn giữ nguyên quy tắc phản hồi giống hệt nhau dù email có tài khoản hay không.
-- Trang Xác minh email tách "lỗi mạng" khỏi "link không hợp lệ". Khi lỗi mạng, trang có nút thử lại và không báo link hỏng.
+- Trang Xác minh email tách "lỗi mạng" khỏi "link không hợp lệ". Khi lỗi mạng, trang có nút thử lại và không báo link hỏng. Nếu lần thử lại thấy email đã được xác minh (phản hồi lần đầu bị cắt sau khi máy chủ đã xác minh), trang báo thành công.
 - Trang Đăng nhập và Đặt lại mật khẩu đã tách đúng hai loại lỗi, nên không đổi.
 
 ## Capabilities
