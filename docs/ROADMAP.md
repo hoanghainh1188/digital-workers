@@ -46,6 +46,7 @@ last_updated: 2026-11-28
 | 14 | #15 | `add-skill-builder-vi` | 3, 5 | Trình tạo skill | ⏳ |
 | 15 | #16 | `add-skill-scripts` | 5, 11 | Kiểm duyệt (xem script, chạy thử) | ⏳ |
 | 16 | #17 | `add-credit-topup` | 4 | Nạp credit, sao kê, quản trị platform | ⏳ |
+| — | #73 | `fix-auth-error-messages` | 1a | (sửa thông báo lỗi: đăng xuất, quên mật khẩu, xác minh email) | ⏳ |
 
 → Sau change 6: **demo được** worker trả lời trên Telegram.
 → Sau change 10: **dùng thử được** với khách đầu tiên (thử việc; credit cộng tay qua change 4).
