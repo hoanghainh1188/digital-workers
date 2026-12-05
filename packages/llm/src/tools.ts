@@ -10,9 +10,8 @@ export type { ModelMessage, ToolSet };
 /** JSON Schema of a tool's input (plain JSON Schema, no SDK types needed by the caller). */
 export type ToolInputSchema = {
   readonly type: 'object';
-  readonly properties: Readonly<
-    Record<string, { readonly type: string; readonly description?: string }>
-  >;
+  /** Each property is a JSON Schema node: nested arrays and objects are allowed. */
+  readonly properties: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly required: readonly string[];
   readonly additionalProperties: false;
 };

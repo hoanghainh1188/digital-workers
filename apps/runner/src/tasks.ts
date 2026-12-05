@@ -1,9 +1,9 @@
 import type { Provider } from '@dw/billing';
 import { type ChannelAdapter, type ChannelKind, type IntakeWorker, readIntake } from '@dw/channels';
+import { actionByKey } from '@dw/connectors';
 import {
   type ActionDefinition,
   APPROVAL_TEXTS,
-  actionByKey,
   buildSystemPrompt,
   CHANNEL_TEXTS,
   type CoalesceWindow,

@@ -1,14 +1,13 @@
+import { actionByKey, summarizePayload } from '@dw/connectors';
 import {
   type ActionDefinition,
   type Approver,
-  actionByKey,
   approvalRequestMessage,
   approversPhrase,
   approverText,
   type GroupFacts,
   RULE_TEXT,
   resolveGroup,
-  summarizePayload,
   TELEGRAM_APPROVAL_TEXTS,
 } from '@dw/core';
 import { type ApprovalRow, type CompanyTx, memberNames } from '@dw/db';

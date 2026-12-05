@@ -6,7 +6,8 @@ import {
   tokenAad,
 } from '@dw/channels';
 import { type FakeTelegram, startFakeTelegram } from '@dw/channels/testing-telegram';
-import { type ActionDefinition, demoSend, workerActions } from '@dw/core';
+import { workerActions } from '@dw/connectors';
+import { type ActionDefinition, demoSend } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import {
   cancelWorkerApprovals,

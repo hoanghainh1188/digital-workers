@@ -1,21 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACTION_CATALOG,
   type ActionDefinition,
-  actionByKey,
   actionByToolName,
+  coreActions,
   demoSend,
   MAX_SUMMARY_LENGTH,
   runAction,
-  workerActions,
 } from './actions.ts';
 
 describe('action catalog (add-approval-inbox 3.1)', () => {
   it('has demo.send only when DEMO_ACTIONS is on', () => {
-    expect(workerActions({ demo: false })).toEqual([]);
-    expect(workerActions({ demo: true }).map((action) => action.key)).toEqual(['demo.send']);
-    expect(actionByKey('demo.send')?.toolName).toBe('demo_send');
-    expect(actionByToolName(ACTION_CATALOG, 'load_skill')).toBeNull();
+    expect(coreActions({ demo: false })).toEqual([]);
+    expect(coreActions({ demo: true }).map((action) => action.key)).toEqual(['demo.send']);
+    expect(actionByToolName(coreActions({ demo: true }), 'demo_send')?.key).toBe('demo.send');
+    expect(actionByToolName(coreActions({ demo: true }), 'load_skill')).toBeNull();
   });
 
   it('declares demo.send as a high-risk send-out action (#010, #189)', () => {
@@ -54,7 +52,7 @@ describe('action catalog (add-approval-inbox 3.1)', () => {
   it('sends nothing: execute only reports a test result', async () => {
     const signal = new AbortController().signal;
     await expect(
-      demoSend.execute({ to: 'a@b.vn', subject: 's', body: 'b' }, { signal }),
+      demoSend.execute({ to: 'a@b.vn', subject: 's', body: 'b' }, { signal, context: null }),
     ).resolves.toEqual({ ok: true, text: 'đã gửi (thử)' });
   });
 });

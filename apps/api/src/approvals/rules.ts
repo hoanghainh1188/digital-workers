@@ -1,3 +1,4 @@
+import { catalogActions } from '@dw/connectors';
 import {
   type ActionDefinition,
   type ApprovalRule,
@@ -11,7 +12,6 @@ import {
   ruleSentence,
   rulesInEffect,
   virtualRuleId,
-  workerActions,
 } from '@dw/core';
 import {
   approvalRuleById,
@@ -94,7 +94,7 @@ export async function listRules(
 > {
   const context = await ruleContext(tx, member, workerId, false);
   if (!context.ok) return context;
-  const actions = workerActions({ demo });
+  const actions = catalogActions({ demo });
   const rules = rulesInEffect(actions, await listApprovalRules(tx, workerId));
   return ok({
     rules: await views(tx, workerId, context.value.worker.name, actions, rules),
@@ -181,7 +181,7 @@ export async function createRule(
 ): Promise<Outcome<{ id: string }>> {
   const context = await ruleContext(tx, member, workerId, true);
   if (!context.ok) return context;
-  const error = checkRule(input, workerActions({ demo }), { mandatory: false });
+  const error = checkRule(input, catalogActions({ demo }), { mandatory: false });
   if (error) return ruleError(error);
   const approver = await approverError(tx, input.approver);
   if (approver) return approver;
@@ -209,7 +209,7 @@ export async function patchRule(
 ): Promise<Outcome<{ id: string }>> {
   const context = await ruleContext(tx, member, workerId, true);
   if (!context.ok) return context;
-  const actions = workerActions({ demo });
+  const actions = catalogActions({ demo });
   const virtualKey = VIRTUAL.exec(ruleId)?.[1];
   const stored = virtualKey
     ? await mandatoryRuleFor(tx, workerId, virtualKey)
@@ -267,5 +267,5 @@ export async function listActions(
 ): Promise<Outcome<{ actions: ActionView[] }>> {
   const context = await ruleContext(tx, member, workerId, false);
   if (!context.ok) return context;
-  return ok({ actions: workerActions({ demo }).map(actionView) });
+  return ok({ actions: catalogActions({ demo }).map(actionView) });
 }

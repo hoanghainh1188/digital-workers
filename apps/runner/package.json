@@ -11,6 +11,7 @@
   "dependencies": {
     "@dw/billing": "workspace:*",
     "@dw/channels": "workspace:*",
+    "@dw/connectors": "workspace:*",
     "@dw/core": "workspace:*",
     "@dw/crypto": "workspace:*",
     "@dw/db": "workspace:*",

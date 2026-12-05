@@ -16,6 +16,7 @@
  */
 import type { AddressInfo } from 'node:net';
 import { createWebChannel } from '@dw/channels';
+import { workerActions } from '@dw/connectors';
 import {
   type CoalesceWindow,
   createLogger,
@@ -23,7 +24,6 @@ import {
   loadConfigOrExit,
   onShutdown,
 } from '@dw/core';
-import { workerActions } from '@dw/core/approvals';
 import { createDatabase } from '@dw/db';
 import {
   type ApprovalJob,

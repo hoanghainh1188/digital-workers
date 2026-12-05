@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createBudgetAlerter, createTelegramChannel, createWebChannel } from '@dw/channels';
+import { workerActions } from '@dw/connectors';
 import {
   createLogger,
   DEFAULT_COALESCE_WINDOW,
@@ -7,7 +8,6 @@ import {
   describeError,
   loadConfigOrExit,
   onShutdown,
-  workerActions,
 } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { createDatabase, ping } from '@dw/db';

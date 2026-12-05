@@ -1,11 +1,6 @@
 import { type ApprovalCard, type ParsedUpdate, parseApprovalCallback } from '@dw/channels';
-import {
-  APPROVAL_TEXTS,
-  actionByKey,
-  approvalRequestMessage,
-  summarizePayload,
-  TELEGRAM_APPROVAL_TEXTS,
-} from '@dw/core';
+import { actionByKey, summarizePayload } from '@dw/connectors';
+import { APPROVAL_TEXTS, approvalRequestMessage, TELEGRAM_APPROVAL_TEXTS } from '@dw/core';
 import {
   type ApprovalRow,
   approvalById,
