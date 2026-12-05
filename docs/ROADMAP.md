@@ -40,7 +40,8 @@ last_updated: 2026-11-28
 | 8 | #9 | `add-schedules` | 5 | Tab lịch trong hồ sơ worker | ✅ |
 | 9 | #10 | `add-connector-google-sheets` | 5 | Kết nối connector | ✅ |
 | 10 | #11 | `add-connector-email` | 9 | (dùng lại màn connector) | ✅ |
-| 11 | #12 | `add-review-and-scanner` | 2, 3, 9 | Kiểm duyệt | ⏳ |
+| 11 | #12 | `add-review-and-scanner` | 2, 3, 9 | — (API + bộ quét + theo dõi, 0.2 #228) | ⏳ |
+| 11b | — | `add-review-ui` | 11, `review.html` (#228) | Kiểm duyệt, cảnh báo trên hồ sơ worker | ⏳ |
 | 12 | #13 | `add-channel-zalo-dm` | 6 | (dùng lại màn kết nối kênh) | ⏳ |
 | 13 | #14 | `add-payroll-and-morning-report` | 4, 7 | Bảng lương | ⏳ |
 | 14 | #15 | `add-skill-builder-vi` | 3, 5 | Trình tạo skill | ⏳ |
