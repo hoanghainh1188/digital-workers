@@ -90,11 +90,23 @@ async function approvedSkill(owner: Page, name: string): Promise<string> {
   const { id } = await apiCall<{ id: string }>(owner, 'POST', '/api/skills', {
     skillMd: skillMd(name),
   });
-  await apiCall(owner, 'POST', `/api/skills/${id}/draft/submit`, {
-    revision: 0,
-    proposedRisk: 'low',
-  });
-  await apiCall(owner, 'POST', `/api/skills/${id}/versions/1/approve`, { risk: 'low' });
+  // The scanner sets a floor (change add-review-and-scanner D5): a lower proposal is refused
+  // with 400 `risk_below_floor` naming it, so submit again at the floor.
+  const submit = (proposedRisk: string) =>
+    owner.request.fetch(`/api/skills/${id}/draft/submit`, {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+      data: { revision: 0, proposedRisk },
+    });
+  let risk = 'low';
+  let sent = await submit(risk);
+  if (sent.status() === 400) {
+    const body = (await sent.json()) as { error?: { details?: Array<{ floor?: string }> } };
+    risk = body.error?.details?.[0]?.floor ?? risk;
+    sent = await submit(risk);
+  }
+  expect(sent.ok(), `submit: ${sent.status()} ${await sent.text()}`).toBe(true);
+  await apiCall(owner, 'POST', `/api/skills/${id}/versions/1/approve`, { risk });
   return id;
 }
 

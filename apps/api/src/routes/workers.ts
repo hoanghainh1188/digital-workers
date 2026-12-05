@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { companyOutcome, denied, type Outcome, sendFailure } from '../org/outcome.ts';
 import type { ZodTypeProvider } from '../plugins/zod.ts';
+import { sendOutcomeValue } from '../reviews/http.ts';
 import { companyContext } from '../tenancy/index.ts';
 import {
   createWorker,
@@ -58,7 +59,7 @@ export function registerWorkerRoutes(app: FastifyInstance, deps: OrgRouteDeps): 
       workerWriteError,
     );
     if (!outcome.ok) return sendFailure(request, reply, deps, outcome, { type: 'worker', id });
-    return reply.status(status).send(outcome.value);
+    return sendOutcomeValue(reply, outcome.value, status);
   }
 
   /** Read-only variant: no rollback needed, same failure handling. */

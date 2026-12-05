@@ -184,6 +184,7 @@ export const workerStatusEvents = pgTable(
     toStatus: workerStatus('to_status').notNull(),
     actorMemberId: uuid('actor_member_id').notNull(),
     reason: text('reason'),
+    // The promotion review (change add-review-and-scanner D9), or an old request: no foreign key.
     requestId: uuid('request_id'),
     days: smallint('days'),
     templateId: text('template_id'),
@@ -199,11 +200,6 @@ export const workerStatusEvents = pgTable(
       name: 'worker_status_events_company_actor_fk',
       columns: [table.companyId, table.actorMemberId],
       foreignColumns: [members.companyId, members.id],
-    }),
-    foreignKey({
-      name: 'worker_status_events_company_request_fk',
-      columns: [table.companyId, table.requestId],
-      foreignColumns: [workerPromotionRequests.companyId, workerPromotionRequests.id],
     }),
     index('worker_status_events_worker_idx').on(table.workerId, table.createdAt),
   ],

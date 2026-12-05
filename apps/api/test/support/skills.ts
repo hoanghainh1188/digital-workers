@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { zipSync } from 'fflate';
 import { WEB_ORIGIN } from './harness.ts';
 import { call } from './org.ts';
+import { throughReview } from './reviews.ts';
 
 /** Helpers for the skill library tests (change add-skill-library). */
 
@@ -119,11 +120,17 @@ export async function approvedSkill(
     );
     if (res.statusCode !== 200) throw new Error(`script: ${res.statusCode} ${res.body}`);
   }
-  const risk = options.scripts ? 'high' : 'low';
-  const sent = await submit(app, approver, id, risk);
+  let risk: 'low' | 'medium' | 'high' = options.scripts ? 'high' : 'low';
+  let sent = await submit(app, approver, id, risk);
+  // The scanner's floor (change add-review-and-scanner D5) may be above the default.
+  const floor = sent.statusCode === 400 ? sent.json().error?.details?.[0]?.floor : undefined;
+  if (floor) {
+    risk = floor;
+    sent = await submit(app, approver, id, risk);
+  }
   if (sent.statusCode !== 200) throw new Error(`submit: ${sent.statusCode} ${sent.body}`);
-  const ok = await approve(app, approver, id, 1, risk);
-  if (ok.statusCode !== 200) throw new Error(`approve: ${ok.statusCode} ${ok.body}`);
+  const status = await throughReview(app, approver, () => approve(app, approver, id, 1, risk));
+  if (status !== 200) throw new Error(`approve: ${status}`);
   return { id, name };
 }
 

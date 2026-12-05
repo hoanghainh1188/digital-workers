@@ -1,5 +1,6 @@
 import type { GrantLevel } from '@dw/core/approvals';
 import type { ConnectorErrorCode } from '@dw/core/connectors';
+import type { ReviewKeywords } from '@dw/core/review';
 
 /**
  * Fixed Vietnamese texts of the email connector (change add-connector-email D3, D6, D8,
@@ -67,3 +68,16 @@ export const EMAIL_TEXTS = {
   /** UI note: Microsoft mailboxes are not supported in the MVP (0.2 #217). */
   microsoftUnsupported: 'Chưa hỗ trợ hộp thư Microsoft (Outlook.com, Microsoft 365)',
 } as const;
+
+/**
+ * Words of the excess-grant check (change add-review-and-scanner D4): nouns that name this
+ * connector's data, and verbs by the level a job needs.
+ */
+export const EMAIL_REVIEW_KEYWORDS: ReviewKeywords = {
+  nouns: ['email', 'mail', 'thư', 'hộp thư'],
+  verbs: {
+    write: ['gửi', 'trả lời', 'phản hồi'],
+    draft: ['soạn', 'nháp', 'chuẩn bị'],
+    read: ['đọc', 'xem', 'tra', 'tổng hợp', 'tóm tắt', 'báo cáo', 'đối chiếu', 'theo dõi'],
+  },
+};

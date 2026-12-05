@@ -15,7 +15,8 @@
     "./runtime": "./src/runtime/index.ts",
     "./approvals": "./src/approvals/index.ts",
     "./schedules": "./src/schedules/index.ts",
-    "./connectors": "./src/connectors/index.ts"
+    "./connectors": "./src/connectors/index.ts",
+    "./review": "./src/review/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

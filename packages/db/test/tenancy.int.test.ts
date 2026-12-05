@@ -192,6 +192,8 @@ describe('tenant isolation in the database (dw_app)', () => {
         'current_company_id',
         'invitation_by_token_hash',
         'member_for_user',
+        // Companies with official workers, apps/runner only (change add-review-and-scanner D12).
+        'monitor_companies',
         // Platform admin totals (change add-llm-gateway-and-credit, design D10).
         'platform_company_summaries',
         // Probation reminder ids, nightly retention, due schedule ids — apps/runner only
@@ -208,6 +210,7 @@ describe('tenant isolation in the database (dw_app)', () => {
         'approval_content_cleanup',
         'approvals_due',
         'member_for_user',
+        'monitor_companies',
         'invitation_by_token_hash',
         'platform_company_summaries',
         'tasks_needing_attention',

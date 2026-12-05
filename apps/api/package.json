@@ -17,6 +17,7 @@
     "@dw/db": "workspace:*",
     "@dw/llm": "workspace:*",
     "@dw/mail": "workspace:^",
+    "@dw/scanner": "workspace:*",
     "@dw/skills": "workspace:*",
     "@fastify/websocket": "11.3.7",
     "better-auth": "1.7.28",

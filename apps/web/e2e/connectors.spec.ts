@@ -113,8 +113,8 @@ async function join(
   return { page, close: () => context.close() };
 }
 
-/** An active worker of the Owner in `departmentId`. */
-async function activeWorker(owner: Page, departmentId: string, ownerId: string, name: string) {
+/** A worker on probation of the Owner in `departmentId`, with the Owner as tester. */
+async function probationWorker(owner: Page, departmentId: string, ownerId: string, name: string) {
   const { id } = await apiCall<{ id: string }>(owner, 'POST', '/api/workers', {
     name,
     departmentId,
@@ -125,11 +125,41 @@ async function activeWorker(owner: Page, departmentId: string, ownerId: string, 
     expectedStatus: 'draft',
   });
   await apiCall(owner, 'PUT', `/api/workers/${id}/testers`, { memberIds: [ownerId] });
+  return id;
+}
+
+/** An active worker of the Owner in `departmentId`. */
+async function activeWorker(owner: Page, departmentId: string, ownerId: string, name: string) {
+  const id = await probationWorker(owner, departmentId, ownerId, name);
   await apiCall(owner, 'POST', `/api/workers/${id}/transitions`, {
     event: 'activate',
     expectedStatus: 'probation',
   });
   return id;
+}
+
+interface ReviewDetail {
+  readonly scanRevision: number;
+  readonly findings: ReadonlyArray<{ readonly id: string; readonly severity: string }> | null;
+}
+
+/**
+ * Raises a grant of an active worker. A high-risk raise answers 202 with a pending review and
+ * keeps the old level (change add-review-and-scanner, spec worker-grants); the Owner then
+ * approves that review fully through the API, as the review screen of change 11b will: open
+ * it, acknowledge every medium / high finding, write a note.
+ */
+async function grantThroughReview(page: Page, workerId: string, resourceId: string, level: string) {
+  const path = `/api/workers/${workerId}/grants/${resourceId}`;
+  const raised = await apiCall<{ reviewId?: string }>(page, 'PUT', path, { level });
+  if (!raised.reviewId) return;
+  const id = raised.reviewId;
+  const detail = await apiCall<ReviewDetail>(page, 'GET', `/api/reviews/${id}`);
+  await apiCall(page, 'POST', `/api/reviews/${id}/approve`, {
+    scanRevision: detail.scanRevision,
+    note: 'Đã kiểm tra quyền ghi với người phụ trách.',
+    acknowledged: (detail.findings ?? []).filter((f) => f.severity !== 'low').map((f) => f.id),
+  });
 }
 
 /** Connected through the API, with "Đơn hàng 2026" added; returns the file's id. */
@@ -250,7 +280,8 @@ test.describe('Google Sheets connector (change 9)', () => {
     test.setTimeout(90_000);
     const { departmentId, ownerId } = await ownerCompany(page);
     await connectWithOrders(page);
-    const workerId = await activeWorker(page, departmentId, ownerId, 'Mai · Đơn hàng');
+    // On probation: a high raise for an active worker waits for a review (screen in 11b).
+    const workerId = await probationWorker(page, departmentId, ownerId, 'Mai · Đơn hàng');
 
     await page.goto(`/workers/${workerId}?tab=grants`);
     await expect(page.getByRole('tab', { name: vi['profile.tab.data'] })).toHaveAttribute(
@@ -293,7 +324,7 @@ test.describe('Google Sheets connector (change 9)', () => {
     const { departmentId, ownerId } = await ownerCompany(page);
     const fileId = await connectWithOrders(page);
     const workerId = await activeWorker(page, departmentId, ownerId, 'Mai · Đơn hàng');
-    await apiCall(page, 'PUT', `/api/workers/${workerId}/grants/${fileId}`, { level: 'write' });
+    await grantThroughReview(page, workerId, fileId, 'write');
 
     await page.goto(`/chat/${workerId}`);
     await page
@@ -342,7 +373,7 @@ test.describe('Google Sheets connector (change 9)', () => {
     };
     await shoot('empty', '/connectors');
     const fileId = await connectWithOrders(page);
-    await apiCall(page, 'PUT', `/api/workers/${workerId}/grants/${fileId}`, { level: 'write' });
+    await grantThroughReview(page, workerId, fileId, 'write');
     await shoot('connected', '/connectors');
     await shoot('grants', `/workers/${workerId}?tab=grants`);
   });
@@ -468,7 +499,8 @@ test.describe('Email connector (change 10)', () => {
     test.setTimeout(90_000);
     const { departmentId, ownerId } = await ownerCompany(page);
     await connectMailWithFilter(page);
-    const workerId = await activeWorker(page, departmentId, ownerId, 'Lan · Hộp thư');
+    // On probation: a high raise for an active worker waits for a review (screen in 11b).
+    const workerId = await probationWorker(page, departmentId, ownerId, 'Lan · Hộp thư');
 
     await page.goto(`/workers/${workerId}?tab=grants`);
     await page.getByRole('button', { name: vi['grants.add'] }).click();
@@ -502,7 +534,7 @@ test.describe('Email connector (change 10)', () => {
     const { departmentId, ownerId } = await ownerCompany(page);
     const { address, filterId } = await connectMailWithFilter(page);
     const workerId = await activeWorker(page, departmentId, ownerId, 'Lan · Hộp thư');
-    await apiCall(page, 'PUT', `/api/workers/${workerId}/grants/${filterId}`, { level: 'write' });
+    await grantThroughReview(page, workerId, filterId, 'write');
 
     await page.goto(`/chat/${workerId}`);
     await page

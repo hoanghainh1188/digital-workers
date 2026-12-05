@@ -16,6 +16,7 @@ import { type HealthDeps, registerHealthRoutes } from './routes/health.ts';
 import { type InvitationRouteDeps, registerInvitationRoutes } from './routes/invitations.ts';
 import { registerMemberRoutes } from './routes/members.ts';
 import { type PlatformRouteDeps, registerPlatformRoutes } from './routes/platform.ts';
+import { registerReviewRoutes } from './routes/reviews.ts';
 import { registerScheduleRoutes } from './routes/schedules.ts';
 import { registerSkillRoutes } from './routes/skills.ts';
 import { registerTenancyRoutes, type TenancyRouteDeps } from './routes/tenancy.ts';
@@ -64,6 +65,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerInvitationRoutes(app, deps.platform);
     registerWorkerRoutes(app, deps.platform);
     registerSkillRoutes(app, deps.platform);
+    registerReviewRoutes(app, deps.platform);
     registerCreditRoutes(app, deps.platform);
     registerPlatformRoutes(app, deps.platform);
     registerChatRoutes(app, deps.platform);

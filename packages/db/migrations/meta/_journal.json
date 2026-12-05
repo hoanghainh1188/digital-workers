@@ -113,6 +113,13 @@
       "when": 1796447683030,
       "tag": "0015_connector_resource_config",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796463770298,
+      "tag": "0016_reviews",
+      "breakpoints": true
     }
   ]
 }

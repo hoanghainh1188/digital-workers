@@ -84,10 +84,25 @@ describe('worker lifecycle (spec worker-lifecycle)', () => {
       const row = await workerRow(harness, a.companyId, id);
       expect(row).toMatchObject({ status: 'active', monthly_budget_vnd: '800000' });
       const last = (await historyRows(harness, a.companyId, id)).at(-1);
+      // Through a promotion review approved quickly by the Owner (change 11 D7).
+      const reviews = await sqlIn(
+        harness,
+        a.companyId,
+        "select id, status, decision_mode, decided_by_member_id from reviews where worker_id = $1 and kind = 'promotion'",
+        [id],
+      );
+      expect(reviews).toEqual([
+        {
+          id: expect.any(String),
+          status: 'approved',
+          decision_mode: 'quick',
+          decided_by_member_id: a.owner.memberId,
+        },
+      ]);
       expect(last).toMatchObject({
         to_status: 'active',
         actor_member_id: a.owner.memberId,
-        request_id: null,
+        request_id: reviews[0]?.id,
       });
     });
 
@@ -268,10 +283,10 @@ describe('worker lifecycle (spec worker-lifecycle)', () => {
       const rows = await sqlIn(
         harness,
         a.companyId,
-        'select status from worker_promotion_requests where worker_id = $1',
+        "select status from reviews where worker_id = $1 and kind = 'promotion'",
         [id],
       );
-      expect(rows).toEqual([{ status: 'closed' }]);
+      expect(rows).toEqual([{ status: 'superseded' }]);
     });
 
     it('hai yêu cầu song song cùng trạng thái thấy → một thành công, một 409, lịch sử một dòng', async () => {
@@ -320,7 +335,7 @@ describe('worker lifecycle (spec worker-lifecycle)', () => {
       const rows = await sqlIn(
         harness,
         a.companyId,
-        "select id from worker_promotion_requests where worker_id = $1 and status = 'pending'",
+        "select id from reviews where worker_id = $1 and kind = 'promotion' and status = 'pending'",
         [id],
       );
       expect(rows).toHaveLength(1);
@@ -332,7 +347,7 @@ describe('worker lifecycle (spec worker-lifecycle)', () => {
       const rows = await sqlIn(
         harness,
         a.companyId,
-        'select id from worker_promotion_requests where worker_id = $1',
+        'select id from reviews where worker_id = $1',
         [id],
       );
       expect(rows).toEqual([]);
@@ -349,7 +364,7 @@ describe('worker lifecycle (spec worker-lifecycle)', () => {
       const rows = await sqlIn(
         harness,
         a.companyId,
-        'select status from worker_promotion_requests where worker_id = $1',
+        "select status from reviews where worker_id = $1 and kind = 'promotion'",
         [id],
       );
       expect(rows).toEqual([{ status: 'pending' }]);
@@ -399,7 +414,7 @@ describe('worker lifecycle (spec worker-lifecycle)', () => {
       const rows = await sqlIn(
         harness,
         a.companyId,
-        'select status, decided_by_member_id from worker_promotion_requests where worker_id = $1',
+        "select status, decided_by_member_id from reviews where worker_id = $1 and kind = 'promotion'",
         [id],
       );
       expect(rows).toEqual([{ status: 'approved', decided_by_member_id: a.owner.memberId }]);

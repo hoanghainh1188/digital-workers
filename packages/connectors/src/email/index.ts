@@ -7,7 +7,7 @@ import {
   emailPublicInfo,
 } from './credentials.ts';
 import { emailFilter, filterExternalId, normalizeFilter } from './filter.ts';
-import { EMAIL_API_TEXTS, EMAIL_ERRORS, EMAIL_TEXTS } from './texts.vi.ts';
+import { EMAIL_API_TEXTS, EMAIL_ERRORS, EMAIL_REVIEW_KEYWORDS, EMAIL_TEXTS } from './texts.vi.ts';
 import { EMAIL_TOOLS } from './tools.ts';
 
 /**
@@ -55,6 +55,7 @@ export const email: ConnectorDefinition<EmailCredentials, EmailClient> = {
   texts: {
     errors: EMAIL_ERRORS,
     levels: EMAIL_TEXTS.levels,
+    reviewKeywords: EMAIL_REVIEW_KEYWORDS,
     resourceNoun: 'bộ lọc',
     api: {
       identityTaken: EMAIL_API_TEXTS.identityTaken,

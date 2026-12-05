@@ -1,5 +1,6 @@
 import type { GrantLevel } from '@dw/core/approvals';
 import type { ConnectorErrorCode } from '@dw/core/connectors';
+import type { ReviewKeywords } from '@dw/core/review';
 
 /** Outside errors of Google Sheets, by kind (change 9 D3; same sentences as before). */
 export const SHEETS_ERRORS: Readonly<Record<ConnectorErrorCode, string>> = {
@@ -50,3 +51,16 @@ export const SHEETS_TEXTS = {
   appended: (rows: number, sheet: string) => `Đã thêm ${rows} dòng vào trang ${sheet}.`,
   updated: (cells: number, sheet: string) => `Đã ghi ${cells} ô vào trang ${sheet}.`,
 } as const;
+
+/**
+ * Words of the excess-grant check (change add-review-and-scanner D4): nouns that name this
+ * connector's data, and verbs by the level a job needs.
+ */
+export const SHEETS_REVIEW_KEYWORDS: ReviewKeywords = {
+  nouns: ['sheet', 'bảng tính', 'bảng', 'excel', 'file'],
+  verbs: {
+    write: ['cập nhật', 'ghi', 'nhập liệu', 'thêm dòng', 'điền', 'sửa'],
+    draft: ['soạn', 'nháp', 'chuẩn bị'],
+    read: ['đọc', 'xem', 'tra', 'tổng hợp', 'tóm tắt', 'báo cáo', 'đối chiếu', 'theo dõi'],
+  },
+};

@@ -17,6 +17,7 @@
     "zod": "^4"
   },
   "devDependencies": {
+    "@dw/scanner": "workspace:*",
     "@types/nodemailer": "^8.0.2"
   }
 }

@@ -52,6 +52,10 @@ export const PERMISSIONS = {
   // Grant / change / revoke a worker's connector grants (0.2 #209, #216); viewing follows
   // worker.view.
   'grant.manage': ownerAdmin,
+  // Approve / reject / rescan a Review (change 11, 0.2 #232); viewing follows spec reviews.
+  'review.decide': ownerAdmin,
+  // Mark a worker alert handled (0.2 #237); viewing follows worker.view.
+  'alert.resolve': ownDept,
   // A member links / unlinks their own chat account (0.2 #149).
   'channel.link': { owner: 'all', admin: 'all', manager: 'all', member: 'all' },
   'credit.topup': { owner: 'all', admin: false, manager: false, member: false },

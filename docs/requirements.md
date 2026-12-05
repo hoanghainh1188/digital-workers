@@ -319,6 +319,8 @@ Hiện không có đề xuất chờ chốt.
 | Đặt lịch chạy của worker (#196) | ✓ | ✓ | ✓ (phòng mình) | — |
 | Kết nối kênh chat, connector | ✓ | ✓ | — | — |
 | Cấp quyền connector cho worker (#209) | ✓ | ✓ | — | — |
+| Kiểm duyệt (duyệt / từ chối / quét lại) (#232) | ✓ | ✓ | — | — |
+| Xử lý cảnh báo worker (#237) | ✓ | ✓ | ✓ (phòng mình) | — |
 | Ghép / gỡ tài khoản chat của mình (#149) | ✓ | ✓ | ✓ | ✓ |
 | Nạp credit, xem sao kê | ✓ | ✓ (xem) | — | — |
 | Xem bảng lương | ✓ (cả công ty) | ✓ (cả công ty) | ✓ (phòng mình) | — |
