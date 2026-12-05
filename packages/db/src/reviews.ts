@@ -1,8 +1,9 @@
 import type { Finding, ReviewKind, ReviewStatus } from '@dw/core/review';
 import { and, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
+import { connectorResources } from './schema/connectors.ts';
 import { reviews, reviewViews } from './schema/reviews.ts';
 import { skills } from './schema/skills.ts';
-import { memberProfiles } from './schema/tenancy.ts';
+import { auditEvents, memberProfiles } from './schema/tenancy.ts';
 import { workers } from './schema/workers.ts';
 import type { CompanyTx } from './tenancy.ts';
 
@@ -247,8 +248,13 @@ export interface ReviewListViewer {
   readonly departmentId: string | null;
 }
 
+/** `decided` = approved, rejected or superseded (change add-review-ui D3). */
+export type ReviewListStatus = ReviewStatus | 'decided';
+
+export const DECIDED_STATUSES: readonly ReviewStatus[] = ['approved', 'rejected', 'superseded'];
+
 export interface ReviewListFilter {
-  readonly status?: ReviewStatus;
+  readonly status?: ReviewListStatus;
   readonly kind?: ReviewKind;
   readonly workerId?: string;
   readonly limit: number;
@@ -260,7 +266,27 @@ export interface ReviewListItem {
   readonly workerName: string | null;
   readonly workerDepartmentId: string | null;
   readonly skillTitle: string | null;
+  readonly resourceTitle: string | null;
   readonly requestedByName: string | null;
+  readonly decidedByName: string | null;
+}
+
+/** Highest risk first, then oldest (pending); latest decision first (decided); else newest. */
+function listOrder(status: ReviewListStatus | undefined): SQL[] {
+  if (status === 'pending') {
+    return [
+      sql`case ${reviews.risk} when 'high' then 0 when 'medium' then 1 else 2 end`,
+      sql`${reviews.createdAt} asc`,
+      sql`${reviews.id} asc`,
+    ];
+  }
+  if (status === 'decided') {
+    return [
+      sql`coalesce(${reviews.decidedAt}, ${reviews.updatedAt}) desc`,
+      sql`${reviews.id} desc`,
+    ];
+  }
+  return [desc(reviews.createdAt), desc(reviews.id)];
 }
 
 function visibleTo(viewer: ReviewListViewer): SQL | undefined {
@@ -273,14 +299,15 @@ function visibleTo(viewer: ReviewListViewer): SQL | undefined {
   return sql`(${ownVersion} OR (${reviews.kind} <> 'skill_version' AND ${workers.departmentId} = ${viewer.departmentId}))`;
 }
 
-/** Reviews the viewer may see, newest first, with names for the list. */
+/** Reviews the viewer may see, in `listOrder`, with names for the list. */
 export async function listReviews(
   tx: CompanyTx,
   viewer: ReviewListViewer,
   filter: ReviewListFilter,
 ): Promise<{ readonly items: readonly ReviewListItem[]; readonly total: number }> {
   const parts: (SQL | undefined)[] = [visibleTo(viewer)];
-  if (filter.status) parts.push(eq(reviews.status, filter.status));
+  if (filter.status === 'decided') parts.push(inArray(reviews.status, [...DECIDED_STATUSES]));
+  else if (filter.status) parts.push(eq(reviews.status, filter.status));
   if (filter.kind) parts.push(eq(reviews.kind, filter.kind));
   if (filter.workerId) parts.push(eq(reviews.workerId, filter.workerId));
   const where = and(...parts);
@@ -290,15 +317,22 @@ export async function listReviews(
       workerName: workers.name,
       workerDepartmentId: workers.departmentId,
       skillTitle: skills.title,
+      resourceTitle: connectorResources.title,
       requestedByName: memberProfiles.name,
+      // A second join of the view would need an alias; one name per row is cheap as a subquery.
+      decidedByName: sql<string | null>`(
+        select ${memberProfiles.name} from ${memberProfiles}
+        where ${memberProfiles.id} = ${reviews.decidedByMemberId}
+      )`,
       total: sql<number>`count(*) over ()`.mapWith(Number),
     })
     .from(reviews)
     .leftJoin(workers, eq(workers.id, reviews.workerId))
     .leftJoin(skills, eq(skills.id, reviews.skillId))
+    .leftJoin(connectorResources, eq(connectorResources.id, reviews.resourceId))
     .leftJoin(memberProfiles, eq(memberProfiles.id, reviews.requestedByMemberId))
     .where(where)
-    .orderBy(desc(reviews.createdAt), desc(reviews.id))
+    .orderBy(...listOrder(filter.status))
     .limit(filter.limit)
     .offset(filter.offset);
   return {
@@ -307,7 +341,9 @@ export async function listReviews(
       workerName: row.workerName,
       workerDepartmentId: row.workerDepartmentId,
       skillTitle: row.skillTitle,
+      resourceTitle: row.resourceTitle,
       requestedByName: row.requestedByName,
+      decidedByName: row.decidedByName,
     })),
     total: rows[0]?.total ?? 0,
   };
@@ -334,4 +370,103 @@ export async function pendingReviewIds(tx: CompanyTx, ids: readonly string[]): P
     .from(reviews)
     .where(and(inArray(reviews.id, [...ids]), eq(reviews.status, 'pending')));
   return rows.map((row) => row.id);
+}
+
+export const REVIEW_HISTORY_ACTIONS = [
+  'review.created',
+  'review.approved',
+  'review.rejected',
+  'review.rescanned',
+  'review.superseded',
+] as const;
+export type ReviewHistoryAction = (typeof REVIEW_HISTORY_ACTIONS)[number];
+
+export interface ReviewHistoryEntry {
+  readonly action: ReviewHistoryAction;
+  readonly mode: 'quick' | 'full' | null;
+  readonly actor: { readonly id: string; readonly name: string | null } | null;
+  readonly at: Date;
+}
+
+export const REVIEW_HISTORY_MAX = 50;
+
+/** A review's AuditEvents, oldest first, with the actor's name (change add-review-ui D3). */
+export async function reviewHistory(
+  tx: CompanyTx,
+  reviewId: string,
+): Promise<readonly ReviewHistoryEntry[]> {
+  const rows = await tx
+    .select({
+      action: auditEvents.action,
+      fields: auditEvents.fields,
+      actorId: auditEvents.actorMemberId,
+      actorName: memberProfiles.name,
+      at: auditEvents.createdAt,
+    })
+    .from(auditEvents)
+    .leftJoin(memberProfiles, eq(memberProfiles.id, auditEvents.actorMemberId))
+    .where(
+      and(
+        eq(auditEvents.targetType, 'review'),
+        eq(auditEvents.targetId, reviewId),
+        inArray(auditEvents.action, [...REVIEW_HISTORY_ACTIONS]),
+      ),
+    )
+    .orderBy(auditEvents.createdAt, auditEvents.id)
+    .limit(REVIEW_HISTORY_MAX);
+  return rows.map((row) => {
+    const mode = row.fields?.find((field) => field.startsWith('mode:'))?.slice(5);
+    return {
+      action: row.action as ReviewHistoryAction,
+      mode: mode === 'quick' || mode === 'full' ? mode : null,
+      actor: row.actorId ? { id: row.actorId, name: row.actorName } : null,
+      at: row.at,
+    };
+  });
+}
+
+export interface ReviewNames {
+  readonly worker: {
+    readonly id: string;
+    readonly name: string;
+    readonly avatarColor: number;
+  } | null;
+  readonly skillTitle: string | null;
+  readonly resourceTitle: string | null;
+  readonly requestedByName: string | null;
+  readonly decidedByName: string | null;
+}
+
+/** Names shown with one review (change add-review-ui D3); company-scoped by RLS. */
+export async function reviewNames(tx: CompanyTx, review: ReviewRow): Promise<ReviewNames> {
+  const name = async (memberId: string | null) => {
+    if (!memberId) return null;
+    const [row] = await tx
+      .select({ name: memberProfiles.name })
+      .from(memberProfiles)
+      .where(eq(memberProfiles.id, memberId));
+    return row?.name ?? null;
+  };
+  const [worker] = review.workerId
+    ? await tx
+        .select({ id: workers.id, name: workers.name, avatarColor: workers.avatarColor })
+        .from(workers)
+        .where(eq(workers.id, review.workerId))
+    : [];
+  const [skill] = review.skillId
+    ? await tx.select({ title: skills.title }).from(skills).where(eq(skills.id, review.skillId))
+    : [];
+  const [resource] = review.resourceId
+    ? await tx
+        .select({ title: connectorResources.title })
+        .from(connectorResources)
+        .where(eq(connectorResources.id, review.resourceId))
+    : [];
+  return {
+    worker: worker ?? null,
+    skillTitle: skill?.title ?? null,
+    resourceTitle: resource?.title ?? null,
+    requestedByName: await name(review.requestedByMemberId),
+    decidedByName: await name(review.decidedByMemberId),
+  };
 }

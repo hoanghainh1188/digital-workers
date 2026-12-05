@@ -11,6 +11,7 @@ import {
   LogOut,
   MessageSquare,
   Plug,
+  ShieldCheck,
   Users,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -23,6 +24,7 @@ import { t, tf } from '@/i18n/t';
 import { approvalCountQuery } from '@/lib/approvals';
 import type { Me } from '@/lib/queries';
 import { meQuery } from '@/lib/queries';
+import { pendingCountQuery } from '@/lib/reviews';
 import { useSignOut } from '@/lib/sign-out';
 import { cn } from '@/lib/utils';
 import { CreditExhaustedBanner } from './credit-banner.tsx';
@@ -106,6 +108,7 @@ export function AppShell({
             <span className="max-[560px]:sr-only">{t('shell.nav.chat')}</span>
           </Link>
           <ApprovalsLink />
+          <ReviewsLink showCount={can(me.member.role, 'review.decide') !== false} />
           <Link to="/workers" className={navLinkClass} activeProps={{ className: navActiveClass }}>
             <Bot aria-hidden="true" className="size-4.25 shrink-0" />
             <span className="max-[560px]:sr-only">{t('shell.nav.orgChart')}</span>
@@ -207,6 +210,27 @@ function ApprovalsLink() {
         >
           <span aria-hidden="true">{count > 99 ? '99+' : count}</span>
           <span className="sr-only">{tf('shell.nav.approvals.count', { count })}</span>
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+/** Kiểm duyệt for every role; the pending count for Owner / Admin only (design D7, #240). */
+function ReviewsLink({ showCount }: { showCount: boolean }) {
+  const { data } = useQuery({ ...pendingCountQuery, enabled: showCount });
+  const count = showCount ? (data ?? 0) : 0;
+  return (
+    <Link to="/reviews" className={navLinkClass} activeProps={{ className: navActiveClass }}>
+      <ShieldCheck aria-hidden="true" className="size-4.25 shrink-0" />
+      <span className="max-[560px]:sr-only">{t('shell.nav.reviews')}</span>
+      {count > 0 ? (
+        <span
+          data-testid="reviews-count"
+          className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-[0.6875rem] font-semibold text-primary-foreground tabular-nums max-[560px]:ml-0"
+        >
+          <span aria-hidden="true">{count > 99 ? '99+' : count}</span>
+          <span className="sr-only">{tf('shell.nav.reviews.count', { count })}</span>
         </span>
       ) : null}
     </Link>

@@ -1,6 +1,7 @@
 import { ALERT_KIND_TEXTS, type AlertMetrics, actorMay, alertSentence } from '@dw/core';
 import {
   type CompanyTx,
+  memberNames,
   recordAudit,
   resolveWorkerAlert,
   type WorkerAlertRow,
@@ -39,7 +40,8 @@ const listQuery = z.object({
 });
 const resolveBody = z.object({ note: z.string().trim().max(ALERT_NOTE_MAX).optional() });
 
-function alertView(row: WorkerAlertRow) {
+/** `names` maps member id → name, read in the caller's company (change add-review-ui D3). */
+function alertView(row: WorkerAlertRow, names: Readonly<Record<string, string>>) {
   const metrics = row.metrics as AlertMetrics;
   return {
     id: row.id,
@@ -52,16 +54,21 @@ function alertView(row: WorkerAlertRow) {
     createdAt: row.createdAt.toISOString(),
     resolvedAt: row.resolvedAt?.toISOString() ?? null,
     resolvedByMemberId: row.resolvedByMemberId,
+    resolvedBy: row.resolvedByMemberId
+      ? { id: row.resolvedByMemberId, name: names[row.resolvedByMemberId] ?? null }
+      : null,
     note: row.resolveNote,
   };
 }
+
+type AlertView = ReturnType<typeof alertView>;
 
 async function resolveAlert(
   tx: CompanyTx,
   actor: FreshActor,
   id: string,
   note: string | null,
-): Promise<Outcome<ReturnType<typeof alertView>>> {
+): Promise<Outcome<AlertView>> {
   const alert = await workerAlertById(tx, id, { lock: true });
   const worker = alert ? await loadWorker(tx, alert.workerId) : null;
   // Someone who cannot see the worker cannot know the alert exists.
@@ -76,7 +83,7 @@ async function resolveAlert(
     targetId: alert.id,
     fields: [`kind:${alert.kind}`, `worker:${alert.workerId}`],
   });
-  return ok(alertView(resolved));
+  return ok(alertView(resolved, await memberNames(tx, [actor.memberId])));
 }
 
 export function registerWorkerAlertRoutes(app: FastifyInstance, deps: OrgRouteDeps): void {
@@ -109,8 +116,12 @@ export function registerWorkerAlertRoutes(app: FastifyInstance, deps: OrgRouteDe
         const worker = await loadWorker(tx, request.params.id);
         if (!worker || !actorMay(actor, 'worker.view', worker.departmentId)) return notFound;
         const rows = await workerAlertList(tx, worker.id, request.query);
+        const resolvers = rows.flatMap((row) =>
+          row.resolvedByMemberId ? [row.resolvedByMemberId] : [],
+        );
+        const names = await memberNames(tx, [...new Set(resolvers)]);
         return ok({
-          alerts: rows.map(alertView),
+          alerts: rows.map((row) => alertView(row, names)),
           limit: request.query.limit,
           offset: request.query.offset,
         });

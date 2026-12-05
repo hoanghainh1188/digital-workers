@@ -25,7 +25,7 @@ import type { OrgRouteDeps } from './departments.ts';
 const idParams = z.object({ id: z.string() });
 
 const listQuery = z.object({
-  status: z.enum(REVIEW_STATUSES).optional(),
+  status: z.enum([...REVIEW_STATUSES, 'decided']).optional(),
   kind: z.enum(REVIEW_KINDS).optional(),
   workerId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -54,13 +54,26 @@ function listView(item: ReviewListItem) {
     status: review.status,
     risk: review.risk,
     finalRisk: review.finalRisk,
+    decisionMode: review.decisionMode,
+    rejectReason: review.rejectReason,
     quickApprove: quickApprove(review.risk),
     counts: review.findings ? countBySeverity(review.findings) : null,
     worker: review.workerId ? { id: review.workerId, name: item.workerName } : null,
     skill: review.skillId ? { id: review.skillId, title: item.skillTitle } : null,
     skillVersionId: review.skillVersionId,
     resourceId: review.resourceId,
+    resource: review.resourceId
+      ? {
+          id: review.resourceId,
+          title: item.resourceTitle,
+          connector: review.subject.connector ?? null,
+        }
+      : null,
+    subject: review.subject,
     requestedBy: { id: review.requestedByMemberId, name: item.requestedByName },
+    decidedBy: review.decidedByMemberId
+      ? { id: review.decidedByMemberId, name: item.decidedByName }
+      : null,
     createdAt: review.createdAt.toISOString(),
     decidedAt: review.decidedAt?.toISOString() ?? null,
   };

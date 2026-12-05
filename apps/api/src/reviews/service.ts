@@ -20,6 +20,8 @@ import {
   recordReviewView,
   rescanReview,
   reviewById,
+  reviewHistory,
+  reviewNames,
   reviewWorkerDepartment,
   supersedeReviews,
   workerPromotionRequests,
@@ -392,6 +394,26 @@ export interface ReviewView {
   readonly decidedByMemberId: string | null;
   readonly createdAt: string;
   readonly decidedAt: string | null;
+  /** Names and history for the screen (change add-review-ui D3). */
+  readonly worker: {
+    readonly id: string;
+    readonly name: string;
+    readonly avatarColor: number;
+  } | null;
+  readonly skill: { readonly id: string; readonly title: string | null } | null;
+  readonly resource: {
+    readonly id: string;
+    readonly title: string | null;
+    readonly connector: string | null;
+  } | null;
+  readonly requestedBy: { readonly id: string; readonly name: string | null };
+  readonly decidedBy: { readonly id: string; readonly name: string | null } | null;
+  readonly history: readonly {
+    readonly action: string;
+    readonly mode: 'quick' | 'full' | null;
+    readonly actor: { readonly id: string; readonly name: string | null } | null;
+    readonly at: string;
+  }[];
 }
 
 async function reviewView(
@@ -399,6 +421,8 @@ async function reviewView(
   actor: FreshActor,
   review: ReviewRow,
 ): Promise<ReviewView> {
+  const names = await reviewNames(tx, review);
+  const history = await reviewHistory(tx, review.id);
   return {
     id: review.id,
     kind: review.kind,
@@ -426,6 +450,20 @@ async function reviewView(
     decidedByMemberId: review.decidedByMemberId,
     createdAt: review.createdAt.toISOString(),
     decidedAt: review.decidedAt?.toISOString() ?? null,
+    worker: names.worker,
+    skill: review.skillId ? { id: review.skillId, title: names.skillTitle } : null,
+    resource: review.resourceId
+      ? {
+          id: review.resourceId,
+          title: names.resourceTitle,
+          connector: review.subject.connector ?? null,
+        }
+      : null,
+    requestedBy: { id: review.requestedByMemberId, name: names.requestedByName },
+    decidedBy: review.decidedByMemberId
+      ? { id: review.decidedByMemberId, name: names.decidedByName }
+      : null,
+    history: history.map((entry) => ({ ...entry, at: entry.at.toISOString() })),
   };
 }
 

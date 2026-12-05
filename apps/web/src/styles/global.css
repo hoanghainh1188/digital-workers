@@ -3,6 +3,7 @@
 @import "../components/workers/workers.css";
 @import "../components/chat/chat.css";
 @import "../components/approvals/approvals.css";
+@import "../components/reviews/reviews.css";
 @import "../components/schedules/schedules.css";
 
 @theme inline {

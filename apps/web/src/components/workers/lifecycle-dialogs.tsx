@@ -1,5 +1,6 @@
 import { type WorkerEvent, workerNameKey } from '@dw/core/workers';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { ReviewGateNotice, useReviewGate } from '@/components/reviews/review-gate-notice';
 import { Button, Spinner } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
@@ -79,6 +80,7 @@ export function LifecycleDialog({
   const giveBack = useWorkerMutation<Record<string, unknown>>(`${base}/promotion-request/return`);
   const extend = useWorkerMutation<Record<string, unknown>>(`${base}/probation/extend`);
   const mutation = { transition, propose, return: giveBack, extend }[kind];
+  const review = useReviewGate();
 
   const reasonMode = REASON[event];
   const nameMatches = workerNameKey(confirmName) === workerNameKey(worker.name);
@@ -101,7 +103,14 @@ export function LifecycleDialog({
           : kind === 'return'
             ? { reason }
             : { days };
-    mutation.mutate(body, { onSuccess: onDone });
+    // Lên chính thức may wait for review (202) or need a full review first (409): the dialog
+    // stays open with a link to it instead of a generic error (design D6).
+    mutation.mutate(body, {
+      onSuccess: (result) => {
+        if (!review.check(result)) onDone();
+      },
+      onError: (error) => review.check(error),
+    });
   }
 
   const danger = event === 'offboard';
@@ -121,7 +130,7 @@ export function LifecycleDialog({
             type="submit"
             form={`${ids}-form`}
             variant={danger ? 'danger' : 'default'}
-            disabled={mutation.isPending || blocked}
+            disabled={mutation.isPending || blocked || review.gate !== null}
           >
             {mutation.isPending ? <Spinner /> : null}
             {t(`action.${event}`)}
@@ -195,7 +204,8 @@ export function LifecycleDialog({
             )}
           </Field>
         ) : null}
-        {mutation.error ? (
+        {review.gate ? <ReviewGateNotice gate={review.gate} /> : null}
+        {mutation.error && !review.gate ? (
           <Callout tone="danger" role="alert">
             {apiErrorMessage(mutation.error)}
           </Callout>

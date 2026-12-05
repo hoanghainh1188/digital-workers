@@ -7,6 +7,7 @@ import { useState } from 'react';
 import type { SignedInMe } from '@/components/app/app-shell';
 import { RulesTab } from '@/components/approvals/rules-tab';
 import { GrantsTab } from '@/components/connectors/grants-tab';
+import { AlertDot, useOpenAlertCount, WorkerReviewsTab } from '@/components/reviews/worker-tab';
 import { SchedulesTab } from '@/components/schedules/schedules-tab';
 import { WorkerSkillsTab } from '@/components/skills/assignments';
 import { Avatar } from '@/components/ui/avatar';
@@ -51,13 +52,14 @@ const SOON_TABS: ReadonlyArray<readonly [MessageKey, number]> = [
   ['profile.tab.tasks', 5],
 ];
 
-export type ProfileTab = 'profile' | 'skills' | 'rules' | 'schedules' | 'grants';
+export type ProfileTab = 'profile' | 'skills' | 'rules' | 'schedules' | 'grants' | 'reviews';
 const TABS: ReadonlyArray<readonly [ProfileTab, MessageKey]> = [
   ['profile', 'profile.tab.profile'],
   ['skills', 'profile.tab.skills'],
   ['rules', 'profile.tab.approvals'],
   ['schedules', 'profile.tab.schedules'],
   ['grants', 'profile.tab.data'],
+  ['reviews', 'profile.tab.reviews'],
 ];
 
 type Open = { kind: 'event'; event: DialogEvent } | { kind: 'testers' } | { kind: 'move' } | null;
@@ -81,6 +83,7 @@ export function WorkerProfilePage({
       replace: true,
     });
   const { data: worker, error, isPending } = useQuery(workerQuery(id));
+  const openAlerts = useOpenAlertCount(id);
   const [open, setOpen] = useState<Open>(null);
   const [done, setDone] = useState(false);
   const [savedRevision, setSavedRevision] = useState<number | null>(null);
@@ -232,6 +235,7 @@ export function WorkerProfilePage({
             className={`-mb-px border-b-2 px-3.5 py-2.5 text-sm font-medium whitespace-nowrap ${tab === value ? 'border-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
           >
             {t(label)}
+            {value === 'reviews' ? <AlertDot count={openAlerts} /> : null}
           </button>
         ))}
         {SOON_TABS.map(([label, change]) => (
@@ -265,6 +269,11 @@ export function WorkerProfilePage({
       {tab === 'grants' ? (
         <div role="tabpanel" id="panel-grants" aria-labelledby="tab-grants">
           <GrantsTab worker={worker} />
+        </div>
+      ) : null}
+      {tab === 'reviews' ? (
+        <div role="tabpanel" id="panel-reviews" aria-labelledby="tab-reviews">
+          <WorkerReviewsTab worker={worker} role={role} />
         </div>
       ) : null}
       {tab === 'skills' ? (
