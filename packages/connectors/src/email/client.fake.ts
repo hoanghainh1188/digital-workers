@@ -67,7 +67,7 @@ export function createFakeMailbox(
 /** A message for a fake folder, with defaults. */
 export function fakeMessage(
   uid: number,
-  input: Partial<FakeMessage> & { readonly from: string; readonly subject?: string },
+  input: Omit<Partial<FakeMessage>, 'from'> & { readonly from: string },
 ): FakeMessage {
   return {
     uid,

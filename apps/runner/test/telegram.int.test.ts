@@ -6,10 +6,19 @@ import {
   tokenAad,
 } from '@dw/channels';
 import { type FakeTelegram, startFakeTelegram } from '@dw/channels/testing-telegram';
+import { connectorAad, filterExternalId } from '@dw/connectors';
+import { createFakeEmailClient, createFakeMailbox, fakeMessage } from '@dw/connectors/testing';
 import { deriveLinkKey, formatLinkCode, linkCodeFor, linkCodeHash } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
-import { type Database, onWorkerOffboarded, withCompany } from '@dw/db';
-import { createRecordingChannelQueue } from '@dw/db/queue';
+import {
+  addResource,
+  type Database,
+  onWorkerOffboarded,
+  saveConnection,
+  setWorkerGrant,
+  withCompany,
+} from '@dw/db';
+import { createRecordingChannelQueue, createRecordingGrantQueue } from '@dw/db/queue';
 import {
   addMember,
   addSkill,
@@ -292,6 +301,80 @@ describe('runner on Telegram (change add-channel-telegram group 6)', () => {
       expect(fake.callsOf('sendMessage')[0]?.payload.reply_parameters).toMatchObject({
         message_id: 88,
       });
+    });
+
+    it('a group Task that read email answers privately (change 10 task 5.2)', async () => {
+      const s = await setUp(db.app, fake, 'tg-email');
+      const filter = { folder: 'INBOX', senders: ['@minhphat.vn'] };
+      const filterId = await withCompany(db.app, s.tenant.companyId, async (tx) => {
+        const { id: connectionId } = await saveConnection(tx, {
+          connectorKey: 'email',
+          actorMemberId: s.tenant.ownerMemberId,
+          publicInfo: { address: 'banhang@congty.vn' },
+          seal: (id) =>
+            secrets.seal(
+              JSON.stringify({
+                preset: 'zoho',
+                address: 'banhang@congty.vn',
+                password: 'x',
+                imap: { host: 'imap.zoho.com', port: 993 },
+                smtp: { host: 'smtp.zoho.com', port: 465 },
+              }),
+              connectorAad(id),
+            ),
+        });
+        const { id } = await addResource(tx, {
+          connectionId,
+          externalId: filterExternalId(filter),
+          title: 'Thư khách',
+          config: filter,
+          actorMemberId: s.tenant.ownerMemberId,
+        });
+        await setWorkerGrant(tx, {
+          workerId: s.workerId,
+          resourceId: id,
+          level: 'read',
+          actorMemberId: s.tenant.ownerMemberId,
+        });
+        return id;
+      });
+      const box = createFakeMailbox();
+      box.folders[0]?.messages.push(
+        fakeMessage(7, { from: 'don@minhphat.vn', text: 'Công nợ 12.000.000đ' }),
+      );
+      const rt = makeRuntime(db.app, {
+        extra: {
+          channels: { telegram },
+          typingRepeatMs: 20,
+          connectors: {
+            open: secrets.open,
+            connect: () => createFakeEmailClient(box),
+            grants: createRecordingGrantQueue(),
+          },
+        },
+      });
+      rt.fake.script.push({
+        inputTokens: 1,
+        outputTokens: 1,
+        toolCalls: [
+          {
+            toolName: 'email_read',
+            input: { mailbox: filterId, message_id: `${box.folders[0]?.uidValidity}-7` },
+          },
+        ],
+      });
+      // The model "chooses" the group: code still sends it privately.
+      rt.fake.script.push({
+        text: 'Khách báo công nợ 12.000.000đ',
+        inputTokens: 1,
+        outputTokens: 1,
+      });
+      await say(rt, s, s.groupConversationId, s.tenant.ownerMemberId, 'Thư mới nói gì?');
+      await rt.drain();
+      expect(sent().find((m) => m.chat === OWNER_TG)?.text).toBe('Khách báo công nợ 12.000.000đ');
+      const inGroup = sent().filter((m) => m.chat === GROUP_CHAT);
+      expect(inGroup.map((m) => m.text)).toEqual([expect.stringMatching(/^Đã gửi riêng cho /)]);
+      expect(JSON.stringify(inGroup)).not.toContain('12.000.000');
     });
 
     it('the model may choose to answer privately', async () => {
