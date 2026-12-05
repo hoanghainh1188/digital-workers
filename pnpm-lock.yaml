@@ -47,6 +47,9 @@ importers:
       '@dw/mail':
         specifier: workspace:^
         version: link:../../packages/mail
+      '@dw/scanner':
+        specifier: workspace:*
+        version: link:../../packages/scanner
       '@dw/skills':
         specifier: workspace:*
         version: link:../../packages/skills
@@ -238,6 +241,9 @@ importers:
         specifier: ^4
         version: 4.6.7
     devDependencies:
+      '@dw/scanner':
+        specifier: workspace:*
+        version: link:../scanner
       '@types/nodemailer':
         specifier: ^8.0.2
         version: 8.0.2
@@ -322,11 +328,20 @@ importers:
         specifier: ^8.0.2
         version: 8.0.2
 
+  packages/scanner:
+    dependencies:
+      '@dw/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/skills:
     dependencies:
       '@dw/core':
         specifier: workspace:*
         version: link:../core
+      '@dw/scanner':
+        specifier: workspace:*
+        version: link:../scanner
       fflate:
         specifier: ^0.8.3
         version: 0.8.3

@@ -32,7 +32,10 @@ const offboarded = () => rejected(409, WORKER_ERRORS.offboarded);
 /** Maps a unique violation from a worker write (two people saving one name) to 409. */
 export function workerWriteError(error: unknown): Outcome<never> {
   if (isUniqueViolation(error, NAME_INDEX)) return nameTaken();
-  if (isUniqueViolation(error, 'worker_promotion_requests_pending_uq')) {
+  if (
+    isUniqueViolation(error, 'worker_promotion_requests_pending_uq') ||
+    isUniqueViolation(error, 'reviews_pending_promotion_uq')
+  ) {
     return rejected(409, WORKER_ERRORS.proposalPending);
   }
   throw error;

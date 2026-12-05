@@ -1,7 +1,7 @@
 import { CHECKS, type Check, error, hasErrors, ok, warn } from './checks.ts';
 import { checkFile, isJunkPath, isScriptPath } from './files.ts';
 import { MAX_FILES, MAX_UNPACKED_BYTES, SKILL_MD } from './limits.ts';
-import { type RiskLevel, suggestRisk } from './risk.ts';
+import { type RiskLevel, scanFiles, suggestRisk } from './risk.ts';
 import { type ParsedSkillMd, parseSkillMd } from './skill-md.ts';
 
 /** Whole-package rules (spec skill-package; 0.2 #089, #094; design D5). */
@@ -120,6 +120,10 @@ export function checkPackage(input: readonly PackageFile[]): CheckedPackage {
     files,
     skill,
     hasScripts,
-    suggestedRisk: suggestRisk({ hasScripts, body: skill?.body ?? '' }),
+    suggestedRisk: suggestRisk({
+      hasScripts,
+      body: skill?.body ?? '',
+      findings: scanFiles(files, 'skill:new'),
+    }),
   };
 }

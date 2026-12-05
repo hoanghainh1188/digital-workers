@@ -16,13 +16,21 @@ import {
   cancelWorkerApprovals,
   onWorkerActivated,
   onWorkerOffboarded,
+  type ReviewTarget,
   recordAudit,
-  workerPromotionRequests,
   workers,
 } from '@dw/db';
-import { eq, sql } from '@dw/db/drizzle';
+import { eq } from '@dw/db/drizzle';
 import type { ApprovalQueue, ChannelQueue } from '@dw/db/queue';
 import { denied, notFound, type Outcome, ok, rejected } from '../org/outcome.ts';
+import { scanContext, scanPromotionReview } from '../reviews/scope.ts';
+import {
+  decideDirect,
+  openReview,
+  type ReviewGate,
+  rejectLocked,
+  supersede,
+} from '../reviews/service.ts';
 import { type FreshActor, workerActor } from './people.ts';
 import {
   lifecycleState,
@@ -61,47 +69,36 @@ async function decide(
   return decision.ok ? ok({ actor, worker, pending }) : failure(decision.error);
 }
 
-function closeProposal(
-  tx: CompanyTx,
-  proposal: PendingProposal,
-  status: 'approved' | 'returned' | 'closed',
-  actor: FreshActor,
-  returnReason: string | null = null,
-) {
-  return tx
-    .update(workerPromotionRequests)
-    .set({ status, decidedByMemberId: actor.memberId, decidedAt: sql`now()`, returnReason })
-    .where(eq(workerPromotionRequests.id, proposal.id));
-}
-
-/** POST /api/workers/:id/transitions (design D3). */
-export async function transitionWorker(
-  tx: CompanyTx,
-  member: { readonly memberId: string },
-  id: string,
-  input: TransitionRequest,
-  now: Date,
+interface Queues {
   /** Chat-app jobs: the worker's bots leave their groups on offboarding (add-channel-telegram). */
-  channels: ChannelQueue | undefined,
+  readonly channels: ChannelQueue | undefined;
   /**
    * Approval jobs: pending approvals are cancelled with the worker and the assigner is told
-   * by the sync job (add-approval-inbox D10). Required: without it nobody would be told.
+   * by the sync job (add-approval-inbox D10). Needed for suspend / offboard.
    */
-  approvals: ApprovalQueue,
-): Promise<Outcome<{ id: string; status: WorkerStatus }>> {
-  const decided = await decide(tx, member, id, input.event, input);
-  if (!decided.ok) return decided;
-  const { actor, worker, pending } = decided.value;
-  const to = (
-    {
-      startProbation: 'probation',
-      activate: 'active',
-      suspend: 'suspended',
-      resume: 'active',
-      offboard: 'offboarded',
-    } as const
-  )[input.event];
+  readonly approvals: ApprovalQueue | undefined;
+}
 
+const TARGET = {
+  startProbation: 'probation',
+  activate: 'active',
+  suspend: 'suspended',
+  resume: 'active',
+  offboard: 'offboarded',
+} as const;
+
+/** The status change itself, once allowed (design D3). `requestId` names the review. */
+async function applyTransition(
+  tx: CompanyTx,
+  actor: FreshActor,
+  worker: WorkerRow,
+  input: TransitionRequest,
+  now: Date,
+  queues: Queues,
+  requestId: string | null,
+): Promise<WorkerStatus> {
+  const id = worker.id;
+  const to = TARGET[input.event];
   const set: Partial<typeof workers.$inferInsert> = {
     status: to,
     statusChangedAt: now,
@@ -109,7 +106,6 @@ export async function transitionWorker(
     updatedAt: now,
   };
   const fields = ['status'];
-  let requestId: string | null = null;
   if (input.event === 'startProbation') {
     const period = newProbation(now);
     set.probationStartedOn = period.startedOn;
@@ -121,15 +117,8 @@ export async function transitionWorker(
       set.monthlyBudgetVnd = budget;
       fields.push('monthly_budget_vnd');
     }
-    if (pending) {
-      await closeProposal(tx, pending, 'approved', actor);
-      requestId = pending.id;
-    }
   }
-  if (input.event === 'offboard') {
-    set.offboardedAt = now;
-    if (pending) await closeProposal(tx, pending, 'closed', actor);
-  }
+  if (input.event === 'offboard') set.offboardedAt = now;
 
   await tx.update(workers).set(set).where(eq(workers.id, id));
   await recordWorkerEvent(
@@ -145,10 +134,21 @@ export async function transitionWorker(
     },
     { action: 'worker.status_changed', fields },
   );
+  // D8: the subject of a pending review changed. Leaving probation ends the promotion review
+  // (an approval of it is decided by the caller first); leaving for good ends every review.
+  const targets: ReviewTarget[] = [];
+  if (worker.status === 'probation' && to !== 'probation') {
+    targets.push({ kind: 'promotion', workerId: id });
+  }
+  if (to === 'offboarded') {
+    targets.push({ kind: 'skill_assignment', workerId: id }, { kind: 'grant_raise', workerId: id });
+  }
+  await supersede(tx, actor.memberId, targets);
   if (to === 'active' && input.event === 'activate')
     await onWorkerActivated(tx, id, actor.memberId);
-  if (to === 'offboarded') await onWorkerOffboarded(tx, id, channels, actor.memberId);
+  if (to === 'offboarded') await onWorkerOffboarded(tx, id, queues.channels, actor.memberId);
   if (to === 'suspended' || to === 'offboarded') {
+    if (!queues.approvals) throw new Error('approval queue required to suspend / offboard');
     // In this transaction (0.2 #188): a click after it sees "Việc này đã được xử lý".
     const cancelled = await cancelWorkerApprovals(
       tx,
@@ -162,35 +162,118 @@ export async function transitionWorker(
         targetType: 'approval',
         targetId: approval.id,
       });
-      await approvals.send(
+      await queues.approvals.send(
         { kind: 'sync', companyId: approval.companyId, approvalId: approval.id },
         { tx },
       );
     }
   }
+  return to;
+}
+
+/** A new promotion review of `worker`, scanned now (D5, D10). */
+async function openPromotion(
+  tx: CompanyTx,
+  actor: FreshActor,
+  worker: WorkerRow,
+  note: string | null,
+) {
+  const scan = await scanPromotionReview(tx, worker, await scanContext(tx));
+  return openReview(tx, actor, {
+    kind: 'promotion',
+    workerId: worker.id,
+    subject: note ? { note } : {},
+    scan,
+  });
+}
+
+/** POST /api/workers/:id/transitions (design D3; `activate` through a review, D7). */
+export async function transitionWorker(
+  tx: CompanyTx,
+  member: { readonly memberId: string },
+  id: string,
+  input: TransitionRequest,
+  now: Date,
+  channels: ChannelQueue | undefined,
+  approvals: ApprovalQueue,
+): Promise<Outcome<{ id: string; status: WorkerStatus } | ReviewGate>> {
+  const decided = await decide(tx, member, id, input.event, input);
+  if (!decided.ok) return decided;
+  const { actor, worker, pending } = decided.value;
+  if (input.event === 'activate') {
+    // Owner / Admin: find or open the promotion review; quick approval applies it (D7).
+    const review = pending ?? (await openPromotion(tx, actor, worker, null));
+    const outcome = await decideDirect(tx, actor, review);
+    if (!outcome.ok) return outcome;
+    if (outcome.value !== 'approved') return ok(outcome.value);
+    return ok({ id, status: 'active' });
+  }
+  const to = await applyTransition(tx, actor, worker, input, now, { channels, approvals }, null);
   return ok({ id, status: to });
 }
 
-/** POST /api/workers/:id/promotion-request — a Manager proposes (FR-02-04, #054). */
+/**
+ * The approval of a promotion review (D6): the worker must still be on probation, then the
+ * change 2 activation runs (budget, script skills paused, history names the review).
+ */
+export async function activateFromReview(
+  tx: CompanyTx,
+  actor: FreshActor,
+  workerId: string,
+  reviewId: string,
+): Promise<Outcome<null>> {
+  const worker = await loadWorker(tx, workerId, 'update');
+  if (!worker) return notFound;
+  if (worker.status !== 'probation') return rejected(409, 'review_superseded');
+  await applyTransition(
+    tx,
+    actor,
+    worker,
+    { event: 'activate' } as TransitionRequest,
+    new Date(),
+    { channels: undefined, approvals: undefined },
+    reviewId,
+  );
+  return ok(null);
+}
+
+/** History of a rejected promotion review ("Trả lại", spec worker-lifecycle). */
+export async function recordProposalReturned(
+  tx: CompanyTx,
+  actor: FreshActor,
+  workerId: string,
+  reviewId: string,
+  reason: string,
+): Promise<Outcome<null>> {
+  const worker = await loadWorker(tx, workerId);
+  if (!worker) return notFound;
+  await recordWorkerEvent(
+    tx,
+    workerId,
+    {
+      kind: 'proposal_returned',
+      fromStatus: worker.status,
+      toStatus: worker.status,
+      actorMemberId: actor.memberId,
+      reason,
+      requestId: reviewId,
+    },
+    { action: 'worker.promotion_returned' },
+  );
+  return ok(null);
+}
+
+/** POST /api/workers/:id/promotion-request — a Manager proposes (FR-02-04, #054, D7). */
 export async function proposePromotion(
   tx: CompanyTx,
   member: { readonly memberId: string },
   id: string,
   note: string | null,
-): Promise<Outcome<{ id: string; requestId: string }>> {
+): Promise<Outcome<{ id: string; requestId: string; reviewId: string }>> {
   const decided = await decide(tx, member, id, 'propose', {});
   if (!decided.ok) return decided;
   const { actor, worker } = decided.value;
-  const [request] = await tx
-    .insert(workerPromotionRequests)
-    .values({
-      companyId: sql`app.current_company_id()`,
-      workerId: id,
-      requestedByMemberId: actor.memberId,
-      note,
-    })
-    .returning({ id: workerPromotionRequests.id });
-  if (!request) throw new Error('promotion request insert returned nothing');
+  const review = await openPromotion(tx, actor, worker, note);
   await recordWorkerEvent(
     tx,
     id,
@@ -199,14 +282,14 @@ export async function proposePromotion(
       fromStatus: worker.status,
       toStatus: worker.status,
       actorMemberId: actor.memberId,
-      requestId: request.id,
+      requestId: review.id,
     },
     { action: 'worker.promotion_requested' },
   );
-  return ok({ id, requestId: request.id });
+  return ok({ id, requestId: review.id, reviewId: review.id });
 }
 
-/** POST /api/workers/:id/promotion-request/return — Owner / Admin, reason required. */
+/** POST /api/workers/:id/promotion-request/return — rejects the review, reason required. */
 export async function returnPromotion(
   tx: CompanyTx,
   member: { readonly memberId: string },
@@ -215,23 +298,10 @@ export async function returnPromotion(
 ): Promise<Outcome<{ id: string }>> {
   const decided = await decide(tx, member, id, 'returnProposal', { reason });
   if (!decided.ok) return decided;
-  const { actor, worker, pending } = decided.value;
+  const { actor, pending } = decided.value;
   if (!pending) return rejected(409, WORKER_ERRORS.noPendingProposal);
-  await closeProposal(tx, pending, 'returned', actor, reason);
-  await recordWorkerEvent(
-    tx,
-    id,
-    {
-      kind: 'proposal_returned',
-      fromStatus: worker.status,
-      toStatus: worker.status,
-      actorMemberId: actor.memberId,
-      reason,
-      requestId: pending.id,
-    },
-    { action: 'worker.promotion_returned' },
-  );
-  return ok({ id });
+  const outcome = await rejectLocked(tx, actor, pending, reason);
+  return outcome.ok ? ok({ id }) : outcome;
 }
 
 /** POST /api/workers/:id/probation/extend — 7 or 14 more days (0.2 #107). */

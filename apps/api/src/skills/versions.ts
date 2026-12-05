@@ -1,4 +1,4 @@
-import type { RiskLevel } from '@dw/core';
+import { type RiskLevel, riskRank } from '@dw/core';
 import {
   type CompanyTx,
   recordAudit,
@@ -19,6 +19,16 @@ import {
   SKILL_MD,
 } from '@dw/skills';
 import { notFound, type Outcome, ok, rejected } from '../org/outcome.ts';
+import { scanContext, scanSkillVersionReview } from '../reviews/scope.ts';
+import {
+  decideDirect,
+  openReview,
+  pendingReview,
+  type ReviewGate,
+  rejectLocked,
+  supersede,
+} from '../reviews/service.ts';
+import type { FreshActor } from '../workers/people.ts';
 import { packageInvalid, SKILL_ERRORS } from './create.ts';
 import {
   addFile,
@@ -31,6 +41,7 @@ import {
   removeFile,
   type SkillRow,
   type VersionRow,
+  versionById,
   versionFiles,
 } from './store.ts';
 
@@ -209,13 +220,17 @@ export async function deleteDraftFile(
 const scriptRiskHigh = () =>
   rejected(400, SKILL_ERRORS.scriptRiskHigh, [{ path: 'risk', message: 'script_risk_high' }]);
 
-/** POST /api/skills/:id/draft/submit — an older pending version becomes superseded. */
+/**
+ * POST /api/skills/:id/draft/submit — opens the version's review with its scan (D5, D7). The
+ * author's level may not be below the scanner's floor; an older pending version and its review
+ * become superseded (D8).
+ */
 export async function submitDraft(
   tx: CompanyTx,
   actor: Actor,
   id: string,
   input: { revision: number; changeNote: string | null; proposedRisk: RiskLevel },
-): Promise<Outcome<{ number: number }>> {
+): Promise<Outcome<{ number: number; reviewId: string; risk: RiskLevel }>> {
   const skill = await lockedSkill(tx, id);
   if (!skill.ok) return skill;
   const versions = await loadVersions(tx, id);
@@ -223,12 +238,19 @@ export async function submitDraft(
   if (!draft) return rejected(409, SKILL_ERRORS.noDraft);
   if (draft.revision !== input.revision) return draftChanged();
   if (!riskAllowed(input.proposedRisk, draft.hasScripts)) return scriptRiskHigh();
+  const scan = await scanSkillVersionReview(tx, draft, await scanContext(tx));
+  if (riskRank(input.proposedRisk) < riskRank(scan.risk)) {
+    return rejected(400, 'risk_below_floor', [
+      { path: 'proposedRisk', message: 'risk_below_floor', floor: scan.risk },
+    ]);
+  }
   const pending = versions.find((v) => v.status === 'pending');
   if (pending) {
     await tx
       .update(skillVersions)
       .set({ status: 'superseded', updatedAt: sql`now()` })
       .where(eq(skillVersions.id, pending.id));
+    await supersede(tx, actor.memberId, [{ kind: 'skill_version', skillVersionId: pending.id }]);
   }
   await tx
     .update(skillVersions)
@@ -245,7 +267,14 @@ export async function submitDraft(
     type: 'skill_version',
     id: draft.id,
   });
-  return ok({ number: draft.number });
+  const review = await openReview(tx, actor as FreshActor, {
+    kind: 'skill_version',
+    skillId: id,
+    skillVersionId: draft.id,
+    scan,
+    floor: input.proposedRisk,
+  });
+  return ok({ number: draft.number, reviewId: review.id, risk: review.risk });
 }
 
 /**
@@ -296,19 +325,20 @@ async function pendingVersion(
   return version.status === 'pending' ? ok(version) : rejected(409, SKILL_ERRORS.versionNotPending);
 }
 
-/** POST /api/skills/:id/versions/:n/approve — Owner / Admin decide the risk (#056). */
-export async function approveVersion(
+/** The approval of a `skill_version` review (D6): the version takes effect at `risk`. */
+export async function applyVersionApproval(
   tx: CompanyTx,
   actor: Actor,
-  id: string,
-  number: number,
+  skillId: string,
+  versionId: string,
   risk: RiskLevel,
-): Promise<Outcome<{ number: number; risk: RiskLevel }>> {
-  const skill = await lockedSkill(tx, id);
+): Promise<Outcome<null>> {
+  const skill = await lockedSkill(tx, skillId);
   if (!skill.ok) return skill;
-  const version = await pendingVersion(tx, id, number);
-  if (!version.ok) return version;
-  if (!riskAllowed(risk, version.value.hasScripts)) return scriptRiskHigh();
+  const version = await versionById(tx, versionId);
+  if (!version || version.skillId !== skillId) return notFound;
+  if (version.status !== 'pending') return rejected(409, SKILL_ERRORS.versionNotPending);
+  if (!riskAllowed(risk, version.hasScripts)) return scriptRiskHigh();
   await tx
     .update(skillVersions)
     .set({
@@ -319,30 +349,29 @@ export async function approveVersion(
       decidedAt: sql`now()`,
       updatedAt: sql`now()`,
     })
-    .where(eq(skillVersions.id, version.value.id));
-  await pointAt(tx, actor, skill.value, version.value);
+    .where(eq(skillVersions.id, version.id));
+  await pointAt(tx, actor, skill.value, version);
   await auditSkill(
     tx,
     actor.memberId,
     'skill.version_approved',
-    { type: 'skill_version', id: version.value.id },
+    { type: 'skill_version', id: version.id },
     ['risk', 'current_version_id'],
   );
-  return ok({ number, risk });
+  return ok(null);
 }
 
-/** POST /api/skills/:id/versions/:n/reject — reason required (#091), never audited. */
-export async function rejectVersion(
+/** The rejection of a `skill_version` review: reason required (#091), never audited. */
+export async function applyVersionRejection(
   tx: CompanyTx,
   actor: Actor,
-  id: string,
-  number: number,
+  skillId: string,
+  versionId: string,
   reason: string,
-): Promise<Outcome<{ number: number }>> {
-  const skill = await lockedSkill(tx, id);
-  if (!skill.ok) return skill;
-  const version = await pendingVersion(tx, id, number);
-  if (!version.ok) return version;
+): Promise<Outcome<null>> {
+  const version = await versionById(tx, versionId);
+  if (!version || version.skillId !== skillId) return notFound;
+  if (version.status !== 'pending') return rejected(409, SKILL_ERRORS.versionNotPending);
   await tx
     .update(skillVersions)
     .set({
@@ -352,12 +381,66 @@ export async function rejectVersion(
       decidedAt: sql`now()`,
       updatedAt: sql`now()`,
     })
-    .where(eq(skillVersions.id, version.value.id));
-  await auditSkill(tx, actor.memberId, 'skill.version_rejected', {
-    type: 'skill_version',
-    id: version.value.id,
+    .where(eq(skillVersions.id, version.id));
+  return ok(null);
+}
+
+/** The version's pending review, opened now for a version submitted before change 11. */
+async function versionReview(
+  tx: CompanyTx,
+  actor: FreshActor,
+  skill: SkillRow,
+  version: VersionRow,
+) {
+  const pending = await pendingReview(tx, { kind: 'skill_version', skillVersionId: version.id });
+  if (pending) return pending;
+  const scan = await scanSkillVersionReview(tx, version, await scanContext(tx));
+  return openReview(tx, actor, {
+    kind: 'skill_version',
+    skillId: skill.id,
+    skillVersionId: version.id,
+    scan,
+    ...(version.proposedRisk ? { floor: version.proposedRisk } : {}),
   });
-  return ok({ number });
+}
+
+/**
+ * POST /api/skills/:id/versions/:n/approve — Owner / Admin. A review that is not high is
+ * approved quickly at the chosen level; a high one answers 409 `review_required` (D7).
+ */
+export async function approveVersion(
+  tx: CompanyTx,
+  actor: FreshActor,
+  id: string,
+  number: number,
+  risk: RiskLevel,
+): Promise<Outcome<{ number: number; risk: RiskLevel } | ReviewGate>> {
+  const skill = await lockedSkill(tx, id);
+  if (!skill.ok) return skill;
+  const version = await pendingVersion(tx, id, number);
+  if (!version.ok) return version;
+  if (!riskAllowed(risk, version.value.hasScripts)) return scriptRiskHigh();
+  const review = await versionReview(tx, actor, skill.value, version.value);
+  const outcome = await decideDirect(tx, actor, review, risk);
+  if (!outcome.ok) return outcome;
+  return outcome.value === 'approved' ? ok({ number, risk }) : ok(outcome.value);
+}
+
+/** POST /api/skills/:id/versions/:n/reject — rejects the version's review. */
+export async function rejectVersion(
+  tx: CompanyTx,
+  actor: FreshActor,
+  id: string,
+  number: number,
+  reason: string,
+): Promise<Outcome<{ number: number }>> {
+  const skill = await lockedSkill(tx, id);
+  if (!skill.ok) return skill;
+  const version = await pendingVersion(tx, id, number);
+  if (!version.ok) return version;
+  const review = await versionReview(tx, actor, skill.value, version.value);
+  const outcome = await rejectLocked(tx, actor, review, reason);
+  return outcome.ok ? ok({ number }) : outcome;
 }
 
 /** POST /api/skills/:id/rollback — point back at a version that was approved (#090). */
@@ -397,6 +480,10 @@ export async function archiveSkill(
     .update(skills)
     .set({ archivedAt: sql`now()`, archivedByMemberId: actor.memberId, updatedAt: sql`now()` })
     .where(eq(skills.id, id));
+  await supersede(tx, actor.memberId, [
+    { kind: 'skill_version', skillId: id },
+    { kind: 'skill_assignment', skillId: id },
+  ]);
   await auditSkill(tx, actor.memberId, 'skill.archived', { type: 'skill', id });
   return ok({ id });
 }

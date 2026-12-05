@@ -6,6 +6,7 @@ export * from './auth.ts';
 export * from './billing.ts';
 export * from './channels.ts';
 export * from './connectors.ts';
+export * from './reviews.ts';
 export * from './schedules.ts';
 export * from './skills.ts';
 export * from './tasks.ts';

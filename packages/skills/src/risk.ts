@@ -1,44 +1,43 @@
+import type { Finding } from '@dw/core/review';
 import { RISK_LEVELS, type RiskLevel } from '@dw/core/skills';
+import {
+  computeRisk,
+  READ_WORDS,
+  type ScanContext,
+  type ScanFile,
+  scanSkillVersion,
+  WRITE_WORDS,
+} from '@dw/scanner';
 
-export { RISK_LEVELS, type RiskLevel };
+export { READ_WORDS, RISK_LEVELS, type RiskLevel, WRITE_WORDS };
+
+/** No company facts: every outside email counts (suggestion only; the review uses real ones). */
+const NO_CONTEXT: ScanContext = { memberEmails: [] };
 
 /**
- * Risk suggestion by simple word rules (design D7, 0.2 #056). Only a suggestion: the author
- * picks, Owner / Admin decides; change 11 replaces it with the scanner.
+ * The risk floor of a skill version (change add-review-and-scanner D5, replaces #056's
+ * suggestion): the scanner's findings, scripts and the old word rules. The author picks a
+ * level ≥ this; Owner / Admin decide ≥ the review's.
  */
-export const WRITE_WORDS = [
-  'gửi cho khách',
-  'gửi email',
-  'gửi mail',
-  'gửi tin',
-  'ghi vào',
-  'cập nhật sheet',
-  'cập nhật bảng',
-  'xoá',
-  'xóa',
-  'chuyển khoản',
-  'thanh toán cho',
-  'đăng lên',
-] as const;
+export function suggestRisk(input: {
+  hasScripts: boolean;
+  body: string;
+  findings?: readonly Finding[];
+}): RiskLevel {
+  return computeRisk({
+    findings: input.findings ?? [],
+    hasScripts: input.hasScripts,
+    skillTexts: [input.body],
+  });
+}
 
-export const READ_WORDS = [
-  'google sheets',
-  'bảng tính',
-  'email',
-  'đọc file',
-  'tồn kho',
-  'bảng giá',
-  'tra bảng',
-  'tra cứu',
-  'số liệu',
-] as const;
-
-export function suggestRisk(input: { hasScripts: boolean; body: string }): RiskLevel {
-  if (input.hasScripts) return 'high';
-  const text = input.body.toLowerCase().normalize('NFC');
-  if (WRITE_WORDS.some((word) => text.includes(word))) return 'high';
-  if (READ_WORDS.some((word) => text.includes(word))) return 'medium';
-  return 'low';
+/** Scans a version's files (scope `skill:<id>`); the caller passes real company facts. */
+export function scanFiles(
+  files: readonly ScanFile[],
+  scope: string,
+  ctx: ScanContext = NO_CONTEXT,
+): readonly Finding[] {
+  return scanSkillVersion(files, ctx, scope);
 }
 
 /** Script skills are always high (#056, FR-03-06): the api checks this on submit and approve. */

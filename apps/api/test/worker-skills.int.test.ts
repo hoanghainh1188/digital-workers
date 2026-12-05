@@ -8,6 +8,7 @@ import {
   type TestApp,
 } from './support/harness.ts';
 import { call, seedOrg, sqlIn } from './support/org.ts';
+import { throughReview } from './support/reviews.ts';
 import { approvedSkill, assign, createSkill, raw, skillMd, skillName } from './support/skills.ts';
 import { addAccounting, transition, type WorkerTenant, workerIn } from './support/workers.ts';
 
@@ -76,8 +77,9 @@ describe('worker skills (spec worker-skills)', () => {
       const skill = await approvedSkill(t.app, a.owner.cookie);
       const worker = await workerIn(t, a, 'active');
       const first = await assign(t.app, a.manager.cookie, worker, skill.id);
-      expect(first.statusCode).toBe(201);
-      expect(first.json().status).toBe('pending');
+      // A request that waits for its review (change 11 D7).
+      expect(first.statusCode).toBe(202);
+      expect(first.json()).toMatchObject({ status: 'pending', reviewId: expect.any(String) });
       expect((await assign(t.app, a.manager.cookie, worker, skill.id)).statusCode).toBe(409);
       expect(await rowsOf(a.companyId, worker)).toEqual([
         { skill_id: skill.id, status: 'pending' },
@@ -215,12 +217,13 @@ describe('worker skills (spec worker-skills)', () => {
           })
         ).statusCode,
       ).toBe(200);
+      // A script version is high: approved through its review (change 11 D6).
       expect(
-        (
-          await call(t.app, 'POST', `/api/skills/${skill.id}/versions/2/approve`, a.owner.cookie, {
+        await throughReview(t.app, a.owner.cookie, () =>
+          call(t.app, 'POST', `/api/skills/${skill.id}/versions/2/approve`, a.owner.cookie, {
             risk: 'high',
-          })
-        ).statusCode,
+          }),
+        ),
       ).toBe(200);
       expect(await rowsOf(a.companyId, active)).toEqual([
         { skill_id: skill.id, status: 'suspended' },

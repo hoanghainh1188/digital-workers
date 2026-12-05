@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { companyOutcome, denied, type Outcome, sendFailure } from '../org/outcome.ts';
 import { perIpLimit } from '../plugins/request-guards.ts';
 import type { ZodTypeProvider } from '../plugins/zod.ts';
+import { sendOutcomeValue } from '../reviews/http.ts';
 import {
   approveVersion,
   archiveSkill,
@@ -117,7 +118,7 @@ export function registerSkillRoutes(app: FastifyInstance, deps: OrgRouteDeps): v
       skillWriteError,
     );
     if (!outcome.ok) return sendFailure(request, reply, deps, outcome, target);
-    return reply.status(status).send(outcome.value);
+    return sendOutcomeValue(reply, outcome.value, status);
   }
 
   /** Reads still go through companyOutcome: export writes its AuditEvent. */

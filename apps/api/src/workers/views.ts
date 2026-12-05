@@ -13,12 +13,13 @@ import {
 import {
   type CompanyTx,
   departments,
+  reviews,
   workerPromotionRequests,
   workerStatusEvents,
   workers,
   workerTesters,
 } from '@dw/db';
-import { and, asc, count, desc, eq, inArray, ne } from '@dw/db/drizzle';
+import { and, asc, count, desc, eq, inArray, ne, sql } from '@dw/db/drizzle';
 import { denied, notFound, type Outcome, ok } from '../org/outcome.ts';
 import { type FreshActor, type PersonRef, peopleById } from './people.ts';
 import { lifecycleState, loadWorker, pendingProposal, type WorkerRow } from './store.ts';
@@ -101,12 +102,13 @@ export async function listWorkers(
     ids.length === 0
       ? []
       : await tx
-          .select({ workerId: workerPromotionRequests.workerId })
-          .from(workerPromotionRequests)
+          .select({ workerId: reviews.workerId })
+          .from(reviews)
           .where(
             and(
-              inArray(workerPromotionRequests.workerId, ids),
-              eq(workerPromotionRequests.status, 'pending'),
+              inArray(reviews.workerId, ids),
+              eq(reviews.kind, 'promotion'),
+              eq(reviews.status, 'pending'),
             ),
           );
   const pendingIds = new Set(pending.map((row) => row.workerId));
@@ -190,6 +192,52 @@ export type WorkerDetail = Omit<WorkerCard, 'jobSummary' | 'hasPendingProposal'>
   budgetLocked: boolean;
 };
 
+interface ReturnedProposal {
+  readonly requestedByMemberId: string;
+  readonly decidedByMemberId: string | null;
+  readonly returnReason: string | null;
+  readonly decidedAt: Date | null;
+}
+
+/** The latest "Trả lại": a rejected promotion review, or an old request before change 11. */
+async function lastReturned(tx: CompanyTx, workerId: string): Promise<ReturnedProposal | null> {
+  const [review] = await tx
+    .select({
+      requestedByMemberId: reviews.requestedByMemberId,
+      decidedByMemberId: reviews.decidedByMemberId,
+      returnReason: reviews.rejectReason,
+      decidedAt: reviews.decidedAt,
+    })
+    .from(reviews)
+    .where(
+      and(
+        eq(reviews.workerId, workerId),
+        eq(reviews.kind, 'promotion'),
+        eq(reviews.status, 'rejected'),
+      ),
+    )
+    .orderBy(desc(reviews.decidedAt))
+    .limit(1);
+  if (review) return review;
+  const [legacy] = await tx
+    .select({
+      requestedByMemberId: workerPromotionRequests.requestedByMemberId,
+      decidedByMemberId: workerPromotionRequests.decidedByMemberId,
+      returnReason: workerPromotionRequests.returnReason,
+      decidedAt: workerPromotionRequests.decidedAt,
+    })
+    .from(workerPromotionRequests)
+    .where(
+      and(
+        eq(workerPromotionRequests.workerId, workerId),
+        eq(workerPromotionRequests.status, 'returned'),
+      ),
+    )
+    .orderBy(desc(workerPromotionRequests.decidedAt))
+    .limit(1);
+  return legacy ?? null;
+}
+
 /** GET /api/workers/:id. */
 export async function workerDetail(
   tx: CompanyTx,
@@ -210,14 +258,7 @@ export async function workerDetail(
     .where(eq(workerTesters.workerId, id))
     .orderBy(asc(workerTesters.createdAt));
   const pending = await pendingProposal(tx, id);
-  const [returned] = await tx
-    .select()
-    .from(workerPromotionRequests)
-    .where(
-      and(eq(workerPromotionRequests.workerId, id), eq(workerPromotionRequests.status, 'returned')),
-    )
-    .orderBy(desc(workerPromotionRequests.decidedAt))
-    .limit(1);
+  const returned = await lastReturned(tx, id);
   const people = await peopleById(tx, [
     worker.managerMemberId,
     ...testerRows.map((row) => row.memberId),
@@ -252,7 +293,7 @@ export async function workerDetail(
       ? {
           id: pending.id,
           requestedBy: person(pending.requestedByMemberId),
-          note: pending.note,
+          note: pending.subject.note ?? null,
           createdAt: pending.createdAt,
         }
       : null,
@@ -306,8 +347,15 @@ export async function workerHistory(
   const viewable = await viewableWorker(tx, actor, id);
   if (!viewable.ok) return viewable;
   const rows = await tx
-    .select({ event: workerStatusEvents, requestedBy: workerPromotionRequests.requestedByMemberId })
+    .select({
+      event: workerStatusEvents,
+      requestedBy: sql<
+        string | null
+      >`coalesce(${reviews.requestedByMemberId}, ${workerPromotionRequests.requestedByMemberId})`,
+    })
     .from(workerStatusEvents)
+    // `request_id` names a promotion review since change 11, an old request before (D9).
+    .leftJoin(reviews, eq(reviews.id, workerStatusEvents.requestId))
     .leftJoin(workerPromotionRequests, eq(workerPromotionRequests.id, workerStatusEvents.requestId))
     .where(eq(workerStatusEvents.workerId, id))
     .orderBy(desc(workerStatusEvents.createdAt), desc(workerStatusEvents.id));

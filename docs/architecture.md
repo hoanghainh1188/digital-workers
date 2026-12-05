@@ -61,7 +61,7 @@ status: draft
 | `packages/llm` | Gọi mô hình, chạy script qua code execution, tính chi phí, ngân sách | Vercel AI SDK + bảng giá riêng |
 | `packages/billing` | Credit: số dư, `CreditTransaction` (chỉ thêm), nạp tiền VietQR, sao kê | Tiền là số nguyên VNĐ |
 | `packages/skills` | Đọc / ghi `SKILL.md`, version, nhập / xuất zip | gray-matter |
-| `packages/scanner` | Quét skill & cấu hình (kiểm duyệt) | Dùng lại ý tưởng `guard-rule` của KnotSync |
+| `packages/scanner` | Quét skill & cấu hình (kiểm duyệt, change 11) | Quy tắc **thuần** (không mạng, không mô hình) đăng ký trong mảng `RULES`; `scanSkillVersion`, `scanWorkerConfig`, `checkExcessGrants` (từ khoá `reviewKeywords` của connector), `computeRisk`; `SCANNER_VERSION`; chỉ phụ thuộc `@dw/core`. API quét đồng bộ khi tạo `Review` |
 | `packages/channels` | Adapter Telegram, Zalo Bot, web chat | Giao diện chung `ChannelAdapter` |
 | `packages/connectors` | Google Sheets, email | Giao diện kiểu MCP tool (`ConnectorDefinition`: khoá Zod, `verify`, `resource` (`link` hoặc `form`), `tools[]` có `level` + `visibility`); đăng ký bằng một mục trong mảng `CONNECTORS`. Tool chỉ chạy trên `ToolContext` runtime dựng **sau** khi kiểm quyền, không tự đọc DB hay mở khoá. Danh mục hành động duyệt (`actionByKey`, `catalogActions`) nằm ở đây vì gộp `demo.send` với hành động connector (change 9) |
 | `packages/connectors/email` | Email IMAP / SMTP (change 10) | `imapflow` (thư mục mở `readOnly`, không đổi cờ `\Seen`) + `nodemailer` (465 hoặc 587 `requireTLS`, TLS ≥ 1.2, kiểm chứng chỉ). Trước mỗi lần nối, `resolveMailHost` phân giải tên máy chủ và chặn mọi dải nội bộ / dành riêng (IPv4, IPv6, IPv4-mapped, NAT64, 6to4, Teredo); nối tới đúng IP đã kiểm, `servername` = tên gốc. Giao diện `EmailClient` có bản giả cho test. Mã thư `"<UIDVALIDITY>-<UID>"` |
@@ -117,6 +117,7 @@ Chi tiết: `openspec/specs/worker-schedules`, `data-retention`.
 - **`createScheduledTask`** (`packages/db`): `Task` `source='schedule'`, `queued` (không gom), người giao việc = người đặt lịch, tin `user` = chỉ dẫn có `schedule_label`; cuộc trò chuyện là nơi nhận (web của người đặt lịch / Telegram riêng / nhóm). Sau đó đi **đúng đường** việc từ chat: `task.run`, `readIntake`, quyền, duyệt, credit, ngân sách. Kênh không phải web: câu trả lời mở đầu "Việc theo lịch (08:00, Thứ 2 – Thứ 6)".
 - **Báo lỗi** `schedule.notify {companyId, runId}`: `Task` Lỗi / Đã dừng hoặc lần chạy lỗi → người quản lý worker (Telegram riêng nếu được, không thì email; không có chỉ dẫn), `schedule_runs.notified_at` chống báo hai lần. `failure_streak` 3 → tắt lịch, báo "đã tắt lịch".
 - **Việc nền** `maintenance` (pg-boss, giờ `Asia/Ho_Chi_Minh`): `{kind:'retention'}` 03:30 gọi lặp `app.retention_cleanup(batch_limit)` (`SECURITY DEFINER`, một lô mỗi lần gọi / một giao dịch) — xoá `task_messages` > 90 ngày (#019), `audit_events` và `schedule_runs` > 1 năm (#046); `dw_app` vẫn không `DELETE` được `audit_events`. `{kind:'probation'}` 08:00 nhắc người quản lý worker hết hạn thử việc qua email, một lần mỗi `(worker, ends_on)` (`worker_probation_reminders`, #114).
+- **Theo dõi sau chính thức** (change 11, D12): job `monitor` mỗi giờ (`'5 * * * *'`) lặp công ty qua `app.monitor_companies()` (`SECURITY DEFINER`, chỉ trả id công ty có worker Chính thức), đặt `app.company_id` từng công ty, đánh giá worker Chính thức theo ngưỡng trong `packages/core` (chi phí ngày, lỗi lặp, vượt quyền, gọi connector, người lạ nhắn bot; ngày giờ Việt Nam), ghi `worker_alerts` không trùng và email người quản lý + Owner / Admin. Đếm hoạt động trong `worker_activity_daily` (runner: gọi tool connector; api webhook: tin người lạ). Không tự cho worker tạm nghỉ.
 
 ### Runner → api (web chat)
 - Adapter web lưu tin + `pg_notify('chat_events', {companyId, conversationId, messageId?, event})` trong cùng transaction (chỉ id, tới sau khi commit).
@@ -247,8 +248,8 @@ interface ChannelAdapter {
 | Từ KnotSync | Dùng cho |
 |---|---|
 | Hệ thống plugin (điểm cắm, `register(api)`) | `packages/connectors` (điểm cắm = mảng đăng ký `CONNECTORS`, không nạp động), `packages/channels` |
-| `guard-rule` (prompt injection, ký tự ẩn) | `packages/scanner` |
-| `pii-rule` (CCCD, điện thoại, thẻ) | Che log, cảnh báo trong kiểm duyệt |
+| `guard-rule` (prompt injection, ký tự ẩn) | `packages/scanner` — đã viết lại thành quy tắc `prompt_injection`, `hidden_chars` (change 11) |
+| `pii-rule` (CCCD, điện thoại, thẻ) | Che log; quy tắc `pii` của `packages/scanner` (đã viết lại, change 11), đoạn trích che giữa |
 | Thiết kế hồ sơ agent + detector + audit log | `Worker`, theo dõi sau chính thức, `AuditEvent` |
 
 ## 11. Quyết định kiến trúc

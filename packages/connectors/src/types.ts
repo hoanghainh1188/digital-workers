@@ -6,6 +6,7 @@ import type {
   JsonSchemaNode,
 } from '@dw/core/approvals';
 import type { ConnectorErrorCode } from '@dw/core/connectors';
+import type { ReviewKeywords } from '@dw/core/review';
 import type { z } from 'zod';
 
 /**
@@ -164,6 +165,8 @@ export interface ConnectorTexts {
   readonly errors: Readonly<Record<ConnectorErrorCode, string>>;
   /** Grant levels in sentences ("đọc", "soạn nháp", "gửi thư"). */
   readonly levels: Readonly<Record<GrantLevel, string>>;
+  /** Words of the excess-grant check (change add-review-and-scanner D4, FR-07-05). */
+  readonly reviewKeywords: ReviewKeywords;
   /** What a resource is called ("file", "bộ lọc"). */
   readonly resourceNoun: string;
   readonly api: {

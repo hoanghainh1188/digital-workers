@@ -1,12 +1,13 @@
 import type { WorkerLifecycleState } from '@dw/core';
 import {
   type CompanyTx,
+  pendingReviewFor,
+  type ReviewRow,
   recordAudit,
-  workerPromotionRequests,
   workerStatusEvents,
   workers,
 } from '@dw/db';
-import { and, eq, sql } from '@dw/db/drizzle';
+import { eq, sql } from '@dw/db/drizzle';
 
 export type WorkerRow = typeof workers.$inferSelect;
 
@@ -21,25 +22,16 @@ export async function loadWorker(
   return row ?? null;
 }
 
-export type PendingProposal = typeof workerPromotionRequests.$inferSelect;
+/** A pending promotion is a pending `Review promotion` (change add-review-and-scanner D9). */
+export type PendingProposal = ReviewRow;
 
-/** The worker's pending promotion request, if any (at most one, by a partial unique index). */
+/** The worker's pending promotion review, if any (at most one, by a partial unique index). */
 export async function pendingProposal(
   tx: CompanyTx,
   workerId: string,
   lock: 'update' | 'none' = 'none',
 ): Promise<PendingProposal | null> {
-  const query = tx
-    .select()
-    .from(workerPromotionRequests)
-    .where(
-      and(
-        eq(workerPromotionRequests.workerId, workerId),
-        eq(workerPromotionRequests.status, 'pending'),
-      ),
-    );
-  const [row] = lock === 'update' ? await query.for('update') : await query;
-  return row ?? null;
+  return pendingReviewFor(tx, { kind: 'promotion', workerId }, { lock: lock === 'update' });
 }
 
 /** What the pure state machine needs from a worker row. */

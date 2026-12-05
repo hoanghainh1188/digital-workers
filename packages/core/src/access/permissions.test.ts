@@ -62,6 +62,8 @@ const ROW_ACTIONS: Record<string, ReadonlyArray<readonly [Action, CellReader]>> 
     ['connector.manage', plain],
   ],
   'Cấp quyền connector cho worker (#209)': [['grant.manage', plain]],
+  'Kiểm duyệt (duyệt / từ chối / quét lại) (#232)': [['review.decide', plain]],
+  'Xử lý cảnh báo worker (#237)': [['alert.resolve', plain]],
   'Ghép / gỡ tài khoản chat của mình (#149)': [['channel.link', plain]],
   'Nạp credit, xem sao kê': [
     ['credit.topup', writeOnly],

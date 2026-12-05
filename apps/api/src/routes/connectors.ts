@@ -19,6 +19,7 @@ import {
 } from '../connectors/resources.ts';
 import { companyOutcome, type Outcome, sendFailure } from '../org/outcome.ts';
 import type { ZodTypeProvider } from '../plugins/zod.ts';
+import { sendOutcomeValue } from '../reviews/http.ts';
 import { type AuditWriter, companyContext, type Guards } from '../tenancy/index.ts';
 
 /**
@@ -84,7 +85,7 @@ export function registerConnectorRoutes(app: FastifyInstance, deps: ConnectorRou
     outcome.ok
       ? outcome.value === null
         ? reply.status(204).send()
-        : reply.status(status).send(outcome.value)
+        : sendOutcomeValue(reply, outcome.value, status)
       : fail(request, reply, outcome, target);
 
   routes.get('/api/connectors', manage, async (request, reply) => {

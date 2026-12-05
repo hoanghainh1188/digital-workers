@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { riskAllowed, suggestRisk } from './risk.ts';
+import { riskAllowed, scanFiles, suggestRisk } from './risk.ts';
 
 describe('suggestRisk (design D7)', () => {
   it.each([
@@ -15,5 +15,20 @@ describe('suggestRisk (design D7)', () => {
     expect(riskAllowed('medium', true)).toBe(false);
     expect(riskAllowed('high', true)).toBe(true);
     expect(riskAllowed('low', false)).toBe(true);
+  });
+});
+
+describe('suggestRisk with the scanner (change 11 D5)', () => {
+  it('a high finding makes a writing-free skill high', () => {
+    expect(
+      suggestRisk({
+        hasScripts: false,
+        body: 'Soạn biên bản họp.',
+        findings: scanFiles(
+          [{ path: 'SKILL.md', bytes: new TextEncoder().encode('Soạn​biên bản họp.') }],
+          'skill:v1',
+        ),
+      }),
+    ).toBe('high');
   });
 });

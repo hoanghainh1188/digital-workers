@@ -234,7 +234,7 @@ describe('Connector API (change add-connector-google-sheets group 4)', () => {
   it('replacing with a new key of the same account keeps files and grants', async () => {
     const { email } = await connect(a);
     const resourceId = await fileFor(a, email);
-    const workerId = await workerIn(t, a, 'active');
+    const workerId = await workerIn(t, a, 'probation');
     await call(app(), 'PUT', `/api/workers/${workerId}/grants/${resourceId}`, a.owner.cookie, {
       level: 'write',
     });
@@ -384,7 +384,7 @@ describe('Connector API (change add-connector-google-sheets group 4)', () => {
     it('Admin grants write: grant.changed from none to write, without the file name', async () => {
       const { email } = await connect(a);
       const resourceId = await fileFor(a, email);
-      const workerId = await workerIn(t, a, 'active');
+      const workerId = await workerIn(t, a, 'probation');
       const res = await call(
         app(),
         'PUT',

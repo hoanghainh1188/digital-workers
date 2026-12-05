@@ -4,6 +4,7 @@ import {
   actorMay,
   canAssignSkills,
   decideAssignment,
+  REVIEW_API_TEXTS,
   type RiskLevel,
   type WorkerSkillStatus,
 } from '@dw/core';
@@ -17,9 +18,20 @@ import {
 } from '@dw/db';
 import { and, asc, eq, sql } from '@dw/db/drizzle';
 import { denied, notFound, type Outcome, ok, rejected } from '../org/outcome.ts';
+import { scanAssignmentReview, scanContext } from '../reviews/scope.ts';
+import {
+  decideDirect,
+  isDecider,
+  openReview,
+  pendingGate,
+  pendingReview,
+  type ReviewGate,
+  rejectLocked,
+  supersede,
+} from '../reviews/service.ts';
 import { type FreshActor, peopleById } from '../workers/people.ts';
 import { loadWorker, type WorkerRow } from '../workers/store.ts';
-import { loadSkill, versionById } from './store.ts';
+import { loadSkill, type VersionRow, versionById } from './store.ts';
 
 /** Giving skills to workers (spec worker-skills, design D8). Rules: `decideAssignment`. */
 
@@ -128,13 +140,31 @@ export async function workerSkillList(
   });
 }
 
-/** POST /api/workers/:id/skills — the one route both screens use (design D8). */
+const ACTIVE_LIKE: ReadonlySet<string> = new Set(['active', 'suspended']);
+
+/** A `skill_assignment` review of the version in use (D5). */
+async function openAssignmentReview(
+  tx: CompanyTx,
+  actor: FreshActor,
+  workerId: string,
+  skillId: string,
+  version: VersionRow,
+) {
+  const scan = await scanAssignmentReview(tx, version, await scanContext(tx));
+  return openReview(tx, actor, { kind: 'skill_assignment', workerId, skillId, scan });
+}
+
+/**
+ * POST /api/workers/:id/skills — the one route both screens use (design D8). For an active /
+ * suspended worker every assignment is a review (FR-09-01): Owner / Admin get a quick approval
+ * when it is not high, anyone else (or a high one) gets 202 and a pending request (D7).
+ */
 export async function assignSkill(
   tx: CompanyTx,
   actor: FreshActor,
   workerId: string,
   skillId: string,
-): Promise<Outcome<{ status: WorkerSkillStatus }>> {
+): Promise<Outcome<{ status: WorkerSkillStatus } | ReviewGate>> {
   const worker = await workerFor(tx, workerId);
   if (!worker) return notFound;
   const skill = await loadSkill(tx, skillId, 'update');
@@ -147,7 +177,8 @@ export async function assignSkill(
     alreadyAssigned: (await assignmentRow(tx, workerId, skillId)) !== null,
   });
   if (typeof decision === 'object') return assignmentError(decision.error);
-  const status = decision === 'grant' ? 'active' : 'pending';
+  const reviewed = ACTIVE_LIKE.has(worker.status) && current !== null;
+  const status = decision === 'grant' && !reviewed ? 'active' : 'pending';
   await tx.insert(workerSkills).values({
     companyId: sql`app.current_company_id()`,
     workerId,
@@ -163,7 +194,12 @@ export async function assignSkill(
     workerId,
     skillId,
   );
-  return ok({ status });
+  if (!reviewed) return ok({ status });
+  const review = await openAssignmentReview(tx, actor, workerId, skillId, current);
+  if (!isDecider(actor)) return ok(pendingGate(review));
+  const outcome = await decideDirect(tx, actor, review);
+  if (!outcome.ok) return outcome;
+  return outcome.value === 'approved' ? ok({ status: 'active' }) : ok(pendingGate(review));
 }
 
 /** DELETE /api/workers/:id/skills/:skillId — also cancels a pending request. */
@@ -179,29 +215,26 @@ export async function removeSkill(
   const row = await assignmentRow(tx, workerId, skillId, true);
   if (!row) return notFound;
   await tx.delete(workerSkills).where(eq(workerSkills.id, row.id));
+  await supersede(tx, actor.memberId, [{ kind: 'skill_assignment', workerId, skillId }]);
   await audit(tx, actor, 'worker_skill.removed', workerId, skillId);
   return ok({ removed: true });
 }
 
-/** POST /api/workers/:id/skills/:skillId/approve|reject — Owner / Admin only. */
-export async function decideRequest(
+/**
+ * The approval of a `skill_assignment` review (D6): the request is still pending and the
+ * rules still allow it (worker not offboarded, skill not archived, no scripts).
+ */
+export async function activateAssignment(
   tx: CompanyTx,
   actor: FreshActor,
   workerId: string,
   skillId: string,
-  decision: 'approve' | 'reject',
-): Promise<Outcome<{ status: WorkerSkillStatus | 'rejected' }>> {
+): Promise<Outcome<null>> {
   const worker = await workerFor(tx, workerId);
   if (!worker) return notFound;
   const row = await assignmentRow(tx, workerId, skillId, true);
   if (!row) return notFound;
-  if (actor.role !== 'owner' && actor.role !== 'admin') return denied(ASSIGNMENT_ERRORS.forbidden);
   if (row.status !== 'pending') return rejected(409, 'NOT_PENDING');
-  if (decision === 'reject') {
-    await tx.delete(workerSkills).where(eq(workerSkills.id, row.id));
-    await audit(tx, actor, 'worker_skill.rejected', workerId, skillId);
-    return ok({ status: 'rejected' });
-  }
   const skill = await loadSkill(tx, skillId, 'update');
   if (!skill) return notFound;
   const current = skill.currentVersionId ? await versionById(tx, skill.currentVersionId) : null;
@@ -218,5 +251,62 @@ export async function decideRequest(
     .set({ status: 'active', decidedByMemberId: actor.memberId, decidedAt: sql`now()` })
     .where(eq(workerSkills.id, row.id));
   await audit(tx, actor, 'worker_skill.approved', workerId, skillId);
-  return ok({ status: 'active' });
+  return ok(null);
+}
+
+/** The rejection of a `skill_assignment` review: the pending request goes. */
+export async function dropAssignmentRequest(
+  tx: CompanyTx,
+  actor: FreshActor,
+  workerId: string,
+  skillId: string,
+): Promise<Outcome<null>> {
+  const row = await assignmentRow(tx, workerId, skillId, true);
+  if (row?.status !== 'pending') return ok(null);
+  await tx.delete(workerSkills).where(eq(workerSkills.id, row.id));
+  await audit(tx, actor, 'worker_skill.rejected', workerId, skillId);
+  return ok(null);
+}
+
+/**
+ * POST /api/workers/:id/skills/:skillId/approve|reject — Owner / Admin only. For an active /
+ * suspended worker the decision is on the request's review (D7); a request of a probation
+ * worker (script skills) is decided directly as before.
+ */
+export async function decideRequest(
+  tx: CompanyTx,
+  actor: FreshActor,
+  workerId: string,
+  skillId: string,
+  decision: 'approve' | 'reject',
+): Promise<Outcome<{ status: WorkerSkillStatus | 'rejected' } | ReviewGate>> {
+  const worker = await workerFor(tx, workerId);
+  if (!worker) return notFound;
+  const row = await assignmentRow(tx, workerId, skillId, true);
+  if (!row) return notFound;
+  if (!isDecider(actor)) return denied(ASSIGNMENT_ERRORS.forbidden);
+  if (row.status !== 'pending') return rejected(409, 'NOT_PENDING');
+  const skill = await loadSkill(tx, skillId, 'update');
+  if (!skill) return notFound;
+  const current = skill.currentVersionId ? await versionById(tx, skill.currentVersionId) : null;
+  const review =
+    ACTIVE_LIKE.has(worker.status) && current
+      ? ((await pendingReview(tx, { kind: 'skill_assignment', workerId, skillId })) ??
+        (await openAssignmentReview(tx, actor, workerId, skillId, current)))
+      : null;
+  if (decision === 'reject') {
+    if (review) {
+      const outcome = await rejectLocked(tx, actor, review, REVIEW_API_TEXTS.assignmentRejected);
+      return outcome.ok ? ok({ status: 'rejected' }) : outcome;
+    }
+    const dropped = await dropAssignmentRequest(tx, actor, workerId, skillId);
+    return dropped.ok ? ok({ status: 'rejected' }) : dropped;
+  }
+  if (!review) {
+    const activated = await activateAssignment(tx, actor, workerId, skillId);
+    return activated.ok ? ok({ status: 'active' }) : activated;
+  }
+  const outcome = await decideDirect(tx, actor, review);
+  if (!outcome.ok) return outcome;
+  return outcome.value === 'approved' ? ok({ status: 'active' }) : ok(outcome.value);
 }

@@ -1,7 +1,12 @@
 import type { ConnectorDefinition } from '../types.ts';
 import { type ServiceAccountKey, serviceAccountKey } from './auth.ts';
 import { createSheetsClient, type SheetsClient } from './client.ts';
-import { SHEETS_API_TEXTS, SHEETS_ERRORS, SHEETS_TEXTS } from './texts.vi.ts';
+import {
+  SHEETS_API_TEXTS,
+  SHEETS_ERRORS,
+  SHEETS_REVIEW_KEYWORDS,
+  SHEETS_TEXTS,
+} from './texts.vi.ts';
 import { SHEETS_TOOLS } from './tools.ts';
 
 /** Spreadsheet id from a Google Sheets link (`/spreadsheets/d/<id>`), or null. */
@@ -43,6 +48,7 @@ export const googleSheets: ConnectorDefinition<ServiceAccountKey, SheetsClient> 
   texts: {
     errors: SHEETS_ERRORS,
     levels: SHEETS_TEXTS.levels,
+    reviewKeywords: SHEETS_REVIEW_KEYWORDS,
     resourceNoun: 'file',
     api: {
       identityTaken: SHEETS_API_TEXTS.identityTaken,
