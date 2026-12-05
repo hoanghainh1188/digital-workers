@@ -72,6 +72,17 @@ Lời gọi tool connector vượt quyền (file không được cấp, mức th
 - **WHEN** mô hình của worker công ty A gọi đọc với id một file của công ty B
 - **THEN** không có gì được đọc, `Task` Lỗi với lý do lỗi quyền và không có gì của công ty B lộ ra
 
+### Requirement: Lỗi quyền dừng cả bước và tính vào lịch
+Khi một lời gọi tool connector trong bước bị chặn vì vượt quyền, mọi lời gọi khác của bước đó SHALL không chạy, kể cả hành động không cần duyệt đứng trước nó. Với `Task` theo lịch, lần bị chặn MUST tính là một lần lỗi của lịch, và tin báo lỗi lịch MUST là lời báo người quản lý cho lần đó.
+
+#### Scenario: Hành động trước lời gọi bị chặn trong cùng bước
+- **WHEN** một bước có lời gọi "Gửi tin thử ra ngoài" không cần duyệt rồi lời gọi `sheets_update_cells` vượt quyền
+- **THEN** tin thử không được gửi, không có `AuditEvent` bắt đầu hành động nào và `Task` Lỗi với lý do lỗi quyền
+
+#### Scenario: Việc theo lịch bị chặn ba lần
+- **WHEN** một lịch hằng ngày của worker chỉ có `read` lần nào cũng gọi ghi và bị chặn ba ngày liền
+- **THEN** mỗi lần tính là một lần lỗi của lịch, người quản lý nhận một tin báo lỗi lịch mỗi lần (không thêm tin báo quyền riêng), và sau lần thứ ba lịch tự tắt
+
 ### Requirement: Thu hồi quyền
 Owner hoặc Admin SHALL thu hồi được một `WorkerGrant` bất kỳ lúc nào; thu hồi MUST có hiệu lực ngay với lời gọi tool tiếp theo, kể cả trong `Task` đang chạy và với hành động đang chờ duyệt.
 

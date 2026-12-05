@@ -5,7 +5,7 @@ Connector Google Sheets: worker đọc dải ô, thêm dòng, sửa ô trên cá
 ## ADDED Requirements
 
 ### Requirement: Xác thực bằng service account của công ty
-Kết nối Google Sheets SHALL dùng khoá JSON của một service account do công ty tạo. Platform MUST NOT dùng service account chung cho nhiều công ty, và MUST chỉ truy cập file bằng khoá của chính công ty sở hữu `Task`. Khoá được kiểm tra hợp lệ với Google khi lưu.
+Kết nối Google Sheets SHALL dùng khoá JSON của một service account do công ty tạo. Platform MUST NOT dùng service account chung cho nhiều công ty, và MUST chỉ truy cập file bằng khoá của chính công ty sở hữu `Task`. Một service account (theo email) MUST chỉ được kết nối ở một công ty trên toàn platform, kể cả khi thay khoá. Khoá được kiểm tra hợp lệ với Google khi lưu.
 
 #### Scenario: Lưu khoá hợp lệ
 - **WHEN** Admin dán khoá JSON service account hợp lệ
@@ -14,6 +14,18 @@ Kết nối Google Sheets SHALL dùng khoá JSON của một service account do 
 #### Scenario: Khoá bị Google từ chối
 - **WHEN** Admin dán khoá đúng định dạng nhưng đã bị xoá trên Google
 - **THEN** API trả 422 "Google không chấp nhận khoá này" và không có gì được lưu
+
+#### Scenario: Cùng service account ở hai công ty
+- **WHEN** Admin công ty B dán khoá của service account đang được kết nối ở công ty A
+- **THEN** API trả 409 "Service account này đã được dùng ở nơi khác — hãy tạo service account riêng cho công ty", không có gì được lưu và câu lỗi không nêu công ty A
+
+#### Scenario: Thay khoá sang service account của công ty khác
+- **WHEN** công ty B đã có kết nối và Admin thay khoá bằng khoá của service account đang được kết nối ở công ty A
+- **THEN** API trả 409, kết nối cũ của công ty B giữ nguyên
+
+#### Scenario: Thay khoá cùng service account
+- **WHEN** Admin thay khoá bằng một khoá mới của chính service account công ty đang dùng
+- **THEN** khoá mới được lưu, file và quyền của worker giữ nguyên
 
 #### Scenario: Hai công ty cùng một file
 - **WHEN** công ty B đăng ký id một file chỉ chia sẻ cho service account của công ty A
@@ -50,11 +62,15 @@ Giá trị ô, tên file và tên trang đưa cho mô hình SHALL được bọc
 - **THEN** câu trả lời được gửi riêng cho Trưởng phòng, nhóm chỉ nhận câu đã gửi riêng
 
 ### Requirement: Soạn nháp vào trang nháp của worker
-Worker có `draft` trên một file SHALL có tool `sheets_draft_append_rows` và `sheets_draft_update_cells`, chỉ ghi vào trang nháp riêng của worker trong file đó ("Nháp – <tên worker>", tạo khi ghi lần đầu). Tool nháp MUST NOT ghi được trang khác. Ghi nháp là hành động rủi ro thường: không có quy tắc Bắt buộc, nhưng worker Nháp / Thử việc cần người quản lý duyệt (#183, #210).
+Worker có `draft` trên một file SHALL có tool `sheets_draft_append_rows` và `sheets_draft_update_cells`, chỉ ghi vào trang nháp riêng của worker trong file đó ("Nháp – <tên worker> (<4 ký tự đầu id worker>)", tạo khi ghi lần đầu). Tool nháp MUST NOT ghi được trang khác. Ghi nháp là hành động rủi ro thường: không có quy tắc Bắt buộc, nhưng worker Nháp / Thử việc cần người quản lý duyệt (#183, #210).
 
 #### Scenario: Ghi nháp lần đầu
 - **WHEN** worker Chính thức có `draft`, không có quy tắc duyệt nào, gọi `sheets_draft_append_rows` với ba dòng
-- **THEN** trang "Nháp – Mai" được tạo trong file, ba dòng được thêm vào đó và các trang khác không đổi
+- **THEN** trang "Nháp – Mai (a1b2)" được tạo trong file, ba dòng được thêm vào đó và các trang khác không đổi
+
+#### Scenario: Hai worker tên giống nhau
+- **WHEN** worker "Mai" và worker "Mai?" cùng có `draft` trên một file và đều ghi nháp
+- **THEN** mỗi worker ghi vào trang nháp riêng của mình, không ghi chung một trang
 
 #### Scenario: Nháp cố ghi trang thật
 - **WHEN** tham số của tool nháp nêu trang "Tháng 12"

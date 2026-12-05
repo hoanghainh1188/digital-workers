@@ -76,6 +76,7 @@ Owner / Admin tạo service account trong Google Cloud của công ty (hướng 
 - Lưu: `credentials_sealed = seal(JSON khoá, 'connector:<connection id>')`; `public_info = { serviceAccountEmail, projectId }`. Kiểm Zod các trường `type='service_account'`, `client_email`, `private_key` (PEM), `token_uri` = `https://oauth2.googleapis.com/token` (không cho trỏ nơi khác — tránh gửi JWT tới máy lạ).
 - Lấy access token: JWT RS256 (`iss`=`client_email`, `scope`=`https://www.googleapis.com/auth/spreadsheets`, `aud`=`token_uri`, 1 giờ) ký bằng `node:crypto` `createSign('RSA-SHA256')`, đổi lấy token tại `token_uri`. Token giữ trong bộ nhớ tiến trình theo `(connectionId, phiên bản khoá)` tới 5 phút trước hết hạn; không lưu DB, không log.
 - `verify`: lấy token (khoá sai / bị xoá → `invalid_grant` → "Google không chấp nhận khoá này").
+- **Một service account chỉ thuộc một công ty trên toàn platform.** Cùng khoá JSON dán vào công ty A và B thì B đăng ký được file A đã chia sẻ — đúng lỗ hổng của service account chung, dễ xảy ra khi làm hộ khách đầu (#022). `connector_connections.external_identity` = `client_email` viết thường, **UNIQUE `(connector_key, external_identity)` không theo công ty**: ràng buộc unique của Postgres kiểm mọi dòng bất kể RLS, nên chặn được cả hai Admin lưu cùng lúc. Trước khi lưu, API gọi hàm `connector_identity_taken(connector_key, identity)` (`SECURITY DEFINER`, chỉ trả boolean, bỏ qua dòng của chính công ty) để báo sớm; lỗi unique `23505` khi ghi cũng ánh xạ về cùng lỗi. Kết quả: **409** "Service account này đã được dùng ở nơi khác — hãy tạo service account riêng cho công ty", không lưu gì. Áp dụng cả khi **Thay khoá**; thay bằng khoá mới của **cùng** service account (cùng email, cùng công ty) vẫn được. Gỡ kết nối xoá dòng → email được dùng lại. Câu 409 không nêu công ty nào đang dùng.
 
 **Đã cân nhắc:** (a) **service account chung của platform** — dễ cho khách nhất (chỉ chia sẻ file cho một email), nhưng công ty B đăng ký được id file mà công ty A đã chia sẻ cho cùng email đó: không có cách nào chứng minh file thuộc công ty nào → **rò dữ liệu giữa công ty**. Loại. (b) **OAuth của công ty** (nút "Đăng nhập Google") — dễ dùng, nhưng scope `spreadsheets` là scope nhạy cảm: app phải qua Google xác minh (vài tuần, cần chính sách bảo mật, video), và token thuộc một người — người đó nghỉ việc thì worker mất quyền. Để sau MVP, cùng giao diện `ConnectorDefinition`. (c) Scope `drive.file` — chỉ thấy file do app tạo, không dùng được file có sẵn của khách.
 
@@ -86,15 +87,16 @@ Chỉ cần 5 lời gọi Sheets API v4: `spreadsheets.get` (tên file, danh sá
 - Lỗi Google ánh xạ sang mã nội bộ: 401 / `invalid_grant` → `auth_failed` (kết nối chuyển `needs_check`), 403 → `not_shared`, 404 → `not_found`, 400 "Unable to parse range" → `bad_range`, 429 / 5xx → `unavailable` (không tự thử lại trong MVP). Mô hình chỉ nhận câu cố định theo mã (spec "Lỗi từ Google"); nội dung lỗi thô của Google không vào log (có thể chứa giá trị ô) — log chỉ ghi mã + status.
 - Test: giao diện `SheetsClient` + client giả trong bộ nhớ (trang, ô, lời gọi đã nhận) cho mọi test runtime / API; một test unit ký JWT bằng khoá RSA sinh trong test và kiểm chữ ký bằng khoá công khai.
 
-**Đã cân nhắc:** `googleapis` (được phép trong `CLAUDE.md`) — gói rất lớn (vài chục MB, hàng trăm API) cho 5 lời gọi, kéo theo `google-auth-library`, `gaxios`; khó giả trong test bằng giao diện riêng. Nếu review muốn dùng thư viện chính thức để bớt mã ký JWT, đổi trong `client.ts` không ảnh hưởng phần khác. **Cần Harry chốt.**
+**Đã cân nhắc:** `googleapis` (được phép trong `CLAUDE.md`) — gói rất lớn (vài chục MB, hàng trăm API) cho 5 lời gọi, kéo theo `google-auth-library`, `gaxios`; khó giả trong test bằng giao diện riêng. Nếu review muốn dùng thư viện chính thức để bớt mã ký JWT, đổi trong `client.ts` không ảnh hưởng phần khác. **Harry đã chốt: client mỏng bằng `fetch`** (0.2 #214).
 
 ### D4. Dữ liệu
 
 ```
 connector_connections  (company_id, id, connector_key, status 'active'|'needs_check',
-                        credentials_sealed text, public_info jsonb, created_by, updated_by,
-                        checked_at, created_at, updated_at)
+                        credentials_sealed text, public_info jsonb, external_identity text,
+                        created_by, updated_by, checked_at, created_at, updated_at)
                         UNIQUE (company_id, connector_key)
+                        UNIQUE (connector_key, external_identity)   -- toàn platform (D2)
 connector_resources    (company_id, id, connection_id FK ON DELETE CASCADE, external_id,
                         title text, added_by, created_at)
                         UNIQUE (connection_id, external_id)
@@ -108,7 +110,8 @@ tasks.stop_reason      + 'permission_denied' (mở rộng CHECK, migration chỉ
 - Mọi bảng `company_id NOT NULL`, RLS ENABLE + FORCE, khoá ngoại kép `(company_id, id)` như các bảng trước để không trỏ chéo công ty.
 - Thay khoá (Admin dán khoá mới) **cập nhật** dòng cũ (giữ id → file và quyền giữ nguyên, spec "Kết nối thứ hai"); bản mã mới seal lại với cùng AAD. Khoá của service account khác thì các file chưa chia sẻ cho email mới sẽ báo `not_shared` khi dùng — trang Connector hiện cảnh báo "email service account đã đổi, hãy chia sẻ lại các file".
 - `title` của file là dữ liệu ngoài: web hiển thị như chữ (React tự thoát); đưa cho mô hình thì bọc `wrapData`.
-- Tên trang nháp **không lưu**: luôn tính `Nháp – <tên worker hiện tại>` (D7).
+- Tên trang nháp **không lưu**: luôn tính `Nháp – <tên worker hiện tại> (<4 ký tự đầu id worker>)` (D7).
+- `connector_identity_taken(key text, identity text) RETURNS boolean` — `SECURITY DEFINER`, `SET search_path`, chủ sở hữu là vai trò migration, `EXECUTE` chỉ cấp cho vai trò ứng dụng; chỉ trả có / không, không trả id hay công ty (D2).
 
 ### D5. Ai làm gì (ma trận quyền)
 
@@ -118,7 +121,7 @@ tasks.stop_reason      + 'permission_denied' (mở rộng CHECK, migration chỉ
 | `grant.manage` | **Cấp quyền connector cho worker** (mới, #209) | ✓ | ✓ | — | — |
 | (theo `worker.view`) | Xem quyền dữ liệu của worker | ✓ | ✓ | phòng mình | phòng mình |
 
-Trưởng phòng không cấp được vì `write` là rủi ro cao và chưa có kiểm duyệt (change 11); xem lại khi có change 11. Danh sách file (`GET /api/connectors/google-sheets/files`) chỉ Owner / Admin; người xem hồ sơ worker thấy tên file **của các quyền** worker đó có.
+**Harry đã chốt** (0.2 #216): Trưởng phòng **chưa** cấp được quyền connector, kể cả `read`, vì `write` là rủi ro cao và chưa có kiểm duyệt (change 11); xem lại ở change 11. Danh sách file (`GET /api/connectors/google-sheets/files`) chỉ Owner / Admin; người xem hồ sơ worker thấy tên file **của các quyền** worker đó có.
 
 ### D6. Kiểm quyền trước mỗi lần gọi (#211)
 
@@ -131,21 +134,24 @@ Một hàm duy nhất `resolveGrant(tx, { workerId, resourceId, level })` (`pack
 5. Tool đọc → chạy ngay (ngoài giao dịch, như hành động không cần duyệt), kết quả bọc dữ liệu, `read.push('private')`.
 6. Tool hành động → payload lưu = params của mô hình + `resourceTitle` do **code** điền từ bước 3 (chỉ để tóm tắt; không phải tham số mô hình được đặt) → `evaluate` → chạy / `Approval` như change 7.
 
+**Kiểm cả bước trước khi quyết bất cứ gì.** Change 7 quyết hành động trong giao dịch của bước (ghi `AuditEvent action.started`) rồi chạy chúng sau khi commit, kể cả khi lời gọi sau trong bước dừng vòng lặp. Với lỗi quyền điều đó không được xảy ra, nên giao dịch của bước chạy **hai lượt**: lượt 1 kiểm bước 1–3 cho **mọi** lời gọi tool connector của bước (không chạy gì, không ghi gì); có lời gọi bị chặn → chỉ ghi lỗi quyền (D8), **không** lời gọi nào của bước được quyết hay chạy (kể cả `demo.send` không cần duyệt, kể cả tool đọc / kỹ năng), không có `action.started`. Không có lời gọi bị chặn → lượt 2 chạy như change 7 (bước 4–6, hành động, kỹ năng). Bị chặn trong lượt 1 dựa trên đúng dữ liệu lượt 2 sẽ thấy vì cùng giao dịch.
+
 Danh sách tool đưa cho mô hình (`buildConnectorTools(grants)`) chỉ để mô hình biết dùng gì; **không** dùng cho kiểm quyền. Danh sách file được cấp (id, mức, tên bọc dữ liệu) đưa trong `sheets_list_files`, không nhét vào prompt hệ thống.
 
 ### D7. "Soạn nháp" với Sheets (#210)
 
-- Tool nháp không có tham số trang: code tự đặt trang = `Nháp – <tên worker>` (cắt còn 100 ký tự, bỏ ký tự `' [ ] : * ? / \` mà Google cấm). Chưa có → `addSheet` rồi ghi. Dải trong `sheets_draft_update_cells` là dải A1 **không có tên trang**; Zod từ chối chuỗi có `!`.
+- Tool nháp không có tham số trang: code tự đặt trang = `Nháp – <tên worker> (<4 ký tự đầu id worker>)`, vd. `Nháp – Mai (a1b2)`. Tên worker bỏ ký tự `' [ ] : * ? / \` mà Google cấm rồi cắt sao cho cả tên trang ≤ 100 ký tự; phần id worker giữ hai worker có tên giống nhau sau khi cắt / bỏ ký tự (vd. "Mai" và "Mai?") không ghi chung một trang. Chưa có → `addSheet` rồi ghi. Dải trong `sheets_draft_update_cells` là dải A1 **không có tên trang**; Zod từ chối chuỗi có `!`.
 - Worker đổi tên → lần ghi sau dùng trang tên mới (trang cũ để nguyên, người dùng tự xoá).
-- Ghi nháp là `ActionDefinition` `risk: 'normal'`, `conditions: ['always']`, không có quy tắc Bắt buộc. Theo #183 worker Nháp / Thử việc vẫn cần người quản lý duyệt — chậm khi thử việc nhưng đúng luật hiện có; Chính thức thì chạy ngay trừ khi có quy tắc.
-- Một trang có sẵn trùng tên `Nháp – Mai` do người dùng tạo vẫn bị ghi vào: chấp nhận (tên đủ riêng); trang Connector ghi rõ quy ước này.
+- Ghi nháp là `ActionDefinition` `risk: 'normal'`, `conditions: ['always']`, không có quy tắc Bắt buộc. **Harry đã chốt** (0.2 #215): worker Nháp / Thử việc vẫn cần người quản lý duyệt (#183); Chính thức chạy ngay trừ khi có quy tắc.
+- Một trang có sẵn trùng tên `Nháp – Mai (a1b2)` do người dùng tạo vẫn bị ghi vào: chấp nhận (tên đủ riêng); trang Connector ghi rõ quy ước này.
 
-**Đã cân nhắc:** (a) tạo **file nháp riêng** — service account tạo file nằm trong Drive của service account, người dùng không thấy, hết dung lượng 15 GB; loại. (b) "draft" = ghi đề xuất chờ duyệt rồi mới ghi thật — trùng với `write` + quy tắc duyệt, không cần mức riêng. (c) Không coi ghi nháp là hành động (không bao giờ cần duyệt) — #183 nói mọi tool ghi dữ liệu khi Thử việc cần duyệt; giữ an toàn, **nêu trong PR để Harry chốt**.
+**Đã cân nhắc:** (a) tạo **file nháp riêng** — service account tạo file nằm trong Drive của service account, người dùng không thấy, hết dung lượng 15 GB; loại. (b) "draft" = ghi đề xuất chờ duyệt rồi mới ghi thật — trùng với `write` + quy tắc duyệt, không cần mức riêng. (c) Không coi ghi nháp là hành động (không bao giờ cần duyệt) — #183 nói mọi tool ghi dữ liệu khi Thử việc cần duyệt; loại (#215).
 
 ### D8. Lỗi quyền dừng `Task` (FR-04-03, #211)
 
-- Lời gọi bị chặn ở bước D6.3 (trong giao dịch của bước): ghi `AuditEvent grant.denied` (`fields: ['tool:<tên>', 'need:<mức>', 'have:<mức|none>']`, không id file ngoài, không tên file), `Task` → `failed`, `stop_reason = 'permission_denied'`, **cùng giao dịch** gửi job `grant.notify {companyId, taskId}`. Các lời gọi khác trong cùng bước **không chạy** (kể cả đọc). Vòng lặp trả `{ kind: 'denied' }`, runner gửi câu cố định cho người giao việc (`TASK_TEXTS.permissionDenied`) qua đúng kênh như câu "đã dừng" hiện có.
+- Lời gọi bị chặn ở bước D6.3 (trong giao dịch của bước): ghi `AuditEvent grant.denied` (`fields: ['tool:<tên>', 'need:<mức>', 'have:<mức|none>']`, không id file ngoài, không tên file), `Task` → `failed`, `stop_reason = 'permission_denied'`, **cùng giao dịch** gửi job `grant.notify {companyId, taskId}`. Các lời gọi khác trong cùng bước **không chạy** (kể cả đọc), và **không hành động nào của bước được quyết** — nhờ lượt kiểm trước ở D6, nên không có `action.started` và không có gì chạy sau commit. Vòng lặp trả `{ kind: 'denied' }`, runner gửi câu cố định cho người giao việc (`TASK_TEXTS.permissionDenied`) qua đúng kênh như câu "đã dừng" hiện có.
 - `grant.notify`: người quản lý worker — Telegram riêng khi được (cùng điều kiện #182), không thì email (`permissionDeniedTemplate`: tên worker, tên tool tiếng Việt, mức cần / mức có, link hồ sơ worker tab Quyền dữ liệu; **không** tên file, không giá trị). Một lần mỗi `Task`: bảng nhỏ `grant_denials (company_id, task_id PK, tool, created_at, notified_at)` ghi cùng giao dịch chặn; job chỉ gửi khi `notified_at IS NULL` rồi đặt nó (chống gửi hai lần khi job chạy lại).
+- **`Task` theo lịch** (change 8): `failed/permission_denied` đi qua `settleScheduledTask` như mọi lỗi khác → **tính vào chuỗi lỗi liền**, lần thứ ba tự tắt lịch. Người quản lý nhận tin báo lỗi lịch đã có (câu nêu lý do "worker thiếu quyền dữ liệu"); **không** gửi `grant.notify` riêng cho `Task` theo lịch (ghi `grant_denials` với `notified_at` = lúc chặn) — một tin mỗi lần chạy, và hết sau khi lịch tự tắt, không báo mỗi ngày mãi.
 - Tool lạ (không thuộc connector nào) **vẫn** chỉ là lỗi cho mô hình như cũ — tránh dừng việc vì mô hình gõ nhầm tên.
 
 **Đã cân nhắc:** trả lỗi cho mô hình và để nó tiếp tục (vd. chuyển sang ghi nháp) — mềm hơn, nhưng FR-04-03 nói rõ `Task` ghi lỗi quyền và báo người quản lý; lời gọi vượt quyền thường là dấu hiệu chỉ dẫn bị chen (prompt injection) hoặc cấu hình thiếu — dừng là an toàn.
@@ -203,9 +209,3 @@ Thân yêu cầu PUT khoá **không** đi qua logger của Fastify (`redact` đ�
 ## Migration Plan
 
 Migration 0014 chỉ thêm (bảng mới, mở rộng CHECK `stop_reason`). Bản trước chạy trên schema mới không đọc các bảng này. Rollback bằng `scripts/deploy.sh --rollback` (bản trước bỏ qua bảng mới). Không có dữ liệu cũ cần chuyển.
-
-## Open Questions
-
-- D3: viết client mỏng (đề xuất) hay dùng `googleapis`?
-- D7: ghi nháp khi Thử việc có cần duyệt không (đề xuất: có, theo #183)?
-- D5: Trưởng phòng có được cấp `read` / `draft` cho worker phòng mình không (đề xuất: chưa, xem lại ở change 11)?
