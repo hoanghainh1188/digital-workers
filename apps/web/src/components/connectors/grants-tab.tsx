@@ -125,11 +125,11 @@ export function GrantsTab({ worker }: { worker: Worker }) {
                 onLevel={(resourceId, level) =>
                   mutation.mutate(
                     { kind: 'set', resourceId, level },
-                    { onSuccess: gate.check, onError: gate.check },
+                    { onSuccess: (r) => gate.check(r), onError: (e) => gate.check(e) },
                   )
                 }
                 onRevoke={(resourceId) =>
-                  mutation.mutate({ kind: 'revoke', resourceId }, { onSuccess: gate.check })
+                  mutation.mutate({ kind: 'revoke', resourceId }, { onSuccess: (r) => gate.check(r) })
                 }
               />
             );
@@ -344,7 +344,7 @@ function AddGrantDialog({
         onSuccess: (result) => {
           if (!gate.check(result)) onClose();
         },
-        onError: gate.check,
+        onError: (error) => gate.check(error),
       },
     );
   };

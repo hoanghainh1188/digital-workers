@@ -69,7 +69,7 @@ function useAssignActions() {
         }),
       ...opts,
       // A request to give a skill that now waits for review keeps its own words.
-      onSuccess: (result: unknown) => {
+      onSuccess: (result: { status: 'active' | 'pending' }) => {
         gate.check(result, t('assign.done.pending'));
         return refresh();
       },
