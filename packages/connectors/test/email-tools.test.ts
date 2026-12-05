@@ -217,15 +217,25 @@ describe('email draft and send (task 4.6, D7)', () => {
     expect(box.appended).toEqual([]);
   });
 
-  it('a failed send is reported once and never retried', async () => {
+  it('a send that timed out is reported once, never retried, and may have gone out', async () => {
     const box = mailbox();
     box.failSendWith = 'unavailable';
     expect(await emailSend.run(ctx(box), mail())).toEqual({
       ok: false,
-      error: 'Máy chủ thư không trả lời, thử lại sau',
+      error: 'Không chắc thư đã được gửi. Kiểm tra thư mục Đã gửi của hộp thư trước khi gửi lại.',
       code: 'unavailable',
     });
     expect(box.calls.filter((call) => call === 'send')).toHaveLength(1);
+  });
+
+  it('a send refused at login keeps its own sentence (nothing went out)', async () => {
+    const box = mailbox();
+    box.failSendWith = 'auth_failed';
+    expect(await emailSend.run(ctx(box), mail())).toMatchObject({
+      ok: false,
+      error: 'Kết nối email cần kiểm tra lại',
+      code: 'auth_failed',
+    });
   });
 
   it('drafts into \\Drafts with \\Draft and sends nothing', async () => {

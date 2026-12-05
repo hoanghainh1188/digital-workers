@@ -424,6 +424,14 @@ describe('email connector in the runner (add-connector-email group 5)', () => {
       expect(box.calls.filter((call) => call === 'send')).toHaveLength(1);
       expect(box.sent).toEqual([]);
       expect((await approvalsOf(w))[0]?.status).toBe('failed');
+      const [result] = await rows<{ result_text: string }>(
+        app,
+        w.tenant.companyId,
+        'select result_text from approvals',
+      );
+      expect(result?.result_text).toBe(
+        'Không chắc thư đã được gửi. Kiểm tra thư mục Đã gửi của hộp thư trước khi gửi lại.',
+      );
       expect((await taskOf(app, w.tenant.companyId, taskId)).status).toBe('failed');
     });
 

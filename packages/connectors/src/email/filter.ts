@@ -42,6 +42,8 @@ export function filterExternalId(filter: EmailFilter): string {
 /**
  * Whether a `From` address passes the filter: `a@b.vn` matches that address exactly,
  * `@b.vn` that exact domain (not `x.b.vn`, not `b.vn.evil.com`). No senders = everyone.
+ * Only the first `From` address is checked; `From` can be forged anyway, which the filter
+ * screen says (accepted in design D4).
  */
 export function senderMatches(filter: EmailFilter, from: string | null): boolean {
   if (filter.senders.length === 0) return true;

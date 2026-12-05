@@ -414,7 +414,13 @@ export const emailSend: ConnectorTool<OutgoingParams, EmailClient> = {
     if (!built.ok) return built.result;
     // Once: a failed send is never retried (a double send is worse than none, D7).
     const sent = await ctx.client.send(built.mail, ctx.signal);
-    if (!sent.ok) return failure(sent.code);
+    // A timeout or a dropped connection during / after DATA may still have delivered the mail:
+    // say so, so the approver checks "Đã gửi" instead of sending it again.
+    if (!sent.ok) {
+      return sent.code === 'unavailable'
+        ? failure('unavailable', EMAIL_TEXTS.sendUncertain)
+        : failure(sent.code);
+    }
     let note = '';
     if (!ctx.client.savesSent) {
       const filed = await ctx.client.appendSent(sent.value.raw, ctx.signal);

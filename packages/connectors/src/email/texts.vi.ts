@@ -39,6 +39,9 @@ export const EMAIL_TEXTS = {
   readCut: 'Đã cắt nội dung thư vì quá dài.',
   draftsMissing: 'Không tìm thấy thư mục Nháp của hộp thư',
   replyMissing: 'Không tìm thấy thư cần trả lời',
+  /** A send that timed out or dropped may have gone out: never invite a blind resend. */
+  sendUncertain:
+    'Không chắc thư đã được gửi. Kiểm tra thư mục Đã gửi của hộp thư trước khi gửi lại.',
   attachment: (name: string, type: string, size: string) =>
     `Tệp đính kèm: ${name} (${type}, ${size})`,
   outside: (domain: string) => `ngoài ${domain}`,

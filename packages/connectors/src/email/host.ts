@@ -28,6 +28,8 @@ for (const [network, prefix] of [
 }
 for (const [network, prefix] of [
   ['::', 128],
+  // IPv4-compatible `::a.b.c.d` (deprecated, RFC 4291): never a mail server.
+  ['::', 96],
   ['::1', 128],
   ['fc00::', 7],
   ['fe80::', 10],
