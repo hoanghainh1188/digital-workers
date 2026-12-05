@@ -60,6 +60,16 @@ export type ActionToolOutcome =
 export interface DecidedAction {
   readonly action: ActionDefinition;
   readonly params: Record<string, unknown>;
+  /** A connector action's checked context (design D6), built when it runs. */
+  readonly context?: (signal: AbortSignal) => unknown;
+  /** Google refused the credentials while it ran: the connection goes to `needs_check`. */
+  readonly onAuthFailed?: () => Promise<void>;
+}
+
+/** What a connector action carries besides its params (design D6). */
+export interface ConnectorActionHooks {
+  readonly context: (signal: AbortSignal) => unknown;
+  readonly onAuthFailed: () => Promise<void>;
 }
 
 export async function runActionTool(
@@ -67,6 +77,7 @@ export async function runActionTool(
   ctx: ActionCallContext,
   action: ActionDefinition,
   input: unknown,
+  connector?: ConnectorActionHooks,
 ): Promise<ActionToolOutcome> {
   const parsed = action.params.safeParse(input);
   if (!parsed.success) {
@@ -95,7 +106,7 @@ export async function runActionTool(
       targetId: ctx.taskId,
       fields: [`action:${action.key}`],
     });
-    return { kind: 'run', run: { action, params: parsed.data } };
+    return { kind: 'run', run: { action, params: parsed.data, ...connector } };
   }
   const created = await createApproval(tx, {
     taskId: ctx.taskId,
@@ -138,8 +149,14 @@ export async function runDecidedAction(
 ): Promise<ToolOutput> {
   let output: ToolOutput;
   try {
-    const result = await runAction(decided.action, decided.params, { signal });
+    const result = await runAction(decided.action, decided.params, {
+      signal,
+      context: decided.context?.(signal) ?? null,
+    });
     output = result.ok ? { ok: true, text: result.text } : { ok: false, text: result.error };
+    if (!result.ok && result.code === 'auth_failed' && decided.onAuthFailed) {
+      await decided.onAuthFailed().catch(hooks.onError);
+    }
   } catch (error) {
     hooks.onError(error);
     output = { ok: false, text: APPROVAL_TEXTS.actionFailed };

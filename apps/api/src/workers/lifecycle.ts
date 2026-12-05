@@ -147,7 +147,7 @@ export async function transitionWorker(
   );
   if (to === 'active' && input.event === 'activate')
     await onWorkerActivated(tx, id, actor.memberId);
-  if (to === 'offboarded') await onWorkerOffboarded(tx, id, channels);
+  if (to === 'offboarded') await onWorkerOffboarded(tx, id, channels, actor.memberId);
   if (to === 'suspended' || to === 'offboarded') {
     // In this transaction (0.2 #188): a click after it sees "Việc này đã được xử lý".
     const cancelled = await cancelWorkerApprovals(

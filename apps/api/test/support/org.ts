@@ -30,7 +30,7 @@ export type OrgTenant = {
   readonly member: Person;
 };
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 /** JSON request with the trusted Origin (and a session cookie when given). */
 export function call(

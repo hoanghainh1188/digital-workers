@@ -6,7 +6,8 @@ import {
   tokenAad,
 } from '@dw/channels';
 import { type FakeTelegram, startFakeTelegram } from '@dw/channels/testing-telegram';
-import { type ActionDefinition, demoSend, workerActions } from '@dw/core';
+import { workerActions } from '@dw/connectors';
+import { type ActionDefinition, demoSend } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import {
   cancelWorkerApprovals,
@@ -26,6 +27,8 @@ import { makeRuntime, rows, startDatabase, taskOf } from './support.ts';
 
 type Db = Awaited<ReturnType<typeof startDatabase>>;
 const secrets = createSecretBox(randomBytes(32));
+/** These tests run only the demo action: no connector is ever opened. */
+const NO_CONNECTORS = { open: secrets.open, connect: () => null };
 const OUTSIDE = {
   to: 'minhphat.dl@gmail.com',
   subject: 'Báo giá bình men lam',
@@ -105,6 +108,7 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
       webOrigin: 'https://app.dw.test',
       queue: approvalQueue,
       logger: rt.log.logger,
+      connectors: NO_CONNECTORS,
     });
     async function drainApprovals(): Promise<void> {
       for (let round = 0; round < 50; round += 1) {
@@ -594,6 +598,7 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
       webOrigin: 'https://app.dw.test',
       queue: rt.approvalQueue,
       logger: rt.log.logger,
+      connectors: NO_CONNECTORS,
     });
     await expect(flaky.handle(job)).rejects.toThrow('smtp down');
     await flaky.handle(job);
@@ -708,6 +713,7 @@ describe('approvals in the runner (add-approval-inbox groups 4–5)', () => {
         webOrigin: 'https://app.dw.test',
         queue: rt.approvalQueue,
         logger: rt.log.logger,
+        connectors: NO_CONNECTORS,
       });
       await expect(jobs.handle(job)).rejects.toThrow('db blip');
       await jobs.handle(job);

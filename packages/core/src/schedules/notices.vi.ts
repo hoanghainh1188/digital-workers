@@ -17,7 +17,8 @@ export type ScheduleFailureCause =
   | 'destination_unavailable'
   | 'owner_no_access'
   | 'task_failed'
-  | 'task_stopped';
+  | 'task_stopped'
+  | 'permission_denied';
 
 /** Notices to the worker's manager on Telegram (design D6, D7); email uses packages/mail. */
 export const SCHEDULE_NOTICE = {
@@ -27,6 +28,7 @@ export const SCHEDULE_NOTICE = {
     owner_no_access: 'người đặt lịch không còn quyền giao việc cho nhân viên số này',
     task_failed: 'việc bị lỗi',
     task_stopped: 'việc dừng giữa chừng',
+    permission_denied: 'nhân viên số thiếu quyền với dữ liệu được yêu cầu',
   } satisfies Record<ScheduleFailureCause, string>,
   failed: (worker: string, sentence: string, due: string, cause: string, url: string) =>
     `Lịch "${sentence}" của ${worker} chạy không thành (lần ${due}): ${cause}.\nXem tab Lịch: ${url}`,

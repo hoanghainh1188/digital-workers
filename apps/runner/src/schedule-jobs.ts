@@ -257,9 +257,11 @@ export function createScheduleJobs(deps: ScheduleJobDeps): ScheduleJobs {
       const cause: ScheduleFailureCause =
         run.reason === 'owner_no_access' || run.reason === 'destination_unavailable'
           ? run.reason
-          : task?.status === 'stopped'
-            ? 'task_stopped'
-            : 'task_failed';
+          : task?.stopReason === 'permission_denied'
+            ? 'permission_denied'
+            : task?.status === 'stopped'
+              ? 'task_stopped'
+              : 'task_failed';
       return {
         kind: 'send' as const,
         run,

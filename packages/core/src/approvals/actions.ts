@@ -5,23 +5,39 @@ import { formatVnd } from './money.ts';
 /**
  * The action catalog (change add-approval-inbox D1): tools that write data or send things out.
  * Read-only tools and skill scripts are never actions (0.2 #191). Change 9 / 10 add real
- * actions by declaring them here; the engine does not change.
+ * actions through packages/connectors (`catalogActions`); the engine does not change.
  */
 
 export type ActionRisk = 'high' | 'normal';
 
 export type ActionResult =
   | { readonly ok: true; readonly text: string }
-  | { readonly ok: false; readonly error: string };
+  /** `code`: a fixed failure code (connector actions: `auth_failed`, …), never shown. */
+  | { readonly ok: false; readonly error: string; readonly code?: string };
+
+/** One JSON Schema node (plain data, no SDK types): `type`, `description`, `items`, …. */
+export type JsonSchemaNode = Readonly<Record<string, unknown>>;
 
 /** JSON Schema of the tool the model sees (plain, no SDK types). */
 export interface ActionToolInput {
   readonly type: 'object';
-  readonly properties: Readonly<
-    Record<string, { readonly type: string; readonly description?: string }>
-  >;
+  readonly properties: Readonly<Record<string, JsonSchemaNode>>;
   readonly required: readonly string[];
   readonly additionalProperties: false;
+}
+
+/** Levels of a connector grant, cumulative (0.2 #209). */
+export type GrantLevel = 'read' | 'draft' | 'write';
+
+/**
+ * Set on actions that come from a connector tool (change add-connector-google-sheets D1):
+ * the runtime checks the worker's grant on `params[resourceParam]` before deciding and again
+ * before running (D6, D9), and passes the checked context to `execute`.
+ */
+export interface ActionConnector {
+  readonly key: string;
+  readonly level: GrantLevel;
+  readonly resourceParam: string;
 }
 
 /** Longest summary shown on Telegram and in lists (design D8). */
@@ -36,6 +52,8 @@ export interface ActionDefinition<P extends Record<string, unknown> = Record<str
   /** Verb phrase used in rule sentences: "gửi tin thử ra ngoài". */
   readonly label: string;
   readonly risk: ActionRisk;
+  /** Present when the action is a connector tool. */
+  readonly connector?: ActionConnector;
   readonly params: z.ZodType<P>;
   /** Conditions a rule of this action may use. */
   readonly conditions: readonly ConditionKind[];
@@ -59,6 +77,11 @@ export interface ActionDefinition<P extends Record<string, unknown> = Record<str
 
 export interface ActionRunOptions {
   readonly signal: AbortSignal;
+  /**
+   * What a connector action runs against, built by the runtime only after the grant check
+   * (a `ToolContext` of packages/connectors). Null for actions without a connector.
+   */
+  readonly context: unknown;
 }
 
 /**
@@ -75,7 +98,11 @@ export const ACTION_TIMEOUT_MS = 240_000;
 export async function runAction(
   action: ActionDefinition,
   params: Record<string, unknown>,
-  options: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
+  options: {
+    readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
+    readonly context?: unknown;
+  } = {},
 ): Promise<ActionResult> {
   const limit = new AbortController();
   const timer = setTimeout(
@@ -90,7 +117,10 @@ export async function runAction(
     else signal.addEventListener('abort', onAbort, { once: true });
   });
   try {
-    return await Promise.race([action.execute(params, { signal }), aborted]);
+    return await Promise.race([
+      action.execute(params, { signal, context: options.context ?? null }),
+      aborted,
+    ]);
   } finally {
     clearTimeout(timer);
     if (onAbort) signal.removeEventListener('abort', onAbort);
@@ -153,27 +183,19 @@ export interface CatalogOptions {
   readonly demo: boolean;
 }
 
-/** Every action in code, whatever a worker may use. */
-export const ACTION_CATALOG: readonly ActionDefinition[] = [erase(demoSend)];
-
 /**
- * Stores a typed action in the catalog. Safe: the engine passes an action only parameters
- * that went through its own `params` schema.
+ * Stores a typed action in a catalog. Safe: the engine passes an action only parameters that
+ * went through its own `params` schema.
  */
-function erase<P extends Record<string, unknown>>(action: ActionDefinition<P>): ActionDefinition {
+export function erase<P extends Record<string, unknown>>(
+  action: ActionDefinition<P>,
+): ActionDefinition {
   return action as unknown as ActionDefinition;
 }
 
-/**
- * Actions a worker has. Change 7: `demo.send` for every worker when DEMO_ACTIONS is on (no
- * WorkerGrant yet). Change 9 / 10 filter by the worker's grants.
- */
-export function workerActions(options: CatalogOptions): readonly ActionDefinition[] {
-  return options.demo ? ACTION_CATALOG : [];
-}
-
-export function actionByKey(key: string): ActionDefinition | null {
-  return ACTION_CATALOG.find((action) => action.key === key) ?? null;
+/** Actions defined in core: only the demo action (0.2 #189). Connectors add theirs. */
+export function coreActions(options: CatalogOptions): readonly ActionDefinition[] {
+  return options.demo ? [erase(demoSend)] : [];
 }
 
 export function actionByToolName(
@@ -187,8 +209,11 @@ export function actionByToolName(
  * The summary of a stored payload (lists, Telegram, web cards). A payload that no longer fits
  * the action's schema (or was emptied after 90 days) falls back to the action's label.
  */
-export function summarizePayload(actionKey: string, payload: unknown): string {
-  const action = actionByKey(actionKey);
+export function summarizeWith(
+  action: ActionDefinition | null,
+  actionKey: string,
+  payload: unknown,
+): string {
   if (!action) return actionKey;
   const parsed = action.params.safeParse(payload);
   return parsed.success ? action.summarize(parsed.data) : action.label;

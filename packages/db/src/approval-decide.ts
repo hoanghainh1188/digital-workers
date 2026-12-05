@@ -1,6 +1,6 @@
+import { actionByKey } from '@dw/connectors';
 import {
   type ActionDefinition,
-  actionByKey,
   evaluate,
   isEligible,
   type RequiredGroup,

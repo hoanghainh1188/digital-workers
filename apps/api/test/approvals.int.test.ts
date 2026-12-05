@@ -140,8 +140,23 @@ describe('approvals API (add-approval-inbox group 6)', () => {
             /^Khi .+ gửi tin thử ra ngoài \(luôn luôn\) thì cần người quản lý \(Hoàng Văn Việt\) duyệt\.$/,
           ),
         }),
+        // Connector writes are in the catalog for every worker (change 9, spec approval-rules).
+        expect.objectContaining({
+          id: 'mandatory:google_sheets.sheets_append_rows',
+          virtual: true,
+        }),
+        expect.objectContaining({
+          id: 'mandatory:google_sheets.sheets_update_cells',
+          virtual: true,
+        }),
       ]);
-      expect(body.actions.map((action: { key: string }) => action.key)).toEqual(['demo.send']);
+      expect(body.actions.map((action: { key: string }) => action.key)).toEqual([
+        'demo.send',
+        'google_sheets.sheets_draft_append_rows',
+        'google_sheets.sheets_draft_update_cells',
+        'google_sheets.sheets_append_rows',
+        'google_sheets.sheets_update_cells',
+      ]);
     });
 
     it('"Người quản lý là Nhân viên": 403 and an access.denied AuditEvent', async () => {

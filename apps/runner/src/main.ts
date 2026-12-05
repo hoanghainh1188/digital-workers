@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createBudgetAlerter, createTelegramChannel, createWebChannel } from '@dw/channels';
+import { workerActions } from '@dw/connectors';
 import {
   createLogger,
   DEFAULT_COALESCE_WINDOW,
@@ -7,7 +8,6 @@ import {
   describeError,
   loadConfigOrExit,
   onShutdown,
-  workerActions,
 } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { createDatabase, ping } from '@dw/db';
@@ -15,6 +15,7 @@ import {
   approvalJobSchema,
   channelJobSchema,
   deliverJobSchema,
+  grantNotifyJobSchema,
   maintenanceJobSchema,
   QUEUE_NAMES,
   scheduleNotifyJobSchema,
@@ -26,6 +27,7 @@ import { createMailer } from '@dw/mail';
 import { createApprovalJobs } from './approval-jobs.ts';
 import { createChannelJobHandlers } from './channel-jobs.ts';
 import { runnerConfigSchema } from './config.ts';
+import { createGrantJobs } from './grant-jobs.ts';
 import { createScheduleJobs } from './schedule-jobs.ts';
 import { createTaskHandlers } from './tasks.ts';
 
@@ -95,6 +97,10 @@ const approvalJobs = createApprovalJobs({
   queue: handle.approvals,
   schedules: handle.schedules,
   logger,
+  connectors: {
+    open: secrets.open,
+    connect: (connector, credentials) => connector.connect(credentials),
+  },
 });
 const onBudgetExhausted = createBudgetAlerter({
   database,
@@ -119,6 +125,11 @@ const handlers = createTaskHandlers({
   logger,
   onBudgetExhausted,
   schedules: handle.schedules,
+  connectors: {
+    open: secrets.open,
+    connect: (connector, credentials) => connector.connect(credentials),
+    grants: handle.grants,
+  },
 });
 // Schedules (change add-schedules): the minute tick, the manager's notice, maintenance.
 const scheduleJobs = createScheduleJobs({
@@ -185,6 +196,21 @@ await handle.boss.work(
   { localConcurrency: 2, batchSize: 1, pollingIntervalSeconds: 1 },
   async (jobs) => {
     for (const job of jobs) await scheduleJobs.notify(scheduleNotifyJobSchema.parse(job.data));
+  },
+);
+// Data grants (change add-connector-google-sheets D8): the manager's notice of a denied Task.
+const grantJobs = createGrantJobs({
+  database,
+  channels: { telegram },
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
+  logger,
+});
+await handle.boss.work(
+  QUEUE_NAMES.grantNotify,
+  { localConcurrency: 2, batchSize: 1, pollingIntervalSeconds: 1 },
+  async (jobs) => {
+    for (const job of jobs) await grantJobs.notify(grantNotifyJobSchema.parse(job.data));
   },
 );
 await handle.boss.work(QUEUE_NAMES.maintenance, { batchSize: 1 }, async (jobs) => {

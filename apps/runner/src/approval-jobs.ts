@@ -1,5 +1,18 @@
 import type { ChannelAdapter, ChannelKind } from '@dw/channels';
-import { APPROVAL_TEXTS, describeError, runAction, TELEGRAM_APPROVAL_TEXTS } from '@dw/core';
+import {
+  type AnyConnector,
+  connectorByKey,
+  openCredentials,
+  type ToolContext,
+} from '@dw/connectors';
+import {
+  ACTION_TIMEOUT_MS,
+  APPROVAL_TEXTS,
+  describeError,
+  noticeText,
+  runAction,
+  TELEGRAM_APPROVAL_TEXTS,
+} from '@dw/core';
 import {
   type ApprovalRow,
   activeTelegramChannel,
@@ -19,11 +32,14 @@ import {
   memberNames,
   moveApproval,
   noticesOf,
+  type ResolvedGrant,
   recordAudit,
   releaseNotice,
   releaseOutcomeNotice,
   requirementApprover,
   requirementsOf,
+  resolveGrant,
+  setConnectionStatus,
   settleScheduledTask,
   taskById,
   telegramUserIds,
@@ -63,6 +79,14 @@ export interface ApprovalJobDeps {
   readonly logger: LoopLogger;
   /** `executing` longer than this = the runner died mid-way → failed, never re-run (D7). */
   readonly stuckAfterSeconds?: number;
+  /**
+   * Connector actions (change add-connector-google-sheets D9): credentials and clients.
+   * Required: without it an approved connector write could only fail with no sign of why.
+   */
+  readonly connectors: {
+    readonly open: (sealed: string, aad: string) => string;
+    readonly connect: (connector: AnyConnector, credentials: unknown) => unknown;
+  };
 }
 
 export interface ApprovalJobs {
@@ -286,6 +310,70 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
   }
 
   // ── execute (design D7) ───────────────────────────────────────────────────
+  type ConnectorTarget = {
+    readonly connector: AnyConnector;
+    readonly grant: Extract<ResolvedGrant, { ok: true }>;
+    readonly worker: { readonly id: string; readonly name: string };
+  };
+
+  /**
+   * D9: null for a plain action; the checked grant for a connector action; `denied` when the
+   * worker no longer holds it — then the Approval and the Task fail here, `grant.denied` is
+   * written, and no `grant.notify` is sent (the manager just changed the grant or decided).
+   */
+  async function connectorTarget(
+    tx: CompanyTx,
+    row: ApprovalRow,
+  ): Promise<ConnectorTarget | 'denied' | null> {
+    const action = approvalAction(row);
+    const spec = action?.connector;
+    const connector = spec ? connectorByKey(spec.key) : null;
+    if (!action || !spec || !connector) return null;
+    const payload = effectivePayload(row) ?? {};
+    const grant = await resolveGrant(tx, {
+      workerId: row.workerId,
+      resourceId: String(payload[spec.resourceParam] ?? ''),
+      connectorKey: spec.key,
+      level: spec.level,
+    });
+    if (grant.ok) {
+      const facts = await workerApprovalFacts(tx, row.workerId);
+      return { connector, grant, worker: { id: row.workerId, name: facts?.workerName ?? '' } };
+    }
+    await moveApproval(tx, row.id, ['executing'], 'failed', {
+      stamp: 'executedAt',
+      resultText: noticeText('permission_denied', ''),
+    });
+    await recordAudit(tx, {
+      actorMemberId: null,
+      action: 'grant.denied',
+      targetType: 'task',
+      targetId: row.taskId,
+      fields: [`tool:${action.toolName}`, `need:${spec.level}`, `have:${grant.have ?? 'none'}`],
+    });
+    if (await finishWaitingTask(tx, row.taskId, 'failed', 'permission_denied')) {
+      await settleSchedule(tx, row.companyId, row.taskId, 'failed');
+    }
+    return 'denied';
+  }
+
+  /** The checked context of a connector action; null when its credentials no longer open. */
+  function connectorContext(target: ConnectorTarget, signal: AbortSignal): ToolContext | null {
+    const runtime = deps.connectors;
+    const { grant } = target;
+    if (grant.connection.status === 'needs_check') return null;
+    const creds = openCredentials(target.connector, runtime.open, grant.connection);
+    if (!creds) return null;
+    return {
+      worker: target.worker,
+      resource: grant.resource,
+      level: grant.level,
+      files: [],
+      client: runtime.connect(target.connector, creds),
+      signal,
+    };
+  }
+
   async function execute(companyId: string, approvalId: string): Promise<void> {
     const claimed = await inCompany(companyId, async (tx) => {
       // Only the runner that moves approved → executing runs the action.
@@ -305,19 +393,27 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         );
         return 'cancelled' as const;
       }
-      return row;
+      // A connector action: the grant is checked again now, not when it was asked (D9).
+      const target = await connectorTarget(tx, row);
+      if (target === 'denied') return 'denied' as const;
+      return { row, target };
     });
     if (!claimed) return;
-    if (claimed !== 'cancelled') {
-      const action = approvalAction(claimed);
-      const parsed = action?.params.safeParse(effectivePayload(claimed));
+    if (claimed !== 'cancelled' && claimed !== 'denied') {
+      const { row: approved, target } = claimed;
+      const action = approvalAction(approved);
+      const parsed = action?.params.safeParse(effectivePayload(approved));
       let ok = false;
+      let authFailed = false;
       let resultText: string | null = null;
-      if (action && parsed?.success) {
+      const signal = AbortSignal.timeout(ACTION_TIMEOUT_MS);
+      const context = target ? connectorContext(target, signal) : null;
+      if (action && parsed?.success && (!target || context)) {
         try {
-          const result = await runAction(action, parsed.data);
+          const result = await runAction(action, parsed.data, { signal, context });
           ok = result.ok;
           resultText = result.ok ? result.text : result.error;
+          authFailed = !result.ok && result.code === 'auth_failed';
         } catch (error) {
           log(approvalId, error, 'approved action failed');
         }
@@ -327,9 +423,13 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
           stamp: 'executedAt',
           resultText,
         });
+        // Google refused the key while it ran: the company sees "Cần kiểm tra" (spec D3).
+        if (authFailed && target) {
+          await setConnectionStatus(tx, target.grant.connection.id, 'needs_check');
+        }
         const status = ok ? 'succeeded' : 'failed';
-        if (await finishWaitingTask(tx, claimed.taskId, status, ok ? null : 'error')) {
-          await settleSchedule(tx, companyId, claimed.taskId, status);
+        if (await finishWaitingTask(tx, approved.taskId, status, ok ? null : 'error')) {
+          await settleSchedule(tx, companyId, approved.taskId, status);
         }
         await deps.queue.send({ kind: 'sync', companyId, approvalId }, { tx });
       });
@@ -426,6 +526,10 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         return { text: APPROVAL_TEXTS.approved(decider, done).trim(), role: 'worker' };
       }
       case 'failed':
+        // Over the worker's grant at execution (D9): the same sentence as in the loop.
+        if ((await taskById(tx, approval.taskId))?.stopReason === 'permission_denied') {
+          return { text: noticeText('permission_denied', workerName), role: 'notice' };
+        }
         return { text: APPROVAL_TEXTS.executeFailed(decider), role: 'notice' };
       case 'rejected':
         return {

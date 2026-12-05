@@ -70,6 +70,8 @@ export const STOP_REASONS = [
   /** Change add-approval-inbox D5: the Approval was rejected / not decided within 72 hours. */
   'approval_rejected',
   'approval_expired',
+  /** Change add-connector-google-sheets D8: a connector tool beyond the worker's grant. */
+  'permission_denied',
 ] as const;
 export type StopReason = (typeof STOP_REASONS)[number];
 

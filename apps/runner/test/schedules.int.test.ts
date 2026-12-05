@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createTelegramChannel, type TelegramChannel, tokenAad } from '@dw/channels';
 import { type FakeTelegram, startFakeTelegram } from '@dw/channels/testing-telegram';
-import { type ScheduleDestination, workerActions } from '@dw/core';
+import { workerActions } from '@dw/connectors';
+import type { ScheduleDestination } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { createSchedule, type Database, withCompany } from '@dw/db';
 import {

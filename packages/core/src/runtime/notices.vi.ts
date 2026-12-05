@@ -16,6 +16,7 @@ export type NoticeKind =
   | 'max_charge'
   | 'credit_exhausted_midway'
   | 'runner_lost'
+  | 'permission_denied'
   | 'error';
 
 const NOTICES: Readonly<Record<NoticeKind, (workerName: string) => string>> = {
@@ -34,6 +35,9 @@ const NOTICES: Readonly<Record<NoticeKind, (workerName: string) => string>> = {
   credit_exhausted_midway: () =>
     'Công ty đã hết credit nên việc này đã dừng. Vui lòng báo Owner nạp thêm.',
   runner_lost: () => 'Việc bị gián đoạn, vui lòng gửi lại.',
+  // Change add-connector-google-sheets D8: the same sentence wherever the Task came from.
+  permission_denied: () =>
+    'Worker không có quyền làm việc này với dữ liệu được yêu cầu nên đã dừng. Người quản lý đã được báo.',
   error: () => 'Có lỗi khi làm việc này. Vui lòng thử lại sau.',
 };
 

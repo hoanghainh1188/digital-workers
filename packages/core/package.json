@@ -14,7 +14,8 @@
     "./skills": "./src/skills/index.ts",
     "./runtime": "./src/runtime/index.ts",
     "./approvals": "./src/approvals/index.ts",
-    "./schedules": "./src/schedules/index.ts"
+    "./schedules": "./src/schedules/index.ts",
+    "./connectors": "./src/connectors/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

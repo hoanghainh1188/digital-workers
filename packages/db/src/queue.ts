@@ -23,6 +23,8 @@ export const QUEUE_NAMES = {
   scheduleTick: 'schedule.tick',
   /** Tells the worker's manager about a failed run, once (D6, D7). */
   scheduleNotify: 'schedule.notify',
+  /** Tells the worker's manager about a Task stopped for lack of a grant, once (D8). */
+  grantNotify: 'grant.notify',
   /** Nightly retention 03:30 and probation reminders 08:00, Vietnam time (D11, D12). */
   maintenance: 'maintenance',
 } as const;
@@ -87,6 +89,14 @@ export const scheduleNotifyJobSchema = z.strictObject({
 });
 export type ScheduleNotifyJob = z.infer<typeof scheduleNotifyJobSchema>;
 
+/** A denied Task (change add-connector-google-sheets D8): ids only, never a file name. */
+export const grantNotifyJobSchema = z.strictObject({ companyId: uuid, taskId: uuid });
+export type GrantNotifyJob = z.infer<typeof grantNotifyJobSchema>;
+
+export interface GrantQueue {
+  readonly notify: (job: GrantNotifyJob, options?: SendOptions) => Promise<void>;
+}
+
 export const maintenanceJobSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('retention') }),
   z.strictObject({ kind: z.literal('probation') }),
@@ -130,6 +140,7 @@ export interface QueueHandle {
   readonly channels: ChannelQueue;
   readonly approvals: ApprovalQueue;
   readonly schedules: ScheduleQueue;
+  readonly grants: GrantQueue;
   /** Stops fetching, waits up to `timeoutMs` for running handlers (design D9). */
   readonly stop: (timeoutMs: number) => Promise<void>;
 }
@@ -183,6 +194,11 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
     retryDelay: 30,
     retryBackoff: true,
   });
+  await ensureQueue(boss, QUEUE_NAMES.grantNotify, {
+    retryLimit: 3,
+    retryDelay: 30,
+    retryBackoff: true,
+  });
   await ensureQueue(boss, QUEUE_NAMES.maintenance, { retryLimit: 1, retryDelay: 600 });
 
   const queue: TaskQueue = {
@@ -224,12 +240,22 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
       );
     },
   };
+  const grants: GrantQueue = {
+    notify: async (job, sendOptions) => {
+      await boss.send(
+        QUEUE_NAMES.grantNotify,
+        grantNotifyJobSchema.parse(job),
+        dbOption(sendOptions),
+      );
+    },
+  };
   return Object.freeze({
     boss,
     queue,
     channels,
     approvals,
     schedules,
+    grants,
     stop: (timeoutMs: number) => boss.stop({ graceful: true, timeout: timeoutMs }),
   });
 }
@@ -303,6 +329,17 @@ export function createRecordingScheduleQueue(): ScheduleQueue & {
     jobs,
     notify: async (job) => {
       jobs.push(scheduleNotifyJobSchema.parse(job));
+    },
+  };
+}
+
+/** A grant queue that records jobs, for tests that do not run pg-boss. */
+export function createRecordingGrantQueue(): GrantQueue & { readonly jobs: GrantNotifyJob[] } {
+  const jobs: GrantNotifyJob[] = [];
+  return {
+    jobs,
+    notify: async (job) => {
+      jobs.push(grantNotifyJobSchema.parse(job));
     },
   };
 }

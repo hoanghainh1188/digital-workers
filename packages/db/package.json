@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@dw/connectors": "workspace:*",
     "@dw/core": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.23.1",

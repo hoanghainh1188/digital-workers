@@ -9,6 +9,7 @@ import { registerApprovalRoutes } from './routes/approvals.ts';
 import { type ChannelRouteDeps, registerChannelRoutes } from './routes/channels.ts';
 import { type ChatRouteDeps, registerChatRoutes } from './routes/chat.ts';
 import { registerChatSocket } from './routes/chat-ws.ts';
+import { type ConnectorRouteDeps, registerConnectorRoutes } from './routes/connectors.ts';
 import { type CreditRouteDeps, registerCreditRoutes } from './routes/credit.ts';
 import { type OrgRouteDeps, registerDepartmentRoutes } from './routes/departments.ts';
 import { type HealthDeps, registerHealthRoutes } from './routes/health.ts';
@@ -27,6 +28,7 @@ export type PlatformDeps = TenancyRouteDeps &
   CreditRouteDeps &
   PlatformRouteDeps &
   Pick<ChannelRouteDeps, 'channelsConfig'> &
+  Pick<ConnectorRouteDeps, 'connectorsConfig'> &
   Pick<OrgRouteDeps, 'approvalsConfig'> & {
     readonly auth: Auth;
     readonly resolveContext: ContextResolver;
@@ -68,6 +70,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerChannelRoutes(app, deps.platform);
     registerApprovalRoutes(app, deps.platform);
     registerScheduleRoutes(app, deps.platform);
+    registerConnectorRoutes(app, deps.platform);
     const platform = deps.platform;
     void app.register(websocket, { options: { maxPayload: 4_096 } });
     void app.register(async (scoped) =>

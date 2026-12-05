@@ -3,6 +3,7 @@ import { createMemoryMailer } from './mailer.ts';
 import {
   approvalRequestTemplate,
   inviteTemplate,
+  permissionDeniedTemplate,
   probationEndedTemplate,
   resetPasswordTemplate,
   scheduleDisabledTemplate,
@@ -160,5 +161,22 @@ describe('schedule and probation templates (change add-schedules 4.4)', () => {
     });
     expect(afterFailures.text).toContain('3 lần lỗi liền');
     expect(afterFailures.subject).toContain('Đã tắt lịch');
+  });
+});
+
+describe('permissionDeniedTemplate (change add-connector-google-sheets 6.1)', () => {
+  it('names the worker and level, links the grants tab, never a file or value', () => {
+    const email = permissionDeniedTemplate({
+      name: 'Lan',
+      workerName: 'Mai',
+      lead: 'Mai vừa định ghi dữ liệu Google Sheets mà không có quyền nên việc đã dừng.',
+      url: 'https://app.example.vn/workers/w1?tab=grants',
+    });
+    expect(email.subject).toContain('Mai');
+    for (const part of [email.text, email.html]) {
+      expect(part).toContain('?tab=grants');
+      expect(part).toContain('không có quyền');
+      expect(part).not.toContain('Đơn hàng');
+    }
   });
 });

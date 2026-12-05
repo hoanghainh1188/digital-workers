@@ -1,9 +1,9 @@
 import type { Provider } from '@dw/billing';
 import { type ChannelAdapter, type ChannelKind, type IntakeWorker, readIntake } from '@dw/channels';
+import { actionByKey } from '@dw/connectors';
 import {
   type ActionDefinition,
   APPROVAL_TEXTS,
-  actionByKey,
   buildSystemPrompt,
   CHANNEL_TEXTS,
   type CoalesceWindow,
@@ -15,6 +15,7 @@ import {
   wrapData,
 } from '@dw/core';
 import {
+  type CompanyTx,
   claimTask,
   closeWindowIfDue,
   conversationById,
@@ -28,7 +29,10 @@ import {
   memberName,
   nextRunnable,
   pendingApprovalsOfConversation,
+  recordAudit,
+  recordGrantDenial,
   type StopReason,
+  setConnectionStatus,
   settleScheduledTask,
   type TaskRow,
   taskById,
@@ -36,11 +40,12 @@ import {
   withCompany,
   workerApprovalFacts,
 } from '@dw/db';
-import type { ApprovalQueue, ScheduleQueue, TaskJob, TaskQueue } from '@dw/db/queue';
+import type { ApprovalQueue, GrantQueue, ScheduleQueue, TaskJob, TaskQueue } from '@dw/db/queue';
 import type { Gateway } from '@dw/llm';
 import { approversNamed, summaryOf } from './approval-view.ts';
 import { createRouter, type Route } from './routing.ts';
 import { actionToolSet } from './runtime/action-tools.ts';
+import { type ConnectorRuntime, connectorToolSet, type Denial } from './runtime/connector-tools.ts';
 import { loadTaskContext } from './runtime/context.ts';
 import { type LoopLogger, runLoop } from './runtime/loop.ts';
 import { toModelMessages } from './runtime/messages.ts';
@@ -83,6 +88,11 @@ export interface TaskHandlerDeps {
   };
   /** The manager's notice of a failed scheduled Task (change add-schedules D6). */
   readonly schedules?: ScheduleQueue;
+  /** Connector tools (change add-connector-google-sheets): without them, none are offered. */
+  readonly connectors?: Omit<ConnectorRuntime, 'onAuthFailed'> & {
+    /** `grant.notify`: the manager hears of a denied Task once (D8). */
+    readonly grants: GrantQueue;
+  };
 }
 
 export interface TaskHandlers {
@@ -107,6 +117,7 @@ const CANCEL_REASON: Readonly<Record<NoticeKind, StopReason>> = {
   max_charge: 'max_charge',
   credit_exhausted_midway: 'credit_exhausted',
   runner_lost: 'runner_lost',
+  permission_denied: 'permission_denied',
   error: 'error',
 };
 
@@ -194,7 +205,16 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       // the Task ends (spec channel-adapter, web-chat).
       stopTyping = repeatTyping(where.adapter.kind, deps, () => void typing());
       const group = Boolean(where.conversation?.chatGroupId);
-      const promptAt = await withCompany(deps.database, task.companyId, (tx) => databaseNow(tx));
+      const { promptAt, connectorTools } = await withCompany(
+        deps.database,
+        task.companyId,
+        async (tx) => ({
+          promptAt: await databaseNow(tx),
+          connectorTools: deps.connectors ? await connectorToolSet(tx, task.workerId) : {},
+        }),
+      );
+      // Set when the step that went over a grant ended the Task (D8); false: already ended.
+      let deniedEnded = false;
       const result = await runLoop(
         {
           database: deps.database,
@@ -221,6 +241,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           tools: {
             ...(group ? groupToolSet() : skillToolSet()),
             ...actionToolSet(deps.approvals?.actions ?? []),
+            ...connectorTools,
           },
           group,
           startedAtMs,
@@ -233,6 +254,22 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
                 },
               }
             : {}),
+          ...(deps.connectors
+            ? {
+                connectors: {
+                  open: deps.connectors.open,
+                  connect: deps.connectors.connect,
+                  workerName: context.profile.workerName,
+                  onAuthFailed: (connectionId: string) =>
+                    withCompany(deps.database, task.companyId, (tx) =>
+                      setConnectionStatus(tx, connectionId, 'needs_check'),
+                    ),
+                  onDenied: async (tx: CompanyTx, denial: Denial) => {
+                    deniedEnded = await deny(tx, task, denial);
+                  },
+                },
+              }
+            : {}),
         },
       );
       stopTyping();
@@ -240,7 +277,21 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       const replyTo = context.taskMessages.at(-1)?.externalMessageId ?? undefined;
       const scheduleLabel =
         context.taskMessages.find((message) => message.scheduleLabel)?.scheduleLabel ?? null;
-      if (result.kind === 'lost') {
+      if (result.kind === 'denied') {
+        if (deniedEnded) {
+          deps.logger.info(
+            { companyId: task.companyId, taskId: task.id, status: 'failed' },
+            'task stopped: over its data grant',
+          );
+          await deliver(task, noticeText('permission_denied', name), 'notice', '', {
+            visibility: result.visibility,
+            replyTo,
+            scheduleLabel,
+          });
+        } else {
+          deps.logger.warn({ companyId: task.companyId, taskId: task.id }, 'task ended elsewhere');
+        }
+      } else if (result.kind === 'lost') {
         deps.logger.warn({ companyId: task.companyId, taskId: task.id }, 'task ended elsewhere');
       } else if (result.kind === 'waiting') {
         await waiting(
@@ -326,6 +377,21 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       { companyId: task.companyId, taskId: task.id, status, stopReason: reason },
       'task finished',
     );
+    await deliver(task, text, role, partialText, reply);
+  }
+
+  /** Replies for a Task this runner ended, then dispatches the next one (design D9). */
+  async function deliver(
+    task: TaskRow,
+    text: string,
+    role: 'worker' | 'notice',
+    partialText: string,
+    reply: {
+      readonly visibility: Visibility;
+      readonly replyTo?: string;
+      readonly scheduleLabel?: string | null;
+    },
+  ): Promise<void> {
     try {
       const where = await route(task);
       const prefix =
@@ -480,6 +546,31 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     if (notice) {
       await deps.schedules?.notify({ companyId: task.companyId, ...notice }, { tx });
     }
+  }
+
+  /**
+   * A call over the worker's grant (change add-connector-google-sheets D8), in the step's
+   * transaction: the Task ends `failed/permission_denied`, `grant.denied` (no file, no value),
+   * the denial row and the manager's `grant.notify` — or, for a scheduled Task, the schedule's
+   * own failure notice instead. False when the Task had already ended.
+   */
+  async function deny(tx: CompanyTx, task: TaskRow, denial: Denial): Promise<boolean> {
+    if (task.conversationId) await lockConversation(tx, task.conversationId);
+    if (!(await finishTask(tx, task.id, 'failed', 'permission_denied'))) return false;
+    await recordAudit(tx, {
+      actorMemberId: null,
+      action: 'grant.denied',
+      targetType: 'task',
+      targetId: task.id,
+      fields: [`tool:${denial.tool}`, `need:${denial.need}`, `have:${denial.have ?? 'none'}`],
+    });
+    const scheduled = task.source === 'schedule';
+    await recordGrantDenial(tx, { taskId: task.id, tool: denial.tool, notified: scheduled });
+    if (!scheduled) {
+      await deps.connectors?.grants.notify({ companyId: task.companyId, taskId: task.id }, { tx });
+    }
+    await settle(tx, task, 'failed');
+    return true;
   }
 
   async function cancel(task: TaskRow, notice: NoticeKind, workerName: string): Promise<void> {

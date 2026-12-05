@@ -63,7 +63,7 @@ status: draft
 | `packages/skills` | Đọc / ghi `SKILL.md`, version, nhập / xuất zip | gray-matter |
 | `packages/scanner` | Quét skill & cấu hình (kiểm duyệt) | Dùng lại ý tưởng `guard-rule` của KnotSync |
 | `packages/channels` | Adapter Telegram, Zalo Bot, web chat | Giao diện chung `ChannelAdapter` |
-| `packages/connectors` | Google Sheets, email | Giao diện kiểu MCP tool |
+| `packages/connectors` | Google Sheets, email | Giao diện kiểu MCP tool (`ConnectorDefinition`: khoá Zod, `verify`, `resource.parseLink/open`, `tools[]` có `level` + `visibility`); đăng ký bằng một mục trong mảng `CONNECTORS`. Tool chỉ chạy trên `ToolContext` runtime dựng **sau** khi kiểm quyền, không tự đọc DB hay mở khoá. Danh mục hành động duyệt (`actionByKey`, `catalogActions`) nằm ở đây vì gộp `demo.send` với hành động connector (change 9) |
 | `packages/crypto` | Mã hoá bí mật | AES-256-GCM, khoá từ biến môi trường |
 
 ## 4. Worker runtime
@@ -98,6 +98,7 @@ collecting ──(hết cửa sổ gom)──► queued ──(runner nhận)─
    - `load_skill(name)`: `SKILL.md` của version đang dùng + danh sách file. `read_skill_file(name, path)`: file văn bản, tối đa 32 KB (#138), bọc `<data>`. Script không bao giờ chạy.
    - Danh sách tool dựng trong code; tool lạ → lỗi, không chạy gì.
    - Tool hành động (change 7: `demo_send` khi `DEMO_ACTIONS=1`; change 9, 10: connector): Zod tham số → `evaluate` (hàm thuần, `packages/core/src/approvals`) → không nhóm nào thì chạy ngay; có nhóm → trong một giao dịch tạo `Approval` + `approval_requirements`, `Task` → `waiting_approval`, job `approval.notify`. Vòng lặp **dừng**, lời gọi còn lại trong bước bị bỏ, **không** gọi lại mô hình sau khi duyệt. Gọi lại cùng tham số khi việc cũ còn mở → không tạo `Approval` mới (`dedupe_key`, #194).
+   - Tool connector (change 9, D6): danh sách đưa mô hình dựng từ `WorkerGrant` (chỉ để gợi ý). Mỗi bước kiểm **hai lượt** trong giao dịch của bước: lượt 1 với mọi lời gọi connector — tool đăng ký? → Zod → `resolveGrant` (một hàm, `packages/db`, RLS: file công ty khác = `no_grant`); có lời gọi vượt quyền → `grant.denied`, `Task` `failed/permission_denied`, `grant_denials` + job `grant.notify` (cùng giao dịch; `Task` theo lịch thì tính vào chuỗi lỗi lịch, không `grant.notify`), **không** lời gọi nào của bước được quyết hay chạy. Lượt 2: kết nối `needs_check` → lỗi cho mô hình; tool đọc chạy ngoài giao dịch, kết quả bọc `sheets:<uuid>`, nhãn `private`; tool nháp / ghi là hành động (payload thêm `resourceTitle` do code điền). `approval.execute` kiểm lại `resolveGrant` trước khi chạy (D9).
    - Quyết định: **một** hàm `decideApproval` (`packages/db`) cho web, Telegram và thẻ web chat — khoá dòng (`FOR UPDATE`, lần bấm đầu thắng), quyền tính **lúc bấm** (`isEligible`), đủ đồng ý → job `approval.execute` trong cùng giao dịch.
    - Job `approval.work` (pg-boss, ids only): `notify` (Telegram riêng có nút → email khi 403 / không đủ điều kiện; thẻ web khi người giao việc là người duyệt; nhóm chỉ câu chung), `execute` (`approved → executing` có điều kiện, chạy đúng một lần, không `CostEntry`), `sync` (sửa tin Telegram, vẽ lại thẻ web, câu kết quả cho người giao việc — một lần).
    - Quét hạn nằm trong `task.reap` (mỗi phút, giờ PostgreSQL, `app.approvals_due`): nhắc 24 giờ **một lần**, hết hạn 72 giờ → `Task` `cancelled/approval_expired`, `executing` quá 5 phút → `failed`. Nội dung `Approval` xoá sau 90 ngày (`app.approval_content_cleanup`, job dọn 03:17).
@@ -214,6 +215,7 @@ interface ChannelAdapter {
 - Từ phiên tìm ra thành viên bằng một hàm duy nhất `app.member_for_user(user_id)` (`SECURITY DEFINER`, owner `dw_owner`, `search_path` cố định, chỉ `dw_app` được `EXECUTE`); nó chỉ trả thành viên của chính `user_id` đó. Đây là lối đi qua RLS duy nhất.
 - `audit_events` chỉ thêm: `dw_app` không có `UPDATE` / `DELETE` / `TRUNCATE`. Ghi tên trường đã đổi, không ghi giá trị.
 - Truy cập id của công ty khác trả 404 giống id không tồn tại, kèm `AuditEvent access.not_found` ở công ty người gọi.
+- Khoá connector (change 9): JSON service account của công ty, seal với AAD `connector:<connection id>`; `public_info` chỉ có email service account + project. Một service account gắn mãi với công ty đầu tiên (`connector_identities`, không xoá). Thân PUT khoá không vào log; lỗi Zod chỉ nêu tên trường.
 - Bí mật (`ProviderKey`, token bot, mật khẩu connector) mã hoá AES-256-GCM (`packages/crypto`): khoá chính `ENCRYPTION_KEY` (32 byte, base64) lấy từ biến môi trường, không nằm trong DB; bản mã `v1.<iv>.<ct+tag>` gắn với chỗ lưu (AAD, vd. `provider_key:anthropic`) nên chép sang dòng khác thì không mở được. API chỉ trả "đã cấu hình". Mất `ENCRYPTION_KEY` = mất mọi key đã lưu: sao lưu khoá riêng với bản sao lưu DB.
 - **Platform admin** (#076, #077): tài khoản có email trong `PLATFORM_ADMIN_EMAILS`, đã xác minh, không thuộc công ty nào (không tạo được công ty, không nhận được lời mời). Bắt buộc TOTP (plugin `twoFactor` của Better Auth; không "ghi nhớ thiết bị"; mã sai tính vào khoá tài khoản của plugin), chỉ đăng nhập bằng email + mật khẩu (phiên tạo bằng Google bị từ chối vì sẽ bỏ qua TOTP), quyền quản trị hết sau 12 giờ kể từ lúc đăng nhập. Guard chạy ở `onRequest` của mọi `/api/platform/*`, trước khi kiểm tra dữ liệu gửi lên: người khác nhận 404 như đường dẫn không tồn tại (thành viên công ty có thêm `AuditEvent access.not_found`).
 - Platform admin không có `company_id` nên RLS chặn mọi bảng nghiệp vụ. Lối đi qua RLS thứ hai, hẹp: `app.platform_company_summaries()` (`SECURITY DEFINER`) chỉ trả cột tổng theo công ty (tên, email Owner, số dư, đã trừ 30 ngày, chi phí thật 30 ngày cho tổng platform, hệ số riêng, lần dùng gần nhất). Chỉ `apps/api/src/platform/` được gọi (có test). Ghi cho một công ty (điều chỉnh credit, hệ số riêng) vẫn đi qua `withCompany`. Mọi thay đổi của platform admin ghi `platform_audit_events` (chỉ thêm, chỉ tên trường, không giá trị key).
@@ -240,7 +242,7 @@ interface ChannelAdapter {
 
 | Từ KnotSync | Dùng cho |
 |---|---|
-| Hệ thống plugin (điểm cắm, `register(api)`) | `packages/connectors`, `packages/channels` |
+| Hệ thống plugin (điểm cắm, `register(api)`) | `packages/connectors` (điểm cắm = mảng đăng ký `CONNECTORS`, không nạp động), `packages/channels` |
 | `guard-rule` (prompt injection, ký tự ẩn) | `packages/scanner` |
 | `pii-rule` (CCCD, điện thoại, thẻ) | Che log, cảnh báo trong kiểm duyệt |
 | Thiết kế hồ sơ agent + detector + audit log | `Worker`, theo dõi sau chính thức, `AuditEvent` |

@@ -1,10 +1,5 @@
-import {
-  type ApprovalActor,
-  actionByKey,
-  type GroupFacts,
-  isEligible,
-  summarizePayload,
-} from '@dw/core';
+import { actionByKey, summarizePayload } from '@dw/connectors';
+import { type ApprovalActor, type GroupFacts, isEligible } from '@dw/core';
 import {
   type ApprovalRow,
   type ApprovalVia,

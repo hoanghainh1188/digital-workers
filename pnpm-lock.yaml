@@ -29,6 +29,9 @@ importers:
       '@dw/channels':
         specifier: workspace:*
         version: link:../../packages/channels
+      '@dw/connectors':
+        specifier: workspace:*
+        version: link:../../packages/connectors
       '@dw/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -81,6 +84,9 @@ importers:
       '@dw/channels':
         specifier: workspace:*
         version: link:../../packages/channels
+      '@dw/connectors':
+        specifier: workspace:*
+        version: link:../../packages/connectors
       '@dw/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -217,6 +223,15 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
 
+  packages/connectors:
+    dependencies:
+      '@dw/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4
+        version: 4.6.7
+
   packages/core:
     dependencies:
       pino:
@@ -230,6 +245,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@dw/connectors':
+        specifier: workspace:*
+        version: link:../connectors
       '@dw/core':
         specifier: workspace:*
         version: link:../core
