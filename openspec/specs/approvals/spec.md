@@ -106,7 +106,7 @@ Người duyệt SHALL sửa được nội dung hành động trên web trướ
 - **THEN** API trả 409 cho biết bản sửa cần Owner hoặc Admin duyệt, `Approval` vẫn chờ
 
 ### Requirement: Thực hiện sau khi duyệt
-Khi `Approval` đủ đồng ý, hệ thống SHALL thực hiện đúng một lần nội dung đã duyệt mà không gọi lại mô hình, kiểm lại trước khi làm rằng worker vẫn Thử việc hoặc Chính thức, rồi chuyển `Task` sang Xong và báo người giao việc bằng câu cố định. Thực hiện lỗi MUST chuyển `Task` sang Lỗi, báo người giao việc và MUST NOT tự thực hiện lại.
+Khi `Approval` đủ đồng ý, hệ thống SHALL thực hiện đúng một lần nội dung đã duyệt mà không gọi lại mô hình, kiểm lại trước khi làm rằng worker vẫn Thử việc hoặc Chính thức và, với hành động connector, worker vẫn có `WorkerGrant` đủ mức trên đúng file và kết nối còn hoạt động; rồi chuyển `Task` sang Xong và báo người giao việc bằng câu cố định. Thực hiện lỗi MUST chuyển `Task` sang Lỗi, báo người giao việc và MUST NOT tự thực hiện lại.
 
 #### Scenario: Duyệt xong
 - **WHEN** người quản lý Đồng ý `Approval` gửi tin thử
@@ -115,6 +115,14 @@ Khi `Approval` đủ đồng ý, hệ thống SHALL thực hiện đúng một l
 #### Scenario: Thực hiện lỗi
 - **WHEN** hành động đã duyệt báo lỗi khi thực hiện
 - **THEN** `Task` Lỗi, người giao việc nhận câu báo lỗi và hành động không được thực hiện lại
+
+#### Scenario: Quyền bị thu hồi trước khi duyệt xong
+- **WHEN** `Approval` ghi Sheets được đồng ý sau khi Admin hạ quyền của worker trên file đó xuống `read`
+- **THEN** không có gì được ghi, `Approval` Lỗi, `Task` Lỗi với lý do lỗi quyền và người giao việc nhận câu báo lỗi quyền
+
+#### Scenario: Kết nối bị gỡ trước khi duyệt xong
+- **WHEN** `Approval` ghi Sheets được đồng ý sau khi Owner gỡ kết nối Google Sheets
+- **THEN** không có gì được ghi và `Task` Lỗi với lý do lỗi quyền
 
 ### Requirement: Nhắc sau 24 giờ
 `Approval` chưa đủ đồng ý sau 24 giờ SHALL được nhắc lại **một lần** cho các nhóm người duyệt chưa quyết, qua đúng đường đã báo lần đầu. Giờ tính theo đồng hồ cơ sở dữ liệu; hạn 24 / 72 giờ cố định cho mọi worker.
