@@ -26,7 +26,7 @@
 
 ### D1. Route và bố cục: giống hộp duyệt việc
 
-`/reviews` (danh sách + chi tiết `Review` đầu tiên khi màn rộng) và `/reviews/$id`. Màn ≥ 1100px hai cột (danh sách 24rem + chi tiết); hẹp hơn một cột, chi tiết dưới danh sách như `approvals`. Tab **Đang chờ** / **Đã xử lý** là search param `?tab=done`, lọc loại `?kind=` (URL là trạng thái). Đã xử lý = `approved`, `rejected`, `superseded`: API chưa có bộ lọc gộp, nên web gọi `GET /api/reviews` không lọc trạng thái và bỏ dòng `pending` ở client (trang 50 dòng đủ cho SME; `total` > 50 thì có nút "Xem thêm" dùng `offset`).
+`/reviews` (danh sách + chi tiết `Review` đầu tiên khi màn rộng) và `/reviews/$id`. Màn ≥ 1100px hai cột (danh sách 24rem + chi tiết); hẹp hơn một cột, chi tiết dưới danh sách như `approvals`. Tab **Đang chờ** / **Đã xử lý** là search param `?tab=done`, lọc loại `?kind=` (URL là trạng thái). Đã xử lý gọi `GET /api/reviews?status=decided` (D3): `approved`, `rejected`, `superseded`, quyết gần nhất ở trên; `total` > 50 thì có nút "Xem thêm" dùng `offset`.
 
 **Đã cân nhắc:** trang chi tiết riêng không có danh sách — mất ngữ cảnh khi duyệt nhiều việc liên tiếp; hộp duyệt việc đã dạy người dùng bố cục hai cột.
 
@@ -34,13 +34,18 @@
 
 `RULE_TEXTS`, `SEVERITY_TEXTS`, `REVIEW_KIND_TEXTS`, `REVIEW_API_TEXTS` import thẳng từ `@dw/core/review` — cùng một nguồn với email và câu lỗi API, không chép lại. Câu riêng của màn (tiêu đề, nút, khối điều kiện, trạng thái trống) ở `apps/web/src/i18n/reviews.vi.ts` nối vào `vi.ts`. Phát hiện `excess_grant` ghép câu "có: {level} · mô tả cần: {expected}" từ `params` bằng nhãn mức quyền sẵn có của connector.
 
+`excerpt`, tên kỹ năng, tên worker, tên tài nguyên là chữ từ nội dung có thể độc hại (câu lừa AI, thẻ giả `<system>`): luôn render là text node React (`excerpt` trong `<code>`), không qua markdown hay HTML, không biến link thành thẻ bấm được; tên bọc `<bdi>` để ký tự đổi hướng không đảo chữ xung quanh.
+
 **Đã cân nhắc:** API trả sẵn `text` cho mỗi phát hiện — thêm dữ liệu lặp ở mọi phản hồi trong khi web đã có gói core.
 
-### D3. Dữ liệu hiển thị thêm ở API
+### D3. Dữ liệu hiển thị thêm ở API và bộ lọc `decided`
 
 - `GET /api/reviews/:id` thêm: `worker: { id, name, avatarColor } | null`, `skill: { id, title } | null`, `resource: { id, title, connector } | null`, `requestedBy: { id, name }`, `decidedBy: { id, name } | null`, `history: [{ action, actor: { id, name } | null, at }]`.
 - `history` đọc `audit_events` có `target_id = review.id` và `action` ∈ `review.created`, `review.approved` (kèm chế độ nhanh / đầy đủ trong dữ liệu sự kiện), `review.rejected`, `review.rescanned`, `review.superseded`, sắp theo thời gian, tối đa 50 dòng. Truy vấn trong `withCompany` (RLS + `company_id`), tên nối `members` cùng công ty. Không thêm dòng "mở chi tiết" (`review_views` là điều kiện duyệt, không phải nhật ký).
-- Danh sách thêm `resource: { id, title, connector } | null`. `status=pending` sắp `risk` cao → thấp (theo `riskRank`), rồi `created_at` tăng dần; trạng thái khác giữ mới nhất trước.
+- Danh sách thêm `resource: { id, title, connector } | null`. `status=pending` sắp `risk` cao → thấp (theo `riskRank`), rồi `created_at` tăng dần.
+- Bộ lọc mới `status=decided` = `approved | rejected | superseded`, sắp `coalesce(decided_at, updated_at)` giảm dần (`superseded` không ghi `decided_at`, dùng lúc chuyển trạng thái). Các trạng thái đơn lẻ và không lọc giữ mới nhất trước. Không migration.
+
+**Đã cân nhắc (D1 / D3):** gọi danh sách không lọc rồi bỏ `pending` ở client — sắp theo ngày tạo (sai thứ tự "quyết gần nhất") và công ty có > 50 `Review` đang chờ sẽ thấy trang đầu trống (review PR #90).
 - Cảnh báo thêm `resolvedBy: { id, name } | null` (danh sách và phản hồi resolve).
 - Mức quyền hiện tại / xin của `grant_raise` đã có trong `subject` (`fromLevel`, `toLevel`, `connector`).
 
@@ -80,6 +85,5 @@ Thêm `['reviews', 'profile.tab.reviews']` vào danh sách tab của `pages/work
 
 ## Risks / Trade-offs
 
-- [Đã xử lý lấy 50 dòng không lọc rồi bỏ `pending` ở client] → công ty có nhiều `Review` đang chờ sẽ thấy ít dòng đã xử lý hơn mỗi trang. Giảm: nút "Xem thêm"; thêm `status=decided` ở API nếu khách thật thấy chậm.
 - [Tick đã đọc mất khi tải lại trang] → chấp nhận (change 11 D6): danh sách ngắn, an toàn hơn giữ tick qua lần quét khác.
 - [Nhật ký đọc `audit_events`] → bảng chỉ có chỉ mục `(company_id, created_at)`; lọc thêm `target_id` quét các dòng của một công ty. Với SME (vài chục nghìn dòng / công ty) chấp nhận được. Đo `EXPLAIN ANALYZE` với 100k dòng ở task 1.2; trên 20 ms thì thêm migration chỉ mục `(company_id, target_id)` (chỉ thêm, đúng luật migration) trong chính change này.

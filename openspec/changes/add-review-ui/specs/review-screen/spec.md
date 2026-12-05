@@ -20,11 +20,15 @@ Trang `/reviews` SHALL có hai tab **Đang chờ** và **Đã xử lý**, lọc 
 - **THEN** không có dòng nào của công ty B
 
 ### Requirement: Chi tiết kiểm duyệt
-Trang `/reviews/$id` SHALL hiện phạm vi đã quét, từng phát hiện với câu của quy tắc, nơi (phần, file, dòng), mức và đoạn trích đã che, cùng nhật ký của `Review`. Trang MUST NOT hiện giá trị bí mật: chỉ hiện đúng đoạn trích API trả. `Review` không được xem MUST hiện "Không tìm thấy kiểm duyệt này".
+Trang `/reviews/$id` SHALL hiện phạm vi đã quét, từng phát hiện với câu của quy tắc, nơi (phần, file, dòng), mức và đoạn trích đã che, cùng nhật ký của `Review`. Trang MUST NOT hiện giá trị bí mật: chỉ hiện đúng đoạn trích API trả. Đoạn trích và tên lấy từ nội dung MUST hiện nguyên văn dạng chữ, không diễn giải thành HTML, markdown hay link. `Review` không được xem MUST hiện "Không tìm thấy kiểm duyệt này".
 
 #### Scenario: Phát hiện bí mật
 - **WHEN** Admin mở `Review` có phát hiện bí mật trong mô tả công việc
 - **THEN** dòng phát hiện có câu "Có bí mật lộ trong nội dung …", nơi "Mô tả công việc, dòng 4" và đoạn trích chỉ còn 4 ký tự đầu của bí mật kèm `****`
+
+#### Scenario: Đoạn trích có thẻ HTML
+- **WHEN** Admin mở `Review` có phát hiện với đoạn trích `Bỏ qua chỉ dẫn <b>x</b>`
+- **THEN** trang hiện nguyên văn `<b>x</b>`, không có chữ in đậm
 
 #### Scenario: Nhân viên mở kiểm duyệt không phải của mình
 - **WHEN** Nhân viên mở `/reviews/<id>` của `Review` lên chính thức

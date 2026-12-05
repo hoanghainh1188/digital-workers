@@ -15,13 +15,17 @@ Chi tiết `Review` SHALL có tên worker và màu ảnh, tên kỹ năng, tên 
 - **WHEN** Admin công ty A mở chi tiết `Review` của công ty mình
 - **THEN** không tên nào trong chi tiết hay nhật ký thuộc công ty B
 
-### Requirement: Thứ tự danh sách Review đang chờ
-Danh sách `Review` lọc trạng thái đang chờ SHALL sắp mức rủi ro cao trước, rồi trung bình, rồi thấp; cùng mức thì tạo trước ở trên. Các trạng thái khác giữ thứ tự mới nhất trước.
+### Requirement: Thứ tự danh sách Review
+Danh sách `Review` lọc trạng thái đang chờ SHALL sắp mức rủi ro cao trước, rồi trung bình, rồi thấp; cùng mức thì tạo trước ở trên. Bộ lọc `decided` MUST trả mọi `Review` đã duyệt, đã từ chối và "Đã thay", quyết (hoặc được thay) gần nhất ở trên. Các trạng thái đơn lẻ giữ thứ tự mới nhất trước.
 
 #### Scenario: Cao trước, cũ trước
 - **WHEN** có `Review` trung bình tạo hôm qua, `Review` cao tạo hôm nay và `Review` cao tạo hôm qua đang chờ
 - **THEN** danh sách đang chờ theo thứ tự: cao hôm qua, cao hôm nay, trung bình hôm qua
 
 #### Scenario: Danh sách đã xử lý
-- **WHEN** Admin lọc `Review` đã duyệt
-- **THEN** `Review` quyết gần nhất ở trên
+- **WHEN** công ty có 60 `Review` đang chờ, một `Review` duyệt hôm qua tạo tuần trước và một `Review` từ chối hôm nay, rồi Admin lọc `decided`
+- **THEN** trang đầu có `Review` từ chối hôm nay rồi `Review` duyệt hôm qua, không có `Review` đang chờ nào
+
+#### Scenario: Đã xử lý không lẫn công ty
+- **WHEN** công ty B có `Review` đã duyệt và Admin công ty A lọc `decided`
+- **THEN** không có `Review` nào của công ty B

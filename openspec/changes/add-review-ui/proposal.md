@@ -18,7 +18,7 @@ Change 11 (`add-review-and-scanner`) đã có bộ quét, `Review`, API duyệt 
 - **Nút cũ gặp kiểm duyệt**: lên chính thức, duyệt / từ chối version, giao kỹ năng và duyệt yêu cầu giao, đổi quyền connector — khi API trả 202 (đã gửi kiểm duyệt) hoặc 409 `review_required` (cần duyệt đầy đủ), web hiện câu riêng kèm link **Mở kiểm duyệt**, không hiện lỗi chung.
 - **Bổ sung nhỏ ở API** (không migration):
   - `GET /api/reviews/:id`: thêm tên worker (+ màu ảnh) / kỹ năng / tài nguyên, tên người tạo và người quyết, nhật ký từ `AuditEvent` của `Review`.
-  - `GET /api/reviews` và `GET /api/workers/:id/reviews`: thêm tên tài nguyên cho `grant_raise`; `status=pending` sắp rủi ro cao trước, rồi cũ trước.
+  - `GET /api/reviews` và `GET /api/workers/:id/reviews`: thêm tên tài nguyên cho `grant_raise`; `status=pending` sắp rủi ro cao trước, rồi cũ trước; bộ lọc mới `status=decided` (đã duyệt / từ chối / đã thay, quyết gần nhất trước).
   - `GET /api/workers/:id/alerts` và resolve: thêm tên người xử lý.
 
 ## Capabilities
@@ -27,7 +27,7 @@ Change 11 (`add-review-and-scanner`) đã có bộ quét, `Review`, API duyệt 
 - `review-screen`: màn Kiểm duyệt trên web — danh sách, chi tiết, duyệt nhanh / đầy đủ, từ chối, quét lại, vai trò chỉ xem; số chờ ở thanh bên; câu báo khi nút cũ gặp kiểm duyệt.
 
 ### Modified Capabilities
-- `reviews`: thêm requirement "Dữ liệu hiển thị của Review" (tên, nhật ký) và "Thứ tự danh sách Review đang chờ" — chỉ ADDED.
+- `reviews`: thêm requirement "Dữ liệu hiển thị của Review" (tên, nhật ký) và "Thứ tự danh sách Review" (đang chờ: cao trước, cũ trước; bộ lọc `decided`) — chỉ ADDED.
 - `worker-monitoring`: thêm requirement "Cảnh báo trên hồ sơ worker", "Đánh dấu đã xử lý trên web", "Người xử lý trong dữ liệu cảnh báo" — chỉ ADDED.
 
 ## Impact
