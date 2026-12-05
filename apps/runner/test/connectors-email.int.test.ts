@@ -436,9 +436,11 @@ describe('email connector in the runner (add-connector-email group 5)', () => {
     });
 
     it('a reply threads with In-Reply-To and References', async () => {
-      const { rt, decide } = await pending('reply-send', 'active', {
+      const { rt, decide, approval } = await pending('reply-send', 'active', {
         reply_to_message_id: `${UIDV}-4821`,
       });
+      // The card names the mail answered, read by code before the step (D8).
+      expect(approval?.proposed_payload.replyTo).toBe('don@minhphat.vn — Đặt 20 thùng');
       rt.approvalQueue.jobs.length = 0;
       await decide();
       await rt.drainApprovals();

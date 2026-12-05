@@ -64,6 +64,8 @@ export type ToolResult =
 export interface CodeFilled {
   readonly resourceTitle?: string;
   readonly account?: string;
+  /** The mail a reply answers, "<người gửi> — <tiêu đề>", looked up by code (change 10 D8). */
+  readonly replyTo?: string;
 }
 
 /** How a writing tool appears in the approval engine (change 7 catalog). */
@@ -102,6 +104,12 @@ export interface ConnectorTool<
   readonly resourceParam?: keyof P & string;
   /** Present for `draft` / `write` tools: they are actions of the approval engine. */
   readonly action?: ToolActionSpec<P>;
+  /**
+   * Lines for the approval card that only the connector can read (the mail a reply answers,
+   * change 10 D8). Run by the runtime after the grant check and outside any transaction; best
+   * effort: an error or nothing found leaves the card without them, and `run` checks again.
+   */
+  describe?(ctx: ToolContext<Client>, params: P): Promise<Pick<CodeFilled, 'replyTo'>>;
   run(ctx: ToolContext<Client>, params: P): Promise<ToolResult>;
 }
 

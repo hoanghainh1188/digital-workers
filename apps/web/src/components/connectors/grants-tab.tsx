@@ -7,7 +7,7 @@ import { Button, Spinner } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Select } from '@/components/ui/field';
-import { t, tf } from '@/i18n/t';
+import { isMessageKey, t, tf } from '@/i18n/t';
 import {
   connectorErrorMessage,
   GOOGLE_SHEETS,
@@ -19,14 +19,26 @@ import {
   useGrantMutation,
   workerGrantsQuery,
 } from '@/lib/connectors';
+import { EMAIL } from '@/lib/email-connector';
 import type { WorkerDetail } from '@/lib/workers';
 import { formatShortDate } from '@/lib/workers';
 import { panel } from './connection-card.tsx';
 
 type Worker = Pick<WorkerDetail, 'id' | 'name' | 'status'>;
 
+/** Connectors in the order the tab shows them. */
+const CONNECTOR_ORDER = [GOOGLE_SHEETS, EMAIL] as const;
+
+/** A level's name for this connector: email says "Gửi thư" where Sheets says "Ghi" (D11). */
+export function levelLabel(level: GrantLevel, connectorKey: string): string {
+  const own = `grants.level.${connectorKey}.${level}`;
+  return isMessageKey(own) ? t(own) : t(`grants.level.${level}`);
+}
+
 /** What a level lets the worker do, under its select (design D11). */
-export function levelNote(level: GrantLevel, worker: Worker): string {
+export function levelNote(level: GrantLevel, worker: Worker, connectorKey = GOOGLE_SHEETS): string {
+  const own = `grants.note.${connectorKey}.${level}`;
+  if (isMessageKey(own)) return t(own);
   if (level === 'draft') {
     return tf('grants.note.draft', { sheet: draftSheetTitle(worker.name, worker.id) });
   }
@@ -94,51 +106,94 @@ export function GrantsTab({ worker }: { worker: Worker }) {
           </div>
         )
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-muted-foreground">
-              <tr className="border-b">
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  {t('grants.file')}
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  {t('grants.level')}
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium max-[640px]:hidden">
-                  {t('grants.grantedBy')}
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium max-[640px]:hidden">
-                  {t('grants.updatedAt')}
-                </th>
-                {canManage ? (
-                  <th scope="col" className="py-2 max-[640px]:hidden">
-                    <span className="sr-only">{t('grants.revoke')}</span>
-                  </th>
-                ) : null}
-              </tr>
-            </thead>
-            <tbody>
-              {data.grants.map((grant) => (
-                <GrantRow
-                  key={grant.resourceId}
-                  grant={grant}
-                  worker={worker}
-                  canManage={canManage}
-                  busy={mutation.isPending}
-                  onLevel={(level) =>
-                    mutation.mutate({ kind: 'set', resourceId: grant.resourceId, level })
-                  }
-                  onRevoke={() => mutation.mutate({ kind: 'revoke', resourceId: grant.resourceId })}
-                />
-              ))}
-            </tbody>
-          </table>
+        <div className="grid gap-5">
+          {CONNECTOR_ORDER.map((connectorKey) => {
+            const grants = data.grants.filter((grant) => grant.connectorKey === connectorKey);
+            if (grants.length === 0) return null;
+            return (
+              <GrantGroup
+                key={connectorKey}
+                connectorKey={connectorKey}
+                grants={grants}
+                worker={worker}
+                canManage={canManage}
+                busy={mutation.isPending}
+                onLevel={(resourceId, level) => mutation.mutate({ kind: 'set', resourceId, level })}
+                onRevoke={(resourceId) => mutation.mutate({ kind: 'revoke', resourceId })}
+              />
+            );
+          })}
         </div>
       )}
 
       {adding ? (
         <AddGrantDialog worker={worker} grants={data.grants} onClose={() => setAdding(false)} />
       ) : null}
+    </section>
+  );
+}
+
+function GrantGroup({
+  connectorKey,
+  grants,
+  worker,
+  canManage,
+  busy,
+  onLevel,
+  onRevoke,
+}: {
+  connectorKey: string;
+  grants: readonly GrantView[];
+  worker: Worker;
+  canManage: boolean;
+  busy: boolean;
+  onLevel: (resourceId: string, level: GrantLevel) => void;
+  onRevoke: (resourceId: string) => void;
+}) {
+  const headingId = `grants-${connectorKey}`;
+  return (
+    <section aria-labelledby={headingId}>
+      <h3 id={headingId} className="mb-1 text-sm font-semibold">
+        {t(`grants.group.${connectorKey}` as 'grants.group.email')}
+      </h3>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-left text-xs text-muted-foreground">
+            <tr className="border-b">
+              <th scope="col" className="py-2 pr-3 font-medium">
+                {t(`grants.resource.${connectorKey}` as 'grants.resource.email')}
+              </th>
+              <th scope="col" className="py-2 pr-3 font-medium">
+                {t('grants.level')}
+              </th>
+              <th scope="col" className="py-2 pr-3 font-medium max-[640px]:hidden">
+                {t('grants.grantedBy')}
+              </th>
+              <th scope="col" className="py-2 pr-3 font-medium max-[640px]:hidden">
+                {t('grants.updatedAt')}
+              </th>
+              {canManage ? (
+                <th scope="col" className="py-2 max-[640px]:hidden">
+                  <span className="sr-only">{t('grants.revoke')}</span>
+                </th>
+              ) : null}
+            </tr>
+          </thead>
+          <tbody>
+            {grants.map((grant) => (
+              <GrantRow
+                key={grant.resourceId}
+                grant={grant}
+                worker={worker}
+                canManage={canManage}
+                busy={busy}
+                onLevel={(level) => onLevel(grant.resourceId, level)}
+                onRevoke={() => onRevoke(grant.resourceId)}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -180,7 +235,7 @@ function GrantRow({
             >
               {GRANT_LEVELS.map((level) => (
                 <option key={level} value={level}>
-                  {t(`grants.level.${level}`)}
+                  {levelLabel(level, grant.connectorKey)}
                 </option>
               ))}
             </Select>
@@ -192,7 +247,7 @@ function GrantRow({
                   : 'text-xs text-muted-foreground'
               }
             >
-              {levelNote(grant.level, worker)}
+              {levelNote(grant.level, worker, grant.connectorKey)}
             </small>
             <Button
               type="button"
@@ -206,7 +261,7 @@ function GrantRow({
             </Button>
           </div>
         ) : (
-          t(`grants.level.${grant.level}`)
+          levelLabel(grant.level, grant.connectorKey)
         )}
       </td>
       <td className="py-3 pr-3 text-muted-foreground max-[640px]:hidden">
@@ -241,12 +296,32 @@ function AddGrantDialog({
   grants: readonly GrantView[];
   onClose: () => void;
 }) {
-  const resources = useQuery(resourcesQuery(GOOGLE_SHEETS));
-  const offered = grantableResources(resources.data?.resources ?? [], grants);
+  const sheets = useQuery(resourcesQuery(GOOGLE_SHEETS));
+  const email = useQuery(resourcesQuery(EMAIL));
+  const resources = {
+    isPending: sheets.isPending || email.isPending,
+    isError: sheets.isError || email.isError,
+    error: sheets.error ?? email.error,
+    data:
+      sheets.data && email.data
+        ? { resources: [...sheets.data.resources, ...email.data.resources] }
+        : undefined,
+  };
+  const groups = [
+    {
+      connectorKey: GOOGLE_SHEETS,
+      offered: grantableResources(sheets.data?.resources ?? [], grants),
+    },
+    { connectorKey: EMAIL, offered: grantableResources(email.data?.resources ?? [], grants) },
+  ].filter((group) => group.offered.length > 0);
+  const offered = groups.flatMap((group) => group.offered);
   const [resourceId, setResourceId] = useState('');
   const [level, setLevel] = useState<GrantLevel>('read');
   const mutation = useGrantMutation(worker.id);
   const chosen = resourceId || offered[0]?.id || '';
+  const chosenKey =
+    groups.find((group) => group.offered.some((resource) => resource.id === chosen))
+      ?.connectorKey ?? GOOGLE_SHEETS;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -274,22 +349,33 @@ function AddGrantDialog({
         <p className="text-sm">{tf('grants.dialog.none', { worker: worker.name })}</p>
       ) : (
         <form onSubmit={submit} className="grid gap-3.5" aria-busy={mutation.isPending}>
-          <Field id="grant-file" label={t('grants.dialog.file')}>
+          <Field id="grant-file" label={t('grants.dialog.resource')}>
             {(control) => (
               <Select
                 {...control}
                 value={chosen}
                 onChange={(event) => setResourceId(event.target.value)}
               >
-                {offered.map((resource) => (
-                  <option key={resource.id} value={resource.id}>
-                    {resource.title}
-                  </option>
+                {groups.map((group) => (
+                  <optgroup
+                    key={group.connectorKey}
+                    label={t(`grants.group.${group.connectorKey}` as 'grants.group.email')}
+                  >
+                    {group.offered.map((resource) => (
+                      <option key={resource.id} value={resource.id}>
+                        {resource.title}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </Select>
             )}
           </Field>
-          <Field id="grant-level" label={t('grants.dialog.level')} hint={levelNote(level, worker)}>
+          <Field
+            id="grant-level"
+            label={t('grants.dialog.level')}
+            hint={levelNote(level, worker, chosenKey)}
+          >
             {(control) => (
               <Select
                 {...control}
@@ -298,7 +384,7 @@ function AddGrantDialog({
               >
                 {GRANT_LEVELS.map((value) => (
                   <option key={value} value={value}>
-                    {t(`grants.level.${value}`)}
+                    {levelLabel(value, chosenKey)}
                   </option>
                 ))}
               </Select>

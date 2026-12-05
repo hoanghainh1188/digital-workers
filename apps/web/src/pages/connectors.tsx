@@ -3,15 +3,23 @@ import { useQuery } from '@tanstack/react-query';
 import type { SignedInMe } from '@/components/app/app-shell';
 import { PageHeader } from '@/components/app/page-header';
 import { ConnectionCard } from '@/components/connectors/connection-card';
+import { EmailCard } from '@/components/connectors/email-card';
 import { FilesPanel } from '@/components/connectors/files-panel';
+import { FiltersPanel } from '@/components/connectors/filters-panel';
 import { Callout } from '@/components/ui/callout';
 import { t } from '@/i18n/t';
-import { connectorErrorMessage, connectorsQuery, GOOGLE_SHEETS } from '@/lib/connectors';
+import {
+  type ConnectorView,
+  connectorErrorMessage,
+  connectorsQuery,
+  GOOGLE_SHEETS,
+} from '@/lib/connectors';
+import { EMAIL } from '@/lib/email-connector';
 
 /**
- * Connector page (change add-connector-google-sheets D11): Owner and Admin connect Google
- * Sheets and add the files workers may use. Anyone else gets a "no permission" page; the API
- * answers them 403 as well.
+ * Connector page (change add-connector-google-sheets D11, add-connector-email D11): Owner and
+ * Admin connect each connector and add the files / mail filters workers may use. Anyone else
+ * gets a "no permission" page; the API answers them 403 as well.
  */
 export function ConnectorsPage({ me }: { me: SignedInMe }) {
   const allowed = can(me.member.role, 'connector.manage') !== false;
@@ -43,12 +51,32 @@ function Connectors() {
       </Callout>
     );
   }
-  const sheets = data.connectors.find((connector) => connector.key === GOOGLE_SHEETS);
-  if (!sheets) return null;
   return (
     <div className="grid gap-5">
-      <ConnectionCard connector={sheets} />
-      {sheets.connection ? <FilesPanel connector={sheets} /> : null}
+      {data.connectors.map((connector) => (
+        <ConnectorSection key={connector.key} connector={connector} />
+      ))}
     </div>
   );
+}
+
+/** One connector's card and, once connected, its resources (files or mail filters). */
+function ConnectorSection({ connector }: { connector: ConnectorView }) {
+  if (connector.key === GOOGLE_SHEETS) {
+    return (
+      <>
+        <ConnectionCard connector={connector} />
+        {connector.connection ? <FilesPanel connector={connector} /> : null}
+      </>
+    );
+  }
+  if (connector.key === EMAIL) {
+    return (
+      <>
+        <EmailCard connector={connector} />
+        {connector.connection ? <FiltersPanel /> : null}
+      </>
+    );
+  }
+  return null;
 }

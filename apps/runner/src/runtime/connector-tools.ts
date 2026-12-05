@@ -2,6 +2,7 @@ import {
   type AnyConnector,
   type AnyConnectorTool,
   actionByKey,
+  type CodeFilled,
   connectorActionKey,
   connectorTool,
   grantLevels,
@@ -149,10 +150,78 @@ export type ConnectorPlan =
       readonly onAuthFailed: () => Promise<void>;
     };
 
+type Allowed = Extract<ConnectorCheck, { kind: 'allowed' }>;
+type WorkerRef = { readonly id: string; readonly name: string };
+
+/** What a tool runs against, built only after the grant check (D6, D9). */
+function contextFor(
+  runtime: ConnectorRuntime,
+  worker: WorkerRef,
+  check: Allowed,
+  signal: AbortSignal,
+): ToolContext | null {
+  const creds = openCredentials(check.connector, runtime.open, check.connection);
+  if (!creds) return null;
+  return {
+    worker,
+    resource: check.resource,
+    level: check.level,
+    files: check.files,
+    client: runtime.connect(check.connector, creds),
+    signal,
+  };
+}
+
+/** How long the approval card's lookup may take before the card goes without it. */
+export const DESCRIBE_TIMEOUT_MS = 15_000;
+
+/**
+ * Before a step's transaction (change 10 D8): the lines only a connector can read for the
+ * approval card (the mail a reply answers). Each call is checked like pass 1 in a short
+ * transaction of its own; the lookup itself runs outside it. Best effort: a denied call, a
+ * connection to check, or any error just leaves the card without the line.
+ */
+export async function describeConnectorCalls(
+  withTx: <T>(work: (tx: CompanyTx) => Promise<T>) => Promise<T>,
+  runtime: ConnectorRuntime,
+  worker: WorkerRef,
+  calls: readonly {
+    readonly toolCallId: string;
+    readonly toolName: string;
+    readonly input: unknown;
+  }[],
+  signal: AbortSignal,
+): Promise<ReadonlyMap<string, Pick<CodeFilled, 'replyTo'>>> {
+  const described = new Map<string, Pick<CodeFilled, 'replyTo'>>();
+  for (const call of calls) {
+    const tool = connectorTool(call.toolName)?.tool;
+    if (!tool?.describe || !tool.action) continue;
+    const check = await withTx((tx) =>
+      checkConnectorCall(tx, worker.id, call.toolName, call.input),
+    );
+    if (check.kind !== 'allowed' || check.connection.status === 'needs_check') continue;
+    const ctx = contextFor(
+      runtime,
+      worker,
+      check,
+      AbortSignal.any([signal, AbortSignal.timeout(DESCRIBE_TIMEOUT_MS)]),
+    );
+    if (!ctx) continue;
+    try {
+      described.set(call.toolCallId, await tool.describe(ctx, check.params));
+    } catch {
+      // Nothing for the card; the action checks the mail again when it runs.
+    }
+  }
+  return described;
+}
+
 export function planConnectorCall(
   runtime: ConnectorRuntime,
-  worker: { readonly id: string; readonly name: string },
-  check: Extract<ConnectorCheck, { kind: 'allowed' }>,
+  worker: WorkerRef,
+  check: Allowed,
+  /** From `describeConnectorCalls`: code-filled lines for the approval card. */
+  described: Pick<CodeFilled, 'replyTo'> = {},
 ): ConnectorPlan {
   if (check.connection.status === 'needs_check') {
     return {
@@ -160,18 +229,7 @@ export function planConnectorCall(
       output: { ok: false, text: check.connector.texts.errors.needs_check },
     };
   }
-  const context = (signal: AbortSignal): ToolContext | null => {
-    const creds = openCredentials(check.connector, runtime.open, check.connection);
-    if (!creds) return null;
-    return {
-      worker,
-      resource: check.resource,
-      level: check.level,
-      files: check.files,
-      client: runtime.connect(check.connector, creds),
-      signal,
-    };
-  };
+  const context = (signal: AbortSignal) => contextFor(runtime, worker, check, signal);
   if (!check.tool.action) {
     return {
       kind: 'read',
@@ -202,6 +260,7 @@ export function planConnectorCall(
       resourceTitle: check.resource?.title ?? '',
       // The connection's own address (mailbox), from code: shown on the approval card (D8).
       ...(account ? { account } : {}),
+      ...(described.replyTo ? { replyTo: described.replyTo } : {}),
     },
     context,
     onAuthFailed: () => runtime.onAuthFailed(check.connection.id),

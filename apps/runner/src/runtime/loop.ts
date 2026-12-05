@@ -37,6 +37,7 @@ import {
   type ConnectorRuntime,
   checkConnectorCall,
   type Denial,
+  describeConnectorCalls,
   planConnectorCall,
 } from './connector-tools.ts';
 import {
@@ -250,6 +251,16 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
             readonly visibility: Visibility;
           };
       const connectors = input.connectors;
+      // Before the transaction: lines for approval cards that need the connector (D8).
+      const described = connectors
+        ? await describeConnectorCalls(
+            (work) => withCompany(deps.database, input.companyId, work),
+            connectors,
+            { id: input.workerId, name: connectors.workerName },
+            result.toolCalls,
+            deadline.signal,
+          )
+        : new Map();
       const step = await withCompany(deps.database, input.companyId, async (tx) => {
         const results: StepResult[] = [];
         // Pass 1 (D6): check every connector call of the step before anything is decided.
@@ -277,6 +288,7 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
               connectors,
               { id: input.workerId, name: connectors.workerName },
               check,
+              described.get(call.toolCallId),
             );
             if (plan.kind === 'output') {
               results.push({ call, output: plan.output });

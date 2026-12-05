@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
-import { t, tf } from '../i18n/t.ts';
+import { isMessageKey, t, tf } from '../i18n/t.ts';
 import { ApiError, api } from './api.ts';
 import { apiErrorMessage } from './form-errors.ts';
 
@@ -33,15 +33,25 @@ export interface ResourceView {
   readonly id: string;
   readonly externalId: string;
   readonly title: string;
+  /** Form resources (email filter): `{ folder, senders }`; null for links. */
+  readonly config?: unknown;
   readonly addedByName: string | null;
   readonly createdAt: string;
   readonly grantCount: number;
+}
+
+/** A choice of a form resource (email: a folder of the mailbox, with its special-use flags). */
+export interface ResourceOption {
+  readonly value: string;
+  readonly label: string;
+  readonly flags: readonly string[];
 }
 
 export interface GrantView {
   readonly resourceId: string;
   readonly connectorKey: string;
   readonly title: string;
+  readonly config?: unknown;
   readonly level: GrantLevel;
   readonly grantedByName: string | null;
   readonly updatedAt: string;
@@ -63,6 +73,15 @@ export const resourcesQuery = (key: string) =>
   queryOptions({
     queryKey: ['connectors', key, 'resources'],
     queryFn: () => api<{ resources: ResourceView[] }>(`${connectorPath(key)}/resources`),
+  });
+
+export const resourceOptionsQuery = (key: string) =>
+  queryOptions({
+    queryKey: ['connectors', key, 'resource-options'],
+    queryFn: () => api<{ options: ResourceOption[] }>(`${connectorPath(key)}/resource-options`),
+    // Folders of a mailbox: read on demand, fresh each time the dialog opens.
+    staleTime: 0,
+    retry: false,
   });
 
 export const workerGrantsQuery = (workerId: string) =>
@@ -100,12 +119,16 @@ export function useResourceMutation(key: string) {
     mutationFn: (
       input:
         | { readonly kind: 'add'; readonly link: string }
+        | { readonly kind: 'addForm'; readonly name: string; readonly config: unknown }
         | { readonly kind: 'remove'; readonly id: string },
     ) =>
-      input.kind === 'add'
+      input.kind === 'add' || input.kind === 'addForm'
         ? api<ResourceView>(`${connectorPath(key)}/resources`, {
             method: 'POST',
-            body: { link: input.link },
+            body:
+              input.kind === 'add'
+                ? { link: input.link }
+                : { name: input.name, config: input.config },
           })
         : api(`${connectorPath(key)}/resources/${encodeURIComponent(input.id)}`, {
             method: 'DELETE',
@@ -158,12 +181,22 @@ export function grantableResources(
  * One sentence for a failed connector call. The API's own sentences are not sent back to the
  * page (`ApiError` keeps the code); the not-shared one is rebuilt with the email it names.
  */
-export function connectorErrorMessage(error: unknown): string {
+export function connectorErrorMessage(error: unknown, connectorKey = GOOGLE_SHEETS): string {
+  // A connector's own sentence first (email: "Máy chủ thư …"), then the shared ones.
+  if (error instanceof ApiError) {
+    const own = `connectors.${connectorKey}.error.${error.code}`;
+    if (isMessageKey(own)) return t(own);
+  }
   if (error instanceof ApiError && error.code === 'NOT_SHARED') {
     const email = sharedWith(error.info);
     if (email) return tf('connectors.error.notShared', { email });
   }
-  if (error instanceof ApiError && error.code === 'VALIDATION_ERROR' && error.details.length) {
+  if (
+    connectorKey === GOOGLE_SHEETS &&
+    error instanceof ApiError &&
+    error.code === 'VALIDATION_ERROR' &&
+    error.details.length
+  ) {
     const fields = keyFields(error.details.map((issue) => issue.path));
     return fields.length
       ? tf('connectors.error.badKey', { fields: fields.join(', ') })

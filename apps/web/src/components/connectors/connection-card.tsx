@@ -23,7 +23,7 @@ const STEPS = [
   ['connectors.step3.title', 'connectors.step3.body'],
 ] as const;
 
-const checkedTime = new Intl.DateTimeFormat('vi-VN', {
+export const checkedTime = new Intl.DateTimeFormat('vi-VN', {
   hour: '2-digit',
   minute: '2-digit',
   day: '2-digit',

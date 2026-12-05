@@ -151,6 +151,7 @@ ToolActionSpec += { editable?: readonly (keyof P)[] }        // adapter chuyển
 
 - `summarize` (≤ 600 ký tự, Telegram / danh sách): "Gửi email từ banhang@congty.vn · Tới: a@x.vn, b@y.vn (ngoài congty.vn) · Cc: … · Tiêu đề: … · <200 ký tự đầu nội dung>…" + câu "Xem đủ nội dung trên hộp duyệt" khi bị cắt. Trả lời thư thì thêm "Trả lời thư của <người gửi> — <tiêu đề>".
 - Hộp duyệt web: hành động email hiện **từng trường** (Từ, Tới, Cc, Tiêu đề, Nội dung đầy đủ trong khối chữ thuần giữ xuống dòng) thay cho tóm tắt chữ — chỉnh `ApprovalDetail` để dùng `PayloadView` khi hành động có `editable` khác rỗng; người nhận ngoài tên miền có nhãn "ngoài <tên miền>" (so tên miền sau `@` với tên miền của địa chỉ hộp thư, viết thường).
+- "Trả lời thư của <người gửi> — <tiêu đề>" do **code** điền vào payload (`replyTo`, như `account`), không lấy từ mô hình: trước transaction của bước, runtime kiểm quyền như pass 1 rồi gọi `describe` của tool — đọc thư qua đúng bộ lọc (`UIDVALIDITY`, `From`), ngoài transaction, tối đa 15 giây. Không đọc được (thư ngoài bộ lọc, lỗi, hết giờ) → thẻ ghi "Trả lời một thư trong bộ lọc"; lúc gửi vẫn kiểm lại thư (D7). Tiêu đề là dữ liệu ngoài: gộp về một dòng, cắt ngắn. Mã thư `"<UIDVALIDITY>-<UID>"` không bao giờ hiện cho người duyệt.
 - Mọi giá trị là chữ của mô hình / thư ngoài: React tự thoát; Telegram gửi chữ thuần (không `parse_mode`), như change 7.
 
 ### D9. Tệp đính kèm và giới hạn (#222, #223)
