@@ -30,6 +30,7 @@ import { createReplyThrottle } from './channels/webhook.ts';
 import { withApprovalCard } from './chat/approval-cards.ts';
 import { createChatHub } from './chat/hub.ts';
 import { type ApiConfig, googleCredentials } from './config.ts';
+import type { ConnectorDeps } from './connectors/connections.ts';
 import { emailNotifier } from './credit/notifier.ts';
 import { createLastSeenTracker } from './org/members.ts';
 import { createPlatformGuard } from './platform/guard.ts';
@@ -76,6 +77,8 @@ export type PlatformOptions = {
     /** Gap between fixed replies to one unlinked person (default 30 s; tests use 0). */
     readonly linkReplyGapMs?: number;
   };
+  /** Connector clients: tests pass fakes, so no test calls Google (design D3). */
+  readonly connectors?: Partial<Pick<ConnectorDeps, 'connect' | 'timeoutMs'>>;
 };
 
 /** Wires auth, request context, guards and services for `buildApp` (main and tests). */
@@ -160,6 +163,12 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
     approvalsConfig: {
       queue: options.approvalQueue,
       demoActions: options.demoActions ?? false,
+    },
+    connectorsConfig: {
+      secrets,
+      connect:
+        options.connectors?.connect ?? ((connector, credentials) => connector.connect(credentials)),
+      timeoutMs: options.connectors?.timeoutMs,
     },
     channelsConfig: {
       secrets,

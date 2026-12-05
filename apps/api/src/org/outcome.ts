@@ -21,7 +21,7 @@ export type Outcome<T> =
       readonly details?: unknown;
     };
 
-export type RejectedStatus = 400 | 409 | 410 | 413 | 422 | 429;
+export type RejectedStatus = 400 | 409 | 410 | 413 | 422 | 429 | 502;
 
 export const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 export const notFound: Outcome<never> = { ok: false, kind: 'not_found' };
