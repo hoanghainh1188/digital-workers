@@ -38,7 +38,7 @@ last_updated: 2026-11-28
 | 6b | — | `add-channel-telegram-ui` | 6, `channel-connect.html` (#156) | Kênh chat, tài khoản chat | ⏳ |
 | 7 | #8 | `add-approval-inbox` | 5, 6 | Hộp duyệt việc | ✅ |
 | 8 | #9 | `add-schedules` | 5 | Tab lịch trong hồ sơ worker | ✅ |
-| 9 | #10 | `add-connector-google-sheets` | 5 | Kết nối connector | ⏳ |
+| 9 | #10 | `add-connector-google-sheets` | 5 | Kết nối connector | ✅ |
 | 10 | #11 | `add-connector-email` | 9 | (dùng lại màn connector) | ⏳ |
 | 11 | #12 | `add-review-and-scanner` | 2, 3, 9 | Kiểm duyệt | ⏳ |
 | 12 | #13 | `add-channel-zalo-dm` | 6 | (dùng lại màn kết nối kênh) | ⏳ |
