@@ -73,7 +73,7 @@ Owner hoặc Admin SHALL gỡ được kết nối. Gỡ kết nối MUST xoá t
 - **THEN** API trả 403 và kết nối còn nguyên
 
 ### Requirement: File được dùng
-Owner hoặc Admin SHALL đăng ký một file của connector bằng link. Hệ thống MUST mở thử file bằng kết nối của công ty trước khi lưu; mở được thì lưu tên file, không mở được thì không lưu và báo cần làm gì. Gỡ file MUST xoá mọi quyền của worker trên file đó.
+Owner hoặc Admin SHALL đăng ký một tài nguyên của connector ("file"): bằng **link** (file Google Sheets) hoặc bằng **biểu mẫu** do connector khai báo (bộ lọc email), có thể kèm danh sách lựa chọn lấy từ kết nối (thư mục). Hệ thống MUST mở thử tài nguyên bằng kết nối của công ty trước khi lưu; mở được thì lưu, không mở được thì không lưu và báo cần làm gì. Gỡ tài nguyên MUST xoá mọi quyền của worker trên nó.
 
 #### Scenario: Thêm file đã chia sẻ
 - **WHEN** Admin dán link một file Sheets đã chia sẻ cho email service account
@@ -94,6 +94,18 @@ Owner hoặc Admin SHALL đăng ký một file của connector bằng link. Hệ
 #### Scenario: Chưa có kết nối
 - **WHEN** Admin thêm file khi công ty chưa kết nối Google Sheets
 - **THEN** API trả 409 với lỗi chưa kết nối
+
+#### Scenario: Thêm tài nguyên bằng biểu mẫu
+- **WHEN** Admin gửi biểu mẫu bộ lọc email (tên, thư mục chọn từ danh sách thư mục của hộp thư, người gửi) cho connector email
+- **THEN** hệ thống kiểm thư mục bằng kết nối của công ty rồi lưu bộ lọc với tên Admin đặt
+
+#### Scenario: Sai loại tài nguyên
+- **WHEN** Admin gửi một link tới connector email, hoặc một biểu mẫu tới connector Google Sheets
+- **THEN** API trả 400 và không gọi tới máy chủ ngoài
+
+#### Scenario: Danh sách lựa chọn của công ty khác
+- **WHEN** Trưởng phòng hoặc Nhân viên gọi API lấy danh sách thư mục của connector email
+- **THEN** API trả 403; Owner / Admin chỉ nhận thư mục từ hộp thư của chính công ty mình
 
 ### Requirement: Kiểm tra lại kết nối
 Owner hoặc Admin SHALL kiểm tra lại được kết nối. Khi Google từ chối thông tin xác thực (lúc kiểm tra hoặc lúc worker dùng), kết nối MUST chuyển sang trạng thái "cần kiểm tra"; worker gọi tool của kết nối đó nhận lỗi, không gọi tới Google cho tới khi kiểm tra lại thành công.
