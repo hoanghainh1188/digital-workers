@@ -18,6 +18,7 @@ import {
   uuidV5,
 } from '@dw/core';
 import {
+  bumpActivity,
   type CompanyTx,
   channelIdentities,
   channelLinkCodes,
@@ -306,7 +307,9 @@ async function directMessage(
 ): Promise<Dispatched> {
   const identity = await identityOf(tx, update.sender.id);
   if (!identity) {
-    // Not linked: instructions only — no content stored, no Task (FR-05-03).
+    // Not linked: instructions only — no content stored, no Task (FR-05-03). Counted for
+    // the monitor even when the reply is throttled (D12).
+    await bumpActivity(tx, channel.workerId, 'strangerMessages');
     const key = `${channel.id}:${update.sender.id}`;
     if (!mayReply(deps, key)) return done('link_throttled');
     await sendLinkInstructions(deps, tx, channel, update);
@@ -543,6 +546,7 @@ async function groupMessage(
   if (!update.addressed) return done('not_addressed');
   const identity = await identityOf(tx, update.sender.id);
   if (!identity) {
+    await bumpActivity(tx, channel.workerId, 'strangerMessages');
     const key = `${channel.id}:${update.sender.id}`;
     if (!mayReply(deps, key)) return done('link_throttled');
     await deps.channels.send(

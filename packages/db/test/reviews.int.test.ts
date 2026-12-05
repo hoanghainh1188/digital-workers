@@ -5,7 +5,10 @@ import type { Finding } from '@dw/core/review';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  activePeople,
+  addReviewNotice,
   bumpActivity,
+  claimReviewNotices,
   createDatabase,
   type Database,
   hasViewedReview,
@@ -14,7 +17,10 @@ import {
   monitorCompanies,
   pendingReviewFor,
   recordReviewView,
+  recordWorkerAlert,
   reviewById,
+  reviewNoticeCompanies,
+  reviewNotices,
   supersedeReviews,
   withCompany,
   workerActivityDaily,
@@ -31,7 +37,7 @@ import {
 } from './fixtures.ts';
 import { startTestPostgres, type TestPostgres } from './pg.ts';
 
-/** Change add-review-and-scanner tasks 2.1, 2.2. */
+/** Change add-review-and-scanner tasks 2.1, 2.2 (and the review notices of 7.1, D13). */
 
 async function dbError(promise: Promise<unknown>): Promise<string> {
   try {
@@ -289,6 +295,86 @@ describe('reviews tables (dw_app)', () => {
       await recordReviewView(tx, review.id, a.ownerMemberId);
       await recordReviewView(tx, review.id, a.ownerMemberId);
       expect(await hasViewedReview(tx, review.id, a.ownerMemberId)).toBe(true);
+    });
+  });
+
+  describe('review notices (D13) and alerts once a day (D12)', () => {
+    const reviewOf = (tenant: TenantFixture) =>
+      withCompany(app, tenant.companyId, async (tx) => {
+        const workerId = await addWorker(app, tenant, { status: 'probation' });
+        return insertReview(tx, {
+          kind: 'promotion',
+          workerId,
+          scannerVersion: 1,
+          findings: [finding],
+          risk: 'medium',
+          requestedByMemberId: tenant.ownerMemberId,
+        });
+      });
+
+    it("a notice is claimed once; company B never sees A's; dw_app cannot delete it", async () => {
+      const review = await reviewOf(a);
+      await withCompany(app, a.companyId, (tx) => addReviewNotice(tx, review.id, 'requested'));
+      expect(await reviewNoticeCompanies(app)).toContain(a.companyId);
+      expect(await withCompany(app, b.companyId, (tx) => tx.select().from(reviewNotices))).toEqual(
+        [],
+      );
+      expect(await withCompany(app, b.companyId, (tx) => claimReviewNotices(tx, 10))).toEqual([]);
+
+      const first = await withCompany(app, a.companyId, (tx) => claimReviewNotices(tx, 10));
+      expect(first).toEqual([expect.objectContaining({ reviewId: review.id, kind: 'requested' })]);
+      expect(await withCompany(app, a.companyId, (tx) => claimReviewNotices(tx, 10))).toEqual([]);
+      expect(await reviewNoticeCompanies(app)).not.toContain(a.companyId);
+
+      // Company B cannot write a notice for A's review (composite key + RLS).
+      const foreign = withCompany(app, b.companyId, (tx) =>
+        addReviewNotice(tx, review.id, 'decided'),
+      );
+      expect(await dbError(foreign)).toMatch(/foreign key|row-level security/);
+      const { rows } = await app.pool.query(
+        `select has_table_privilege('dw_app', 'review_notices', 'DELETE') as del,
+                has_function_privilege('public', 'app.review_notice_companies()', 'execute') as pub`,
+      );
+      expect(rows[0]).toEqual({ del: false, pub: false });
+    });
+
+    it('activePeople: Owners and Admins plus the manager, each once', async () => {
+      const admin = await addMember(app, a, 'admin');
+      // One manager per department: a member stands in as the worker's manager.
+      const manager = await addMember(app, a, 'member');
+      const people = await withCompany(app, a.companyId, (tx) =>
+        activePeople(tx, ['owner', 'admin'], manager),
+      );
+      const ids = people.map((person) => person.id);
+      expect(ids).toEqual(expect.arrayContaining([a.ownerMemberId, admin, manager]));
+      expect(new Set(ids).size).toBe(ids.length);
+      // The manager being an Admin gives one row, not two.
+      const once = await withCompany(app, a.companyId, (tx) =>
+        activePeople(tx, ['owner', 'admin'], admin),
+      );
+      expect(once.filter((person) => person.id === admin)).toHaveLength(1);
+    });
+
+    it("recordWorkerAlert: one per worker, kind and day; B cannot see A's", async () => {
+      const workerId = await addWorker(app, a, { status: 'active' });
+      const alert = { workerId, kind: 'stranger_messages' as const, day: '2026-12-05' };
+      const first = await withCompany(app, a.companyId, (tx) =>
+        recordWorkerAlert(tx, { ...alert, metrics: { messages: 25 } }),
+      );
+      expect(first).toMatchObject({ kind: 'stranger_messages', metrics: { messages: 25 } });
+      const again = await withCompany(app, a.companyId, (tx) =>
+        recordWorkerAlert(tx, { ...alert, metrics: { messages: 30 } }),
+      );
+      expect(again).toBeNull();
+      const next = await withCompany(app, a.companyId, (tx) =>
+        recordWorkerAlert(tx, { ...alert, day: '2026-12-06', metrics: { messages: 21 } }),
+      );
+      expect(next).not.toBeNull();
+      expect(
+        await withCompany(app, b.companyId, (tx) =>
+          tx.select().from(workerAlerts).where(sql`${workerAlerts.workerId} = ${workerId}`),
+        ),
+      ).toEqual([]);
     });
   });
 });

@@ -1,4 +1,6 @@
+import { formatVnd } from '../approvals/money.ts';
 import type { ReviewKind } from './decision.ts';
+import { type AlertMetrics, MONITOR_THRESHOLDS, type WorkerAlertKind } from './monitor.ts';
 import type { RuleId, Severity } from './rules.ts';
 
 /** Vietnamese sentences of the review feature (change add-review-and-scanner D3). */
@@ -48,3 +50,52 @@ export const REVIEW_API_TEXTS = {
   /** Stored as the reason when the old "Từ chối" button of a skill request is used. */
   assignmentRejected: 'Owner / Admin đã từ chối yêu cầu giao kỹ năng.',
 } as const;
+
+// ── Post-official monitor (D12) ─────────────────────────────────────────────
+
+export const ALERT_KIND_TEXTS: Readonly<Record<WorkerAlertKind, string>> = {
+  cost_spike: 'Chi phí ngày tăng vọt',
+  repeated_failures: 'Lỗi lặp lại',
+  connector_denials: 'Gọi connector bất thường: bị chặn vì vượt quyền',
+  connector_volume: 'Gọi connector bất thường: số lần gọi',
+  stranger_messages: 'Người lạ nhắn bot',
+};
+
+/** Short names of a Task's stop reason in an alert; an unknown code shows as is. */
+const STOP_REASON_LABELS: Readonly<Record<string, string>> = {
+  error: 'lỗi',
+  runner_lost: 'mất tiến trình chạy',
+  max_steps: 'quá số bước',
+  max_seconds: 'quá thời gian',
+  max_charge: 'quá chi phí một việc',
+  credit_exhausted: 'hết credit',
+  budget_exhausted: 'hết ngân sách tháng',
+  permission_denied: 'thiếu quyền dữ liệu',
+  no_access: 'không có quyền dùng worker',
+  worker_unavailable: 'worker không sẵn sàng',
+};
+
+const num = (value: unknown) => (typeof value === 'number' ? value : 0);
+const vnd = (value: unknown) => formatVnd(num(value));
+
+/** One sentence of an alert, from its numbers only (spec worker-monitoring). */
+export function alertSentence(kind: WorkerAlertKind, metrics: AlertMetrics): string {
+  switch (kind) {
+    case 'cost_spike':
+      return metrics.basis === 'budget'
+        ? `Hôm nay đã tiêu ${vnd(metrics.todayVnd)}, từ ${MONITOR_THRESHOLDS.costBudgetPercent}% ngân sách tháng ${vnd(metrics.budgetVnd)} trở lên.`
+        : `Hôm nay đã tiêu ${vnd(metrics.todayVnd)}, trung bình 7 ngày trước ${vnd(metrics.averageVnd)} mỗi ngày.`;
+    case 'repeated_failures': {
+      const reasons = Array.isArray(metrics.reasons)
+        ? metrics.reasons.map((code) => STOP_REASON_LABELS[code] ?? code).join(', ')
+        : '';
+      return `${num(metrics.tasks)} việc kết thúc Lỗi hoặc Dừng trong ${MONITOR_THRESHOLDS.failureWindowMinutes} phút${reasons ? ` (${reasons})` : ''}.`;
+    }
+    case 'connector_denials':
+      return `${num(metrics.denials)} lần bị chặn vì vượt quyền connector hôm nay.`;
+    case 'connector_volume':
+      return `${num(metrics.calls)} lần gọi connector hôm nay, trung bình 7 ngày trước ${num(metrics.averageCalls)} lần mỗi ngày.`;
+    case 'stranger_messages':
+      return `${num(metrics.messages)} tin từ tài khoản chưa ghép hôm nay.`;
+  }
+}

@@ -7,6 +7,7 @@ import {
   type RiskLevel,
 } from '@dw/core';
 import {
+  addReviewNotice,
   type CompanyTx,
   decideReview,
   hasViewedReview,
@@ -101,7 +102,16 @@ export async function openReview(
     requestedByMemberId: actor.memberId,
   });
   await auditReview(tx, actor.memberId, 'review.created', review);
+  // Owners / Admins hear of a review a manager or member asked for (D13); sent after commit.
+  if (!isDecider(actor)) await addReviewNotice(tx, review.id, 'requested');
   return review;
+}
+
+/** The requester hears of a decision someone else made (D13); sent after commit. */
+async function noticeDecided(tx: CompanyTx, actor: FreshActor, decided: ReviewRow) {
+  if (decided.requestedByMemberId !== actor.memberId) {
+    await addReviewNotice(tx, decided.id, 'decided');
+  }
 }
 
 /** The subject changed (D8): pending reviews become "Đã thay", each audited. */
@@ -235,6 +245,7 @@ async function approveChecked(
   if (!applied.ok) return applied;
   await auditReview(tx, actor.memberId, 'review.approved', decided, [`mode:${check.mode}`]);
   await closeLegacy(tx, decided, 'approved', actor.memberId);
+  await noticeDecided(tx, actor, decided);
   return ok(decided);
 }
 
@@ -317,6 +328,7 @@ export async function rejectLocked(
   if (!undone.ok) return undone;
   await auditReview(tx, actor.memberId, 'review.rejected', decided);
   await closeLegacy(tx, decided, 'returned', actor.memberId, reason);
+  await noticeDecided(tx, actor, decided);
   return ok(decided);
 }
 

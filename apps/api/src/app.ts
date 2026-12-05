@@ -20,6 +20,7 @@ import { registerReviewRoutes } from './routes/reviews.ts';
 import { registerScheduleRoutes } from './routes/schedules.ts';
 import { registerSkillRoutes } from './routes/skills.ts';
 import { registerTenancyRoutes, type TenancyRouteDeps } from './routes/tenancy.ts';
+import { registerWorkerAlertRoutes } from './routes/worker-alerts.ts';
 import { registerWorkerRoutes } from './routes/workers.ts';
 import { type ContextResolver, registerRequestContext } from './tenancy/index.ts';
 
@@ -66,6 +67,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerWorkerRoutes(app, deps.platform);
     registerSkillRoutes(app, deps.platform);
     registerReviewRoutes(app, deps.platform);
+    registerWorkerAlertRoutes(app, deps.platform);
     registerCreditRoutes(app, deps.platform);
     registerPlatformRoutes(app, deps.platform);
     registerChatRoutes(app, deps.platform);

@@ -10,6 +10,7 @@ import {
 } from '@dw/core';
 import { CONNECTOR_TEXTS } from '@dw/core/connectors';
 import {
+  bumpActivity,
   type CompanyTx,
   type Database,
   type EffectiveSkill,
@@ -294,7 +295,10 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
               results.push({ call, output: plan.output });
               continue;
             }
+            // Passed the grant check and really runs (not a `needs_check` connection):
+            // counted for the monitor (D12).
             if (plan.kind === 'read') {
+              await bumpActivity(tx, input.workerId, 'connectorCalls');
               results.push({ call, read: plan.run, visibility: check.tool.visibility });
               continue;
             }
@@ -302,6 +306,7 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
               results.push({ call, output: { ok: false, text: TOOL_UNAVAILABLE } });
               continue;
             }
+            await bumpActivity(tx, input.workerId, 'connectorCalls');
             const outcome = await runActionTool(
               tx,
               { ...input.actionContext, workerId: input.workerId, taskId: input.taskId },

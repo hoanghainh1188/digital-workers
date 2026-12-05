@@ -40,11 +40,11 @@ export function verifyEmailTemplate(input: { name: string; url: string }): Rende
   return { subject, text, html };
 }
 
-function button(url: string, label: string): string {
+export function button(url: string, label: string): string {
   return `<p><a href="${url}" style="display:inline-block;background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">${label}</a></p>`;
 }
 
-function page(body: string): string {
+export function page(body: string): string {
   return `<!doctype html>
 <html lang="vi"><body style="font-family:'Be Vietnam Pro',Arial,sans-serif;color:#1f2937;line-height:1.6">
 ${body}
