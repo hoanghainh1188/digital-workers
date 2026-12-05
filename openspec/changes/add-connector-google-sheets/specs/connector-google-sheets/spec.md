@@ -5,7 +5,7 @@ Connector Google Sheets: worker đọc dải ô, thêm dòng, sửa ô trên cá
 ## ADDED Requirements
 
 ### Requirement: Xác thực bằng service account của công ty
-Kết nối Google Sheets SHALL dùng khoá JSON của một service account do công ty tạo. Platform MUST NOT dùng service account chung cho nhiều công ty, và MUST chỉ truy cập file bằng khoá của chính công ty sở hữu `Task`. Một service account (theo email) MUST chỉ được kết nối ở một công ty trên toàn platform, kể cả khi thay khoá. Khoá được kiểm tra hợp lệ với Google khi lưu.
+Kết nối Google Sheets SHALL dùng khoá JSON của một service account do công ty tạo. Platform MUST NOT dùng service account chung cho nhiều công ty, và MUST chỉ truy cập file bằng khoá của chính công ty sở hữu `Task`. Một service account (theo email) MUST chỉ được kết nối ở công ty đầu tiên kết nối nó trên toàn platform, kể cả khi thay khoá và sau khi công ty đó gỡ kết nối. Khoá được kiểm tra hợp lệ với Google khi lưu.
 
 #### Scenario: Lưu khoá hợp lệ
 - **WHEN** Admin dán khoá JSON service account hợp lệ
@@ -22,6 +22,14 @@ Kết nối Google Sheets SHALL dùng khoá JSON của một service account do 
 #### Scenario: Thay khoá sang service account của công ty khác
 - **WHEN** công ty B đã có kết nối và Admin thay khoá bằng khoá của service account đang được kết nối ở công ty A
 - **THEN** API trả 409, kết nối cũ của công ty B giữ nguyên
+
+#### Scenario: Công ty đầu gỡ kết nối
+- **WHEN** công ty A gỡ kết nối Google Sheets rồi Admin công ty B dán khoá của cùng service account đó
+- **THEN** API trả 409 và không có gì được lưu cho công ty B
+
+#### Scenario: Kết nối lại sau khi gỡ
+- **WHEN** công ty A gỡ kết nối rồi Admin công ty A dán lại khoá của cùng service account
+- **THEN** kết nối được lưu cho công ty A
 
 #### Scenario: Thay khoá cùng service account
 - **WHEN** Admin thay khoá bằng một khoá mới của chính service account công ty đang dùng

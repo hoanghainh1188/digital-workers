@@ -76,7 +76,7 @@ Owner / Admin tạo service account trong Google Cloud của công ty (hướng 
 - Lưu: `credentials_sealed = seal(JSON khoá, 'connector:<connection id>')`; `public_info = { serviceAccountEmail, projectId }`. Kiểm Zod các trường `type='service_account'`, `client_email`, `private_key` (PEM), `token_uri` = `https://oauth2.googleapis.com/token` (không cho trỏ nơi khác — tránh gửi JWT tới máy lạ).
 - Lấy access token: JWT RS256 (`iss`=`client_email`, `scope`=`https://www.googleapis.com/auth/spreadsheets`, `aud`=`token_uri`, 1 giờ) ký bằng `node:crypto` `createSign('RSA-SHA256')`, đổi lấy token tại `token_uri`. Token giữ trong bộ nhớ tiến trình theo `(connectionId, phiên bản khoá)` tới 5 phút trước hết hạn; không lưu DB, không log.
 - `verify`: lấy token (khoá sai / bị xoá → `invalid_grant` → "Google không chấp nhận khoá này").
-- **Một service account chỉ thuộc một công ty trên toàn platform.** Cùng khoá JSON dán vào công ty A và B thì B đăng ký được file A đã chia sẻ — đúng lỗ hổng của service account chung, dễ xảy ra khi làm hộ khách đầu (#022). `connector_connections.external_identity` = `client_email` viết thường, **UNIQUE `(connector_key, external_identity)` không theo công ty**: ràng buộc unique của Postgres kiểm mọi dòng bất kể RLS, nên chặn được cả hai Admin lưu cùng lúc. Trước khi lưu, API gọi hàm `connector_identity_taken(connector_key, identity)` (`SECURITY DEFINER`, chỉ trả boolean, bỏ qua dòng của chính công ty) để báo sớm; lỗi unique `23505` khi ghi cũng ánh xạ về cùng lỗi. Kết quả: **409** "Service account này đã được dùng ở nơi khác — hãy tạo service account riêng cho công ty", không lưu gì. Áp dụng cả khi **Thay khoá**; thay bằng khoá mới của **cùng** service account (cùng email, cùng công ty) vẫn được. Gỡ kết nối xoá dòng → email được dùng lại. Câu 409 không nêu công ty nào đang dùng.
+- **Một service account chỉ thuộc một công ty trên toàn platform.** Cùng khoá JSON dán vào công ty A và B thì B đăng ký được file A đã chia sẻ — đúng lỗ hổng của service account chung, dễ xảy ra khi làm hộ khách đầu (#022). Email service account (`client_email` viết thường) **gắn mãi với công ty đầu tiên** kết nối nó: bảng `connector_identities (connector_key, identity, company_id, created_at)`, khoá chính `(connector_key, identity)` không theo công ty, **không bao giờ xoá** — kể cả khi gỡ kết nối hay xoá công ty (file của công ty đó vẫn chia sẻ cho email này trên Google; email đi theo công ty sang người khác là B đọc được file của A). Khi lưu khoá, trong cùng giao dịch: `INSERT … ON CONFLICT DO NOTHING` rồi đọc dòng của email đó — RLS chỉ cho thấy dòng của chính công ty, nên không thấy dòng nào nghĩa là email thuộc công ty khác. Ràng buộc khoá chính kiểm mọi dòng bất kể RLS, nên chặn được cả hai Admin lưu cùng lúc; không cần hàm `SECURITY DEFINER`. Thuộc công ty khác → **409** "Service account này đã được dùng ở nơi khác — hãy tạo service account riêng cho công ty", không lưu gì, không nêu công ty nào. Áp dụng cả khi **Thay khoá**; cùng công ty thay khoá mới của cùng service account, hoặc gỡ rồi kết nối lại, vẫn được.
 
 **Đã cân nhắc:** (a) **service account chung của platform** — dễ cho khách nhất (chỉ chia sẻ file cho một email), nhưng công ty B đăng ký được id file mà công ty A đã chia sẻ cho cùng email đó: không có cách nào chứng minh file thuộc công ty nào → **rò dữ liệu giữa công ty**. Loại. (b) **OAuth của công ty** (nút "Đăng nhập Google") — dễ dùng, nhưng scope `spreadsheets` là scope nhạy cảm: app phải qua Google xác minh (vài tuần, cần chính sách bảo mật, video), và token thuộc một người — người đó nghỉ việc thì worker mất quyền. Để sau MVP, cùng giao diện `ConnectorDefinition`. (c) Scope `drive.file` — chỉ thấy file do app tạo, không dùng được file có sẵn của khách.
 
@@ -93,10 +93,11 @@ Chỉ cần 5 lời gọi Sheets API v4: `spreadsheets.get` (tên file, danh sá
 
 ```
 connector_connections  (company_id, id, connector_key, status 'active'|'needs_check',
-                        credentials_sealed text, public_info jsonb, external_identity text,
-                        created_by, updated_by, checked_at, created_at, updated_at)
+                        credentials_sealed text, public_info jsonb, created_by, updated_by,
+                        checked_at, created_at, updated_at)
                         UNIQUE (company_id, connector_key)
-                        UNIQUE (connector_key, external_identity)   -- toàn platform (D2)
+connector_identities   (connector_key, identity, company_id, created_at)
+                        PRIMARY KEY (connector_key, identity)   -- toàn platform, không xoá (D2)
 connector_resources    (company_id, id, connection_id FK ON DELETE CASCADE, external_id,
                         title text, added_by, created_at)
                         UNIQUE (connection_id, external_id)
@@ -111,7 +112,7 @@ tasks.stop_reason      + 'permission_denied' (mở rộng CHECK, migration chỉ
 - Thay khoá (Admin dán khoá mới) **cập nhật** dòng cũ (giữ id → file và quyền giữ nguyên, spec "Kết nối thứ hai"); bản mã mới seal lại với cùng AAD. Khoá của service account khác thì các file chưa chia sẻ cho email mới sẽ báo `not_shared` khi dùng — trang Connector hiện cảnh báo "email service account đã đổi, hãy chia sẻ lại các file".
 - `title` của file là dữ liệu ngoài: web hiển thị như chữ (React tự thoát); đưa cho mô hình thì bọc `wrapData`.
 - Tên trang nháp **không lưu**: luôn tính `Nháp – <tên worker hiện tại> (<4 ký tự đầu id worker>)` (D7).
-- `connector_identity_taken(key text, identity text) RETURNS boolean` — `SECURITY DEFINER`, `SET search_path`, chủ sở hữu là vai trò migration, `EXECUTE` chỉ cấp cho vai trò ứng dụng; chỉ trả có / không, không trả id hay công ty (D2).
+- `connector_identities` có RLS như mọi bảng (công ty chỉ thấy dòng của mình); **không** có khoá ngoại cascade về `companies` và không có đường xoá nào trong code (D2). Chỉ chứa email service account, không có bí mật.
 
 ### D5. Ai làm gì (ma trận quyền)
 
@@ -173,7 +174,7 @@ Theo hệ thiết kế hiện có (Bright Blue Base, `docs/design/screens/_share
 
 - **Trang Connector** `/connectors`, mục điều hướng "Connector" chỉ Owner / Admin. Thẻ Google Sheets:
   - Chưa kết nối: 3 bước hướng dẫn (tạo service account, tải khoá JSON, dán vào) + ô dán khoá (textarea, không hiện lại sau khi lưu) + "Kết nối".
-  - Đã kết nối: nhãn "Đã cấu hình", email service account + nút Sao chép, trạng thái (Hoạt động / Cần kiểm tra lại), lần kiểm tra cuối, nút "Kiểm tra lại", "Thay khoá", "Gỡ kết nối" (hộp xác nhận nêu số file và số quyền sẽ mất).
+  - Đã kết nối: nhãn "Đã cấu hình", email service account + nút Sao chép, trạng thái (Hoạt động / Cần kiểm tra lại), lần kiểm tra cuối, nút "Kiểm tra lại", "Thay khoá", "Gỡ kết nối" (hộp xác nhận nêu số file và số quyền sẽ mất, và nhắc: "Service account này vẫn gắn với công ty bạn. Nếu không dùng nữa, hãy gỡ chia sẻ các file và xoá service account trong Google Cloud.").
   - Danh sách file: tên, người thêm, số worker có quyền, "Gỡ". "Thêm file" mở hộp dán link; lỗi `not_shared` hiện câu có email service account + nút Sao chép.
 - **Tab "Quyền dữ liệu"** trên hồ sơ worker (`?tab=grants`): bảng file · mức (Đọc / Soạn nháp / Ghi) · người cấp · ngày. Owner / Admin: chọn mức bằng select, "Thêm quyền" (chọn file đã đăng ký + mức), "Thu hồi". Chọn "Ghi" hiện ghi chú "Rủi ro cao — mỗi lần ghi luôn cần người duyệt". "Soạn nháp" hiện "Chỉ ghi vào trang 'Nháp – <tên worker>' trong file". Người khác chỉ xem. Worker Nghỉ việc: banner, không có nút.
 - **Thẻ duyệt** (hộp duyệt, Telegram, web chat) dùng `summarize` của tool: "Ghi vào <tên file> · trang <trang> · <dải>" + tối đa 10 dòng giá trị đầu.
