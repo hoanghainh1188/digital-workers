@@ -163,6 +163,12 @@ export function useGrantMutation(workerId: string) {
 
 /* ---------- pure helpers (unit-tested) ---------- */
 
+/** A level's name for this connector: email says "Gửi thư" where Sheets says "Ghi" (D11). */
+export function levelLabel(level: GrantLevel, connectorKey: string): string {
+  const own = `grants.level.${connectorKey}.${level}`;
+  return isMessageKey(own) ? t(own) : t(`grants.level.${level}`);
+}
+
 /** The service account email the company shares its files with ("" when unknown). */
 export function serviceAccountEmail(connection: ConnectionView | null): string {
   return connection?.publicInfo.serviceAccountEmail ?? '';

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
+import { ReviewGateNotice, useReviewGate } from '@/components/reviews/review-gate-notice';
 import { Button, Spinner } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
@@ -15,6 +16,7 @@ import {
   type GrantLevel,
   type GrantView,
   grantableResources,
+  levelLabel,
   resourcesQuery,
   useGrantMutation,
   workerGrantsQuery,
@@ -29,11 +31,7 @@ type Worker = Pick<WorkerDetail, 'id' | 'name' | 'status'>;
 /** Connectors in the order the tab shows them. */
 const CONNECTOR_ORDER = [GOOGLE_SHEETS, EMAIL] as const;
 
-/** A level's name for this connector: email says "Gửi thư" where Sheets says "Ghi" (D11). */
-export function levelLabel(level: GrantLevel, connectorKey: string): string {
-  const own = `grants.level.${connectorKey}.${level}`;
-  return isMessageKey(own) ? t(own) : t(`grants.level.${level}`);
-}
+export { levelLabel } from '@/lib/connectors';
 
 /** What a level lets the worker do, under its select (design D11). */
 export function levelNote(level: GrantLevel, worker: Worker, connectorKey = GOOGLE_SHEETS): string {
@@ -54,6 +52,8 @@ export function GrantsTab({ worker }: { worker: Worker }) {
   const { data, error, isPending } = useQuery(workerGrantsQuery(worker.id));
   const [adding, setAdding] = useState(false);
   const mutation = useGrantMutation(worker.id);
+  // Raising an official worker's level may meet a review (202 / 409, design D6).
+  const gate = useReviewGate();
   const offboarded = worker.status === 'offboarded';
   const canManage = Boolean(data?.canManage) && !offboarded;
 
@@ -90,7 +90,11 @@ export function GrantsTab({ worker }: { worker: Worker }) {
           {tf('grants.offboarded', { worker: worker.name })}
         </Callout>
       ) : null}
-      {mutation.isError ? (
+      {gate.gate ? (
+        <div className="mb-4">
+          <ReviewGateNotice gate={gate.gate} />
+        </div>
+      ) : mutation.isError ? (
         <Callout tone="danger" role="alert" className="mb-4">
           {connectorErrorMessage(mutation.error)}
         </Callout>
@@ -118,8 +122,18 @@ export function GrantsTab({ worker }: { worker: Worker }) {
                 worker={worker}
                 canManage={canManage}
                 busy={mutation.isPending}
-                onLevel={(resourceId, level) => mutation.mutate({ kind: 'set', resourceId, level })}
-                onRevoke={(resourceId) => mutation.mutate({ kind: 'revoke', resourceId })}
+                onLevel={(resourceId, level) =>
+                  mutation.mutate(
+                    { kind: 'set', resourceId, level },
+                    { onSuccess: (r) => gate.check(r), onError: (e) => gate.check(e) },
+                  )
+                }
+                onRevoke={(resourceId) =>
+                  mutation.mutate(
+                    { kind: 'revoke', resourceId },
+                    { onSuccess: (r) => gate.check(r) },
+                  )
+                }
               />
             );
           })}
@@ -318,6 +332,7 @@ function AddGrantDialog({
   const [resourceId, setResourceId] = useState('');
   const [level, setLevel] = useState<GrantLevel>('read');
   const mutation = useGrantMutation(worker.id);
+  const gate = useReviewGate();
   const chosen = resourceId || offered[0]?.id || '';
   const chosenKey =
     groups.find((group) => group.offered.some((resource) => resource.id === chosen))
@@ -326,7 +341,15 @@ function AddGrantDialog({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!chosen) return;
-    mutation.mutate({ kind: 'set', resourceId: chosen, level }, { onSuccess: onClose });
+    mutation.mutate(
+      { kind: 'set', resourceId: chosen, level },
+      {
+        onSuccess: (result) => {
+          if (!gate.check(result)) onClose();
+        },
+        onError: (error) => gate.check(error),
+      },
+    );
   };
 
   const noFiles = resources.data && resources.data.resources.length === 0;
@@ -390,7 +413,9 @@ function AddGrantDialog({
               </Select>
             )}
           </Field>
-          {mutation.isError ? (
+          {gate.gate ? (
+            <ReviewGateNotice gate={gate.gate} />
+          ) : mutation.isError ? (
             <Callout tone="danger" role="alert">
               {connectorErrorMessage(mutation.error)}
             </Callout>

@@ -1,4 +1,5 @@
 import { ROLES } from '@dw/core/permissions';
+import { REVIEW_KINDS } from '@dw/core/review';
 import { RISK_LEVELS, SKILL_STATUSES } from '@dw/core/skills';
 import { WORKER_STATUSES } from '@dw/core/workers';
 import { type QueryClient, useQuery } from '@tanstack/react-query';
@@ -18,6 +19,7 @@ import { Callout } from '@/components/ui/callout';
 import { t } from '@/i18n/t';
 import { INBOX_BOXES } from '@/lib/approvals';
 import { type Me, meQuery } from '@/lib/queries';
+import { REVIEW_TABS } from '@/lib/reviews';
 import { ApprovalsPage } from '@/pages/approvals';
 import { ChatPage } from '@/pages/chat';
 import { ConnectorsPage } from '@/pages/connectors';
@@ -33,6 +35,7 @@ import { PlatformKeysPage } from '@/pages/platform-keys';
 import { PlatformPricingPage } from '@/pages/platform-pricing';
 import { PlatformSetup2faPage } from '@/pages/platform-setup-2fa';
 import { ResetPasswordPage } from '@/pages/reset-password';
+import { ReviewsPage } from '@/pages/reviews';
 import { SignupPage } from '@/pages/signup';
 import { SkillDetailPage } from '@/pages/skill-detail';
 import { SkillEditorPage } from '@/pages/skill-editor';
@@ -173,7 +176,10 @@ const workerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/workers/$id',
   validateSearch: z.object({
-    tab: z.enum(['profile', 'skills', 'rules', 'schedules', 'grants']).optional().catch(undefined),
+    tab: z
+      .enum(['profile', 'skills', 'rules', 'schedules', 'grants', 'reviews'])
+      .optional()
+      .catch(undefined),
   }),
   beforeLoad: requireCompany,
   component: function WorkerRoute() {
@@ -212,6 +218,41 @@ const approvalRoute = createRoute({
     const { id } = approvalRoute.useParams();
     const { box } = approvalRoute.useSearch();
     return <InApp render={(me) => <ApprovalsPage me={me} box={box ?? 'to_me'} id={id} />} />;
+  },
+});
+
+/** Review screen (change add-review-ui, design D1): tab and kind live in the URL. */
+const reviewsSearch = z.object({
+  tab: z.enum(REVIEW_TABS).optional().catch(undefined),
+  kind: z.enum(REVIEW_KINDS).optional().catch(undefined),
+});
+
+const reviewsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reviews',
+  validateSearch: reviewsSearch,
+  beforeLoad: requireCompany,
+  component: function ReviewsRoute() {
+    const { tab, kind } = reviewsRoute.useSearch();
+    return (
+      <InApp render={(me) => <ReviewsPage me={me} tab={tab ?? 'pending'} kind={kind ?? null} />} />
+    );
+  },
+});
+
+const reviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reviews/$id',
+  validateSearch: reviewsSearch,
+  beforeLoad: requireCompany,
+  component: function ReviewRoute() {
+    const { id } = reviewRoute.useParams();
+    const { tab, kind } = reviewRoute.useSearch();
+    return (
+      <InApp
+        render={(me) => <ReviewsPage me={me} tab={tab ?? 'pending'} kind={kind ?? null} id={id} />}
+      />
+    );
   },
 });
 
@@ -438,6 +479,8 @@ const routeTree = rootRoute.addChildren([
   chatRoute,
   chatWorkerRoute,
   approvalsRoute,
+  reviewsRoute,
+  reviewRoute,
   approvalRoute,
   skillsRoute,
   skillRoute,

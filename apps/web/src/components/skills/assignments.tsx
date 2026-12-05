@@ -5,6 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
+import { ReviewGateNotice, useReviewGate } from '@/components/reviews/review-gate-notice';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
@@ -13,6 +14,7 @@ import { WorkerStatusBadge } from '@/components/workers/worker-badges';
 import { t, tf } from '@/i18n/t';
 import { api } from '@/lib/api';
 import { apiErrorMessage } from '@/lib/form-errors';
+import { readReviewGate } from '@/lib/review-gate';
 import {
   type SkillDetail,
   sendRaw,
@@ -46,8 +48,19 @@ function previewText(decision: AssignmentDecision): {
 
 function useAssignActions() {
   const refresh = useRefreshSkills();
-  const opts = { onSuccess: refresh };
+  // Giving a skill to an official worker, or approving a request, may meet a review: 202
+  // "đã gửi kiểm duyệt" or 409 "cần kiểm duyệt đầy đủ", each with a link (design D6).
+  const gate = useReviewGate();
+  const opts = {
+    onSuccess: (result: unknown) => {
+      gate.check(result);
+      return refresh();
+    },
+    onError: (error: unknown) => gate.check(error),
+  };
   return {
+    gate: gate.gate,
+    gateMessage: gate.message,
     assign: useMutation({
       mutationFn: (input: { workerId: string; skillId: string }) =>
         api<{ status: 'active' | 'pending' }>(`/api/workers/${input.workerId}/skills`, {
@@ -55,6 +68,11 @@ function useAssignActions() {
           body: { skillId: input.skillId },
         }),
       ...opts,
+      // A request to give a skill that now waits for review keeps its own words.
+      onSuccess: (result: { status: 'active' | 'pending' }) => {
+        gate.check(result, t('assign.done.pending'));
+        return refresh();
+      },
     }),
     decide: useMutation({
       mutationFn: (input: { workerId: string; skillId: string; decision: 'approve' | 'reject' }) =>
@@ -276,7 +294,11 @@ export function HoldersPanel({ skill, role }: { skill: SkillDetail; role: Role }
           {tf('holders.hidden', { count: hidden })}
         </p>
       ) : null}
-      {actions.decide.error || actions.remove.error ? (
+      {actions.gate ? (
+        <div className="mt-3">
+          <ReviewGateNotice gate={actions.gate} message={actions.gateMessage} />
+        </div>
+      ) : actions.decide.error || actions.remove.error ? (
         <Callout tone="danger" role="alert" className="mt-3">
           {apiErrorMessage(actions.decide.error ?? actions.remove.error)}
         </Callout>
@@ -294,7 +316,7 @@ export function HoldersPanel({ skill, role }: { skill: SkillDetail; role: Role }
             return worker ? decisionFor(worker) : null;
           }}
           pending={actions.assign.isPending}
-          error={actions.assign.error}
+          error={actions.gate ? null : actions.assign.error}
           onClose={() => setOpen(false)}
           onSubmit={(workerId) =>
             actions.assign.mutate(
@@ -302,7 +324,10 @@ export function HoldersPanel({ skill, role }: { skill: SkillDetail; role: Role }
               {
                 onSuccess: (result) => {
                   setOpen(false);
-                  setDone(t(`assign.done.${result.status}`));
+                  setDone(readReviewGate(result) ? null : t(`assign.done.${result.status}`));
+                },
+                onError: (error) => {
+                  if (readReviewGate(error)) setOpen(false);
                 },
               },
             )
@@ -458,7 +483,11 @@ export function WorkerSkillsTab({
           ))}
         </ul>
       ) : null}
-      {actions.decide.error || actions.remove.error ? (
+      {actions.gate ? (
+        <div className="mt-3">
+          <ReviewGateNotice gate={actions.gate} message={actions.gateMessage} />
+        </div>
+      ) : actions.decide.error || actions.remove.error ? (
         <Callout tone="danger" role="alert" className="mt-3">
           {apiErrorMessage(actions.decide.error ?? actions.remove.error)}
         </Callout>
@@ -484,7 +513,7 @@ export function WorkerSkillsTab({
               : null;
           }}
           pending={actions.assign.isPending}
-          error={actions.assign.error}
+          error={actions.gate ? null : actions.assign.error}
           onClose={() => setOpen(false)}
           onSubmit={(skillId) =>
             actions.assign.mutate(
@@ -492,7 +521,10 @@ export function WorkerSkillsTab({
               {
                 onSuccess: (result) => {
                   setOpen(false);
-                  setDone(t(`assign.done.${result.status}`));
+                  setDone(readReviewGate(result) ? null : t(`assign.done.${result.status}`));
+                },
+                onError: (error) => {
+                  if (readReviewGate(error)) setOpen(false);
                 },
               },
             )

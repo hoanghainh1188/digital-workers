@@ -21,6 +21,9 @@
  * Email (change add-connector-email, tasks 7.1–7.4): every address connects to its own fake
  * mailbox (a Gmail-like "all mail" folder included); the password `sai-mat-khau` is refused.
  * `email:<filter uuid> <to>` makes the fake model call `email_send`. No test sends mail.
+ *
+ * Review UI (change add-review-ui, task 5.1): POST /__e2e/worker-alerts writes one alert the
+ * way the runner's monitor does, so the worker tab has a card without hours of traffic.
  */
 import type { AddressInfo } from 'node:net';
 import { createWebChannel } from '@dw/channels';
@@ -40,7 +43,7 @@ import {
   onShutdown,
 } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
-import { createDatabase } from '@dw/db';
+import { createDatabase, recordWorkerAlert, withCompany } from '@dw/db';
 import {
   type ApprovalJob,
   type ApprovalQueue,
@@ -241,6 +244,29 @@ const app = buildApp({
 app.get('/__e2e/emails', async (request) => {
   const to = (request.query as { to?: string }).to;
   return sent.filter((email) => email.to === to).map(({ subject, text }) => ({ subject, text }));
+});
+
+/** One monitor alert for a worker, as `createMonitorJobs` records it (task 5.1). */
+app.post('/__e2e/worker-alerts', async (request, reply) => {
+  const body = (request.body ?? {}) as {
+    companyId?: string;
+    workerId?: string;
+    kind?: string;
+    metrics?: Record<string, number>;
+    day?: string;
+  };
+  if (!body.companyId || !body.workerId || !body.kind || !body.day) {
+    return reply.status(400).send({ error: 'companyId, workerId, kind and day are required' });
+  }
+  const row = await withCompany(database, body.companyId, (tx) =>
+    recordWorkerAlert(tx, {
+      workerId: body.workerId as string,
+      day: body.day as string,
+      kind: body.kind as Parameters<typeof recordWorkerAlert>[1]['kind'],
+      metrics: body.metrics ?? {},
+    }),
+  );
+  return { id: row?.id ?? null };
 });
 
 /** The runner's minute tick at a test-chosen time (task 7.1). */
