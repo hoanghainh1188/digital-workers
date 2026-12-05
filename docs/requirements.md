@@ -262,6 +262,12 @@ Nền tảng để SME Việt **tuyển, đào tạo, giao việc và quản lý
 | 237 | 2026-12-05 | Cảnh báo: tối đa **một mỗi loại mỗi worker mỗi ngày**; email người quản lý worker + Owner / Admin (mỗi người một thư; chỉ tên worker, loại, con số, link); gửi lỗi không gửi lại; **không tự cho worker tạm nghỉ**. Owner / Admin / Trưởng phòng (phòng mình) đánh dấu "đã xử lý". (`add-review-and-scanner`) |
 | 238 | 2026-12-05 | Giữ nguyên tới change sau: kỹ năng có script **vẫn không giao được** cho worker Chính thức / Tạm nghỉ tới change 15 `add-skill-scripts` (xem script + chạy thử, FR-09-02b; #088); **Trưởng phòng vẫn chưa cấp / xin được quyền connector** (#216). (`add-review-and-scanner`) |
 | 239 | 2026-12-05 | Bỏ / thu hẹp quy tắc duyệt việc không Bắt buộc (change 7) của worker Chính thức **không tạo `Review`**: ai sửa được vẫn theo change 7 (gồm Trưởng phòng ở phòng mình), có `AuditEvent`; xem lại sau MVP. Quy tắc Bắt buộc của gửi email (#221) và ghi Sheets vẫn không bỏ được. (`add-review-and-scanner`, Harry chốt trên PR #85) |
+| 240 | 2026-12-05 | Mục **Kiểm duyệt** trên thanh bên hiện cho **mọi vai trò** (Trưởng phòng / Nhân viên theo dõi `Review` của mình); **số đang chờ chỉ hiện với Owner / Admin**. (`add-review-ui`, đề xuất trên PR propose — Harry chốt) |
+| 241 | 2026-12-05 | Hồ sơ worker có **một tab chung "Kiểm duyệt & cảnh báo"** (cảnh báo + `Review` của worker), chấm đếm cảnh báo chưa xử lý trên tab. (`add-review-ui`, đề xuất trên PR propose — Harry chốt) |
+| 242 | 2026-12-05 | **Không có thông báo trong app** cho `Review` / cảnh báo ở 11b: chỉ email (change 11), số chờ ở thanh bên và chấm đếm trên tab. Chuông thông báo xem lại sau MVP. (`add-review-ui`, đề xuất trên PR propose — Harry chốt) |
+| 243 | 2026-12-05 | Chi tiết `Review` lên chính thức **không có chỉ số thử việc** (số ngày, số việc, số lần sửa): API chưa có, người duyệt mở hồ sơ worker để xem. (`add-review-ui`, đề xuất trên PR propose — Harry chốt) |
+| 244 | 2026-12-05 | Thẻ cảnh báo **không có link "Xem chi phí" / "Xem việc"** và không ghi "đã email ai" (chưa có màn chi phí theo worker; tab Việc đã làm chưa làm). (`add-review-ui`, đề xuất trên PR propose — Harry chốt) |
+| 245 | 2026-12-05 | **Nút cũ giữ nguyên** (Lên chính thức, duyệt version, giao / duyệt yêu cầu giao kỹ năng, đổi quyền connector): gặp 202 → "Đã gửi kiểm duyệt", gặp 409 `review_required` → "Việc này cần kiểm duyệt đầy đủ vì rủi ro cao.", cả hai kèm link **Mở kiểm duyệt**. Rủi ro cao chỉ quyết ở màn Kiểm duyệt. (`add-review-ui`, đề xuất trên PR propose — Harry chốt) |
 
 ### 0.3. Đề xuất chờ chốt
 
