@@ -34,27 +34,29 @@ import type { Scan } from './scope.ts';
  * `companyOutcome`: a failed outcome rolls everything back.
  */
 
-/** What a route that may need a review answers instead of its usual body (D7). */
+/**
+ * What a route that may need a review answers instead of its usual body (D7, D6): it waits
+ * (202), it needs a full review (409 `review_required`), or the subject changed since the scan
+ * the approver saw (409 `review_changed`). An ok value, so the new scan is kept.
+ */
 export interface ReviewGate {
-  readonly reviewGate: 'pending' | 'review_required';
+  readonly reviewGate: 'pending' | 'review_required' | 'review_changed';
   readonly reviewId: string;
   readonly risk: RiskLevel;
+  readonly scanRevision: number;
 }
 
 export const isReviewGate = (value: unknown): value is ReviewGate =>
   typeof value === 'object' && value !== null && 'reviewGate' in value;
 
-export const pendingGate = (review: ReviewRow): ReviewGate => ({
-  reviewGate: 'pending',
+const gate = (reviewGate: ReviewGate['reviewGate'], review: ReviewRow): ReviewGate => ({
+  reviewGate,
   reviewId: review.id,
   risk: review.risk,
+  scanRevision: review.scanRevision,
 });
 
-const requiredGate = (review: ReviewRow): ReviewGate => ({
-  reviewGate: 'review_required',
-  reviewId: review.id,
-  risk: review.risk,
-});
+export const pendingGate = (review: ReviewRow): ReviewGate => gate('pending', review);
 
 export const isDecider = (actor: { readonly role: string }): boolean =>
   actor.role === 'owner' || actor.role === 'admin';
@@ -144,6 +146,40 @@ async function scanNow(tx: CompanyTx, actor: FreshActor, review: ReviewRow): Pro
   return row;
 }
 
+/** Same findings and level: the subject is still what was scanned. */
+function sameScan(review: ReviewRow, scan: Scan): boolean {
+  if (review.risk !== scan.risk || !review.findings) return false;
+  const ids = (findings: readonly { readonly id: string }[]) =>
+    findings
+      .map((finding) => finding.id)
+      .sort()
+      .join(',');
+  return ids(review.findings) === ids(scan.findings);
+}
+
+/**
+ * The subject as it is at the decision (review #86): a worker on probation may have gained a
+ * grant, a skill or new instructions since the review was scanned (D5). A different scan is
+ * saved (`scan_revision` + 1, acknowledgements cleared) and reported as changed.
+ */
+async function currentScan(
+  tx: CompanyTx,
+  actor: FreshActor,
+  review: ReviewRow,
+): Promise<{ readonly review: ReviewRow; readonly changed: boolean }> {
+  if (review.findings === null) return { review: await scanNow(tx, actor, review), changed: false };
+  const scan = await rescanSubject(tx, review);
+  if (!scan || sameScan(review, scan)) return { review, changed: false };
+  const row = await rescanReview(tx, review.id, {
+    findings: scan.findings,
+    risk: scan.risk,
+    scannerVersion: scan.scannerVersion,
+  });
+  if (!row) return { review, changed: false };
+  await auditReview(tx, actor.memberId, 'review.rescanned', row);
+  return { review: row, changed: true };
+}
+
 export interface ApproveInput {
   readonly scanRevision: number;
   readonly risk?: RiskLevel | undefined;
@@ -223,21 +259,27 @@ export async function approveReview(
   actor: FreshActor,
   id: string,
   input: ApproveInput,
-): Promise<Outcome<ReviewView>> {
+): Promise<Outcome<ReviewView | ReviewGate>> {
   const found = await reviewById(tx, id);
   if (!found) return notFound;
   await lockSubject(tx, found);
   const review = await reviewById(tx, id, { lock: true });
   if (!review) return notFound;
   if (review.status !== 'pending') return notPending();
+  // An unscanned review is refused by `approveChecked` (`scan_required`).
+  if (review.findings !== null) {
+    const current = await currentScan(tx, actor, review);
+    if (current.changed) return ok(gate('review_changed', current.review));
+  }
   const viewed = await hasViewedReview(tx, id, actor.memberId);
   const decided = await approveChecked(tx, actor, review, input, viewed);
   return decided.ok ? ok(await reviewView(tx, actor, decided.value)) : decided;
 }
 
 /**
- * Owner / Admin acting directly on a subject (D7): a review that is not high is approved
- * quickly in the same transaction; a high one stays pending and the caller answers 409.
+ * Owner / Admin acting directly on a subject (D7): the subject is scanned as it is now; a
+ * review that is not high is approved quickly in the same transaction; a high one stays
+ * pending, with that scan, and the caller answers 409.
  */
 export async function decideDirect(
   tx: CompanyTx,
@@ -245,8 +287,8 @@ export async function decideDirect(
   review: ReviewRow,
   sentRisk?: RiskLevel,
 ): Promise<Outcome<'approved' | ReviewGate>> {
-  const scanned = review.findings === null ? await scanNow(tx, actor, review) : review;
-  if (scanned.risk === 'high' || sentRisk === 'high') return ok(requiredGate(scanned));
+  const { review: scanned } = await currentScan(tx, actor, review);
+  if (scanned.risk === 'high' || sentRisk === 'high') return ok(gate('review_required', scanned));
   const decided = await approveChecked(
     tx,
     actor,

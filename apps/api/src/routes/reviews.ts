@@ -13,6 +13,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { companyOutcome, denied, notFound, type Outcome, ok, sendFailure } from '../org/outcome.ts';
 import type { ZodTypeProvider } from '../plugins/zod.ts';
+import { sendOutcomeValue } from '../reviews/http.ts';
 import { approveReview, rejectReview, rescan, reviewDetail } from '../reviews/service.ts';
 import { companyContext } from '../tenancy/index.ts';
 import { type FreshActor, workerActor } from '../workers/people.ts';
@@ -98,7 +99,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: OrgRouteDeps): 
       return actor ? fn(tx, actor) : denied('FORBIDDEN');
     });
     if (!outcome.ok) return sendFailure(request, reply, deps, outcome, target);
-    return reply.send(outcome.value);
+    return sendOutcomeValue(reply, outcome.value, 200);
   }
 
   routes.get(

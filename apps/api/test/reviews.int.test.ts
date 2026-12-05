@@ -246,6 +246,64 @@ describe('reviews (spec reviews)', () => {
       ]);
     });
 
+    it('đề nghị (trung bình) → thêm write khi còn Thử việc → Admin activate → 409, duyệt đầy đủ mới lên (review #86)', async () => {
+      const { worker, reviewId } = await proposed('Đọc bảng đơn hàng mỗi sáng.', 'read');
+      const [opened] = await reviewsOf(a, 'id = $1', [reviewId]);
+      expect(opened).toMatchObject({ risk: 'medium' });
+      // Takes effect at once on a probation worker; the pending review still holds the old scan.
+      expect((await grant(a.owner.cookie, worker, await file(a), 'write')).statusCode).toBe(200);
+
+      const res = await transition(t.app, a.admin.cookie, worker, 'activate', 'probation');
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toMatchObject({
+        code: 'review_required',
+        details: { reviewId, risk: 'high' },
+      });
+      expect((await workerRow(harness, a.companyId, worker))?.status).toBe('probation');
+      // The new scan is kept: the full review sees what is there now.
+      expect(await reviewsOf(a, 'id = $1', [reviewId])).toMatchObject([
+        {
+          status: 'pending',
+          risk: 'high',
+          scan_revision: opened?.scan_revision + 1,
+          acknowledged: null,
+        },
+      ]);
+
+      expect((await approveFully(t.app, a.admin.cookie, reviewId)).statusCode).toBe(200);
+      expect((await workerRow(harness, a.companyId, worker))?.status).toBe('active');
+      expect(await reviewsOf(a, 'id = $1', [reviewId])).toMatchObject([
+        { status: 'approved', decision_mode: 'full', final_risk: 'high' },
+      ]);
+    });
+
+    it('duyệt bằng lần quét đã xem nhưng đối tượng đã đổi → 409 review_changed, giữ lần quét mới (review #86)', async () => {
+      const { worker, reviewId } = await proposed('Đọc bảng đơn hàng mỗi sáng.', 'read');
+      const seen = await reviewDetail(t.app, a.admin.cookie, reviewId);
+      expect(seen).toMatchObject({ risk: 'medium', quickApprove: true });
+      await grant(a.owner.cookie, worker, await file(a), 'write');
+
+      const res = await approveBody(reviewId, a.admin.cookie, { scanRevision: seen.scanRevision });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toMatchObject({
+        code: 'review_changed',
+        details: { reviewId, risk: 'high', scanRevision: seen.scanRevision + 1 },
+      });
+      expect((await workerRow(harness, a.companyId, worker))?.status).toBe('probation');
+      expect(await reviewsOf(a, 'id = $1', [reviewId])).toMatchObject([
+        { status: 'pending', risk: 'high', scan_revision: seen.scanRevision + 1 },
+      ]);
+
+      // A quick approval at the new revision is still refused: high needs the full review.
+      const quick = await approveBody(reviewId, a.admin.cookie, {
+        scanRevision: seen.scanRevision + 1,
+      });
+      expect(quick.statusCode).toBe(400);
+      expect(quick.json().error.code).toBe('full_review_required');
+      expect((await approveFully(t.app, a.admin.cookie, reviewId)).statusCode).toBe(200);
+      expect((await workerRow(harness, a.companyId, worker))?.status).toBe('active');
+    });
+
     it('quét lại thêm phát hiện → mức đổi, xác nhận cũ bị xoá, số lần quét tăng', async () => {
       const { worker, reviewId } = await proposed('Đọc bảng đơn hàng mỗi sáng.', 'read');
       const before = await reviewDetail(t.app, a.admin.cookie, reviewId);
