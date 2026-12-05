@@ -129,7 +129,10 @@ export function GrantsTab({ worker }: { worker: Worker }) {
                   )
                 }
                 onRevoke={(resourceId) =>
-                  mutation.mutate({ kind: 'revoke', resourceId }, { onSuccess: (r) => gate.check(r) })
+                  mutation.mutate(
+                    { kind: 'revoke', resourceId },
+                    { onSuccess: (r) => gate.check(r) },
+                  )
                 }
               />
             );
