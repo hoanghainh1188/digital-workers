@@ -29,7 +29,7 @@ Worker SHALL chỉ chuyển theo các đường: Nháp → Thử việc; Thử v
 - **THEN** worker về Chính thức và có `AuditEvent` chuyển trạng thái
 
 ### Requirement: Ai được chuyển trạng thái
-Owner / Admin SHALL chuyển được mọi đường hợp lệ với mọi worker. Trưởng phòng chuyển được với worker phòng mình mọi đường trừ Thử việc → Chính thức (chỉ đề nghị). Nhân viên, kể cả khi là người quản lý worker, MUST NOT chuyển trạng thái.
+Owner / Admin SHALL chuyển được mọi đường hợp lệ với mọi worker; đường Thử việc → Chính thức đi qua `Review` (xem "Duyệt hoặc trả lại đề nghị"). Trưởng phòng chuyển được với worker phòng mình mọi đường trừ Thử việc → Chính thức (chỉ đề nghị). Nhân viên, kể cả khi là người quản lý worker, MUST NOT chuyển trạng thái.
 
 #### Scenario: Trưởng phòng tự cho chính thức
 - **WHEN** Trưởng phòng gọi API chuyển worker Thử việc phòng mình sang Chính thức
@@ -44,8 +44,12 @@ Owner / Admin SHALL chuyển được mọi đường hợp lệ với mọi wor
 - **THEN** API trả 403 và worker vẫn Chính thức
 
 #### Scenario: Owner cho chính thức không cần đề nghị
-- **WHEN** Owner bấm "Duyệt chính thức" với worker Thử việc chưa có đề nghị nào
-- **THEN** worker sang Chính thức và lịch sử ghi Owner là người duyệt
+- **WHEN** Owner bấm "Duyệt chính thức" với worker Thử việc chưa có đề nghị nào và `Review` tạo ra có mức rủi ro thấp hoặc trung bình
+- **THEN** worker sang Chính thức, `Review` được ghi là Owner duyệt nhanh và lịch sử ghi Owner là người duyệt
+
+#### Scenario: Owner cho chính thức worker rủi ro cao
+- **WHEN** Owner bấm "Duyệt chính thức" với worker Thử việc có quyền `write` trên một file
+- **THEN** API trả 409 `review_required` kèm id `Review` đang chờ, worker vẫn ở Thử việc
 
 #### Scenario: Worker công ty khác
 - **WHEN** Admin công ty A gọi API chuyển trạng thái worker công ty B
@@ -63,38 +67,46 @@ Worker Nháp SHALL chỉ chuyển sang Thử việc khi mô tả công việc kh
 - **THEN** hồ sơ và thẻ trên sơ đồ hiện "Thử việc · ngày 4/14"
 
 ### Requirement: Đề nghị chính thức
-Trưởng phòng SHALL đề nghị được cho worker Thử việc phòng mình lên Chính thức, kèm ghi chú tuỳ chọn tối đa 500 ký tự. Mỗi worker có tối đa một đề nghị đang chờ. Worker vẫn ở Thử việc cho tới khi Owner / Admin duyệt.
+Trưởng phòng SHALL đề nghị được cho worker Thử việc phòng mình lên Chính thức, kèm ghi chú tuỳ chọn tối đa 500 ký tự. Đề nghị MUST tạo một `Review` lên chính thức đang chờ (FR-02-04); mỗi worker có tối đa một `Review` lên chính thức đang chờ. Worker vẫn ở Thử việc cho tới khi Owner / Admin duyệt `Review`.
 
 #### Scenario: Trưởng phòng đề nghị
 - **WHEN** Trưởng phòng bấm "Đề nghị chính thức" cho worker Thử việc phòng mình
-- **THEN** có một đề nghị đang chờ, worker vẫn ở Thử việc, Owner / Admin thấy đề nghị trên hồ sơ và có `AuditEvent` đề nghị chính thức
+- **THEN** có một `Review` lên chính thức đang chờ kèm kết quả quét, worker vẫn ở Thử việc, Owner / Admin thấy `Review` trên hồ sơ và trong danh sách kiểm duyệt, và có `AuditEvent` đề nghị chính thức
 
 #### Scenario: Đề nghị lần hai khi đang chờ
-- **WHEN** Trưởng phòng gửi đề nghị chính thức cho worker đã có đề nghị đang chờ
-- **THEN** API trả 409 và vẫn chỉ có một đề nghị đang chờ
+- **WHEN** Trưởng phòng gửi đề nghị chính thức cho worker đã có `Review` lên chính thức đang chờ
+- **THEN** API trả 409 và vẫn chỉ có một `Review` đang chờ
 
 #### Scenario: Nhân viên đề nghị
 - **WHEN** Nhân viên gọi API đề nghị chính thức
-- **THEN** API trả 403 và không có đề nghị nào được tạo
+- **THEN** API trả 403 và không có `Review` nào được tạo
 
 ### Requirement: Duyệt hoặc trả lại đề nghị
-Owner / Admin SHALL duyệt đề nghị (worker sang Chính thức) hoặc trả lại kèm lý do bắt buộc (worker ở lại Thử việc). Lịch sử MUST ghi người đề nghị, người quyết và lý do trả lại. Worker rời Thử việc bằng đường khác thì đề nghị đang chờ bị đóng.
+Owner / Admin SHALL duyệt `Review` lên chính thức (worker sang Chính thức) theo luật duyệt nhanh / duyệt đầy đủ của `Review`, hoặc trả lại bằng cách từ chối `Review` kèm lý do bắt buộc (worker ở lại Thử việc). Lịch sử MUST ghi người đề nghị, người quyết, ghi chú và lý do trả lại. Worker rời Thử việc bằng đường khác thì `Review` đang chờ chuyển "Đã thay".
 
 #### Scenario: Duyệt đề nghị
-- **WHEN** Owner bấm "Duyệt chính thức" với worker có đề nghị của Nguyễn Thị Lan
-- **THEN** worker sang Chính thức, đề nghị được đóng là đã duyệt và lịch sử ghi "Owner duyệt đề nghị của Nguyễn Thị Lan"
+- **WHEN** Owner duyệt `Review` lên chính thức mức trung bình do Nguyễn Thị Lan đề nghị
+- **THEN** worker sang Chính thức, `Review` được duyệt và lịch sử ghi "Owner duyệt đề nghị của Nguyễn Thị Lan"
+
+#### Scenario: Duyệt đề nghị rủi ro cao không đủ xác nhận
+- **WHEN** Admin bấm "Duyệt chính thức" cho worker có `Review` mức cao mà không gửi xác nhận các phát hiện
+- **THEN** API trả 400 (gọi duyệt `Review`) hoặc 409 `review_required` (gọi chuyển trạng thái) và worker vẫn ở Thử việc
 
 #### Scenario: Trả lại không có lý do
 - **WHEN** Admin bấm "Trả lại" một đề nghị mà để trống lý do
-- **THEN** API trả 400 và đề nghị vẫn đang chờ
+- **THEN** API trả 400 và `Review` vẫn đang chờ
 
 #### Scenario: Trả lại có lý do
 - **WHEN** Admin trả lại đề nghị với lý do "Còn sai giá ở 2 báo giá"
-- **THEN** worker vẫn ở Thử việc, đề nghị được đóng là trả lại, người đề nghị thấy lý do trên hồ sơ và Trưởng phòng đề nghị lại được
+- **THEN** worker vẫn ở Thử việc, `Review` bị từ chối, người đề nghị thấy lý do trên hồ sơ và Trưởng phòng đề nghị lại được
 
 #### Scenario: Trưởng phòng duyệt
 - **WHEN** Trưởng phòng gọi API duyệt hoặc trả lại một đề nghị
-- **THEN** API trả 403 và đề nghị vẫn đang chờ
+- **THEN** API trả 403 và `Review` vẫn đang chờ
+
+#### Scenario: Worker nghỉ việc khi đang chờ
+- **WHEN** worker có `Review` lên chính thức đang chờ bị cho nghỉ việc
+- **THEN** `Review` chuyển "Đã thay" và không duyệt được nữa
 
 ### Requirement: Lên chính thức nâng ngân sách mặc định
 Khi worker lên Chính thức mà ngân sách tháng vẫn là mặc định thử việc 300.000đ, ngân sách SHALL tự thành 800.000đ. Ngân sách đã được đặt khác 300.000đ thì giữ nguyên.
