@@ -29,7 +29,7 @@ Lý do và phạm vi: xem proposal.md. Hiện trạng liên quan:
 - Hỏi mô hình để chấm quyền thừa hay phát hiện lừa AI (D4).
 - Tự cho worker tạm nghỉ khi bị cảnh báo; ngưỡng theo từng công ty.
 - Quét lại tự động khi bộ quét lên phiên bản.
-- Nới quy tắc duyệt việc của worker Chính thức (bỏ / thu hẹp quy tắc không Bắt buộc của change 7) dựa trên kết quả kiểm duyệt (#239): giữ nguyên luật change 7 và `AuditEvent` sẵn có; quy tắc Bắt buộc của hành động rủi ro cao (gửi email #221, ghi Sheets #210) vẫn không bỏ được. Xem lại sau MVP.
+- Bỏ / thu hẹp quy tắc duyệt việc không Bắt buộc (change 7) của worker Chính thức **không tạo `Review`** (#239): ai sửa được vẫn theo change 7 (gồm Trưởng phòng ở phòng mình), có `AuditEvent`; xem lại sau MVP. Quy tắc Bắt buộc của gửi email (#221) và ghi Sheets vẫn không bỏ được.
 
 ## Decisions
 
