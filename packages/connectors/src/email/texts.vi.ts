@@ -50,7 +50,11 @@ export const EMAIL_TEXTS = {
   to: 'Tới',
   cc: 'Cc',
   subject: 'Tiêu đề',
-  replyTo: (id: string) => `Trả lời thư mã ${id}`,
+  /** D8: the mail a reply answers, as code read it ("<người gửi> — <tiêu đề>"). */
+  replyTo: (line: string) => `Trả lời thư của ${line}`,
+  /** The lookup found nothing (or failed): the send checks the mail again anyway. */
+  replyUnknown: 'Trả lời một thư trong bộ lọc',
+  replyLine: (sender: string, subject: string) => `${sender} — ${subject || '(không tiêu đề)'}`,
   seeAll: 'Xem đủ nội dung trên hộp duyệt',
   sent: (subject: string) => `Đã gửi email "${subject}".`,
   sentNotSaved: ' (chưa lưu được vào thư mục Đã gửi)',

@@ -2,7 +2,7 @@ import { clip } from '@dw/core/approvals';
 import type { ConnectorErrorCode } from '@dw/core/connectors';
 import { wrapData } from '@dw/core/runtime';
 import { z } from 'zod';
-import type { ConnectorTool, ToolContext, ToolResult } from '../types.ts';
+import type { CodeFilled, ConnectorTool, ToolContext, ToolResult } from '../types.ts';
 import type { EmailClient, MailAddress, MessageDetail, OutgoingMail } from './client.ts';
 import { domainOf } from './credentials.ts';
 import { type EmailFilter, filterOf, senderMatches } from './filter.ts';
@@ -265,7 +265,7 @@ const outgoingParams = z
   });
 type OutgoingParams = z.infer<typeof outgoingParams>;
 /** Code-filled payload fields (never the model's): filter name, mailbox address. */
-type Shown = OutgoingParams & { readonly resourceTitle?: string; readonly account?: string };
+type Shown = OutgoingParams & CodeFilled;
 
 /** "a@x.vn, b@y.vn (ngoài congty.vn)" — recipients outside the mailbox's domain marked (D8). */
 export function markRecipients(list: readonly string[], account: string | undefined): string {
@@ -290,7 +290,9 @@ function summarizeOutgoing(lead: string, params: Shown): string {
         ? [`${EMAIL_TEXTS.cc}: ${markRecipients(params.cc, params.account)}`]
         : []),
       `${EMAIL_TEXTS.subject}: ${params.subject}`,
-      ...(params.reply_to_message_id ? [EMAIL_TEXTS.replyTo(params.reply_to_message_id)] : []),
+      ...(params.reply_to_message_id
+        ? [params.replyTo ? EMAIL_TEXTS.replyTo(params.replyTo) : EMAIL_TEXTS.replyUnknown]
+        : []),
       preview,
     ].join('\n'),
   );
@@ -347,6 +349,31 @@ async function buildMail(
   };
 }
 
+/** One line, bounded: a subject is outside data and may hold anything. */
+const oneLine = (text: string, max: number) => {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+};
+
+/**
+ * The mail a reply answers, for the approval card (D8): read from the filter like `run` does,
+ * so a mail outside the filter is never described. Nothing on any error.
+ */
+async function describeReply(
+  ctx: Ctx,
+  params: OutgoingParams,
+): Promise<Pick<CodeFilled, 'replyTo'>> {
+  if (!params.reply_to_message_id) return {};
+  const target = checked(ctx);
+  if (!target) return {};
+  const found = await messageOfFilter(ctx, target.filter, params.reply_to_message_id);
+  if (!found.ok) return {};
+  const { from, subject } = found.message;
+  return {
+    replyTo: EMAIL_TEXTS.replyLine(oneLine(showAddress(from), 160), oneLine(subject, 200)),
+  };
+}
+
 export const emailCreateDraft: ConnectorTool<OutgoingParams, EmailClient> = {
   name: 'email_create_draft',
   description:
@@ -371,6 +398,7 @@ export const emailCreateDraft: ConnectorTool<OutgoingParams, EmailClient> = {
     summarize: (params) => summarizeOutgoing(EMAIL_TEXTS.draftTarget(params.account ?? ''), params),
     doneText: (params) => EMAIL_TEXTS.drafted(params.subject),
   },
+  describe: describeReply,
   async run(ctx, params) {
     const built = await buildMail(ctx, params);
     if (!built.ok) return built.result;
@@ -409,6 +437,7 @@ export const emailSend: ConnectorTool<OutgoingParams, EmailClient> = {
     summarize: (params) => summarizeOutgoing(EMAIL_TEXTS.sendTarget(params.account ?? ''), params),
     doneText: (params) => EMAIL_TEXTS.sent(params.subject),
   },
+  describe: describeReply,
   async run(ctx, params) {
     const built = await buildMail(ctx, params);
     if (!built.ok) return built.result;

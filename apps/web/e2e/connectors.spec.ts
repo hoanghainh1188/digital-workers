@@ -527,16 +527,18 @@ test.describe('Email connector (change 10)', () => {
     // The plan as it would leave; the quoted request above it holds the marker text too.
     const plan = article.locator('.approval-preview');
     await expect(plan.getByText(address)).toBeVisible();
-    await expect(plan.getByText('dathang@minhphat.vn')).toBeVisible();
+    // The recipient, with its outside label (the reply line below names the address too).
+    await expect(plan.getByText(/^dathang@minhphat\.vn\s*ngoài/)).toBeVisible();
     await expect(
       plan.getByText(fill(vi['approvals.email.outside'], { domain: 'gomanphu.vn' })),
     ).toBeVisible();
     await expect(plan.getByText(/Em gửi anh báo giá bình hoa men lam đợt Tết/)).toBeVisible();
     await expect(plan.getByText('Đơn hàng Minh Phát', { exact: true })).toBeVisible();
     await expect(plan.getByText(filterId)).toHaveCount(0);
-    // A reply names its filter, never the raw "<UIDVALIDITY>-<UID>" id (review #83).
+    // A reply names the mail it answers (D8), never the raw "<UIDVALIDITY>-<UID>" id.
+    await expect(plan.getByText(vi['approvals.field.reply_to_message_id'])).toBeVisible();
     await expect(
-      plan.getByText(fill(vi['approvals.email.replyTo'], { filter: 'Đơn hàng Minh Phát' })),
+      plan.getByText('dathang@minhphat.vn — Đặt 20 bình hoa men lam', { exact: true }),
     ).toBeVisible();
     await expect(plan.getByText('1-1', { exact: true })).toHaveCount(0);
 

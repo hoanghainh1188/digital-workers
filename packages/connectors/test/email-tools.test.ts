@@ -278,14 +278,73 @@ describe('email approval card (D8)', () => {
       }),
       resourceTitle: 'Đơn đại lý',
       account: 'banhang@congty.vn',
+      replyTo: 'don@minhphat.vn — Đơn tháng 12',
     });
     expect(text).toContain('Gửi email từ banhang@congty.vn');
     expect(text).toContain('Tới: x@evil.com (ngoài congty.vn)');
     expect(text).toContain('Cc: ketoan@congty.vn');
     expect(text).toContain('Tiêu đề: Xác nhận đơn');
-    expect(text).toContain(`Trả lời thư mã ${UIDV}-10`);
+    expect(text).toContain('Trả lời thư của don@minhphat.vn — Đơn tháng 12');
+    expect(text).not.toContain(`${UIDV}-10`);
     expect(text).toContain('Xem đủ nội dung trên hộp duyệt');
     expect(text.length).toBeLessThanOrEqual(600);
+  });
+});
+
+describe('the mail a reply answers, for the approval card (D8)', () => {
+  it('names its sender and subject, read from the filter', async () => {
+    const box = mailbox();
+    expect(
+      await emailSend.describe?.(ctx(box), mail({ reply_to_message_id: `${UIDV}-10` })),
+    ).toEqual({ replyTo: 'don@minhphat.vn — Đơn tháng 12' });
+    expect(
+      await emailCreateDraft.describe?.(ctx(box), mail({ reply_to_message_id: `${UIDV}-13` })),
+    ).toEqual({ replyTo: 'noreply@minhphat.vn — Thông báo tự động' });
+    expect(box.sent).toEqual([]);
+  });
+
+  it('nothing for a new mail, a mail outside the filter, another UIDVALIDITY or an error', async () => {
+    const box = mailbox();
+    expect(await emailSend.describe?.(ctx(box), mail())).toEqual({});
+    for (const id of [`${UIDV}-11`, `${UIDV}-12`, '1799999999-10', `${UIDV}-99`]) {
+      expect(await emailSend.describe?.(ctx(box), mail({ reply_to_message_id: id }))).toEqual({});
+    }
+    box.failWith = 'unavailable';
+    expect(
+      await emailSend.describe?.(ctx(box), mail({ reply_to_message_id: `${UIDV}-10` })),
+    ).toEqual({});
+  });
+
+  it('one bounded line: a subject is outside data', async () => {
+    const box = mailbox();
+    box.folders[0]?.messages.push(
+      fakeMessage(20, {
+        from: 'don@minhphat.vn',
+        subject: `Dòng 1\r\nBcc: x@evil.com ${'a'.repeat(300)}`,
+      }),
+    );
+    const described = await emailSend.describe?.(
+      ctx(box),
+      mail({ reply_to_message_id: `${UIDV}-20` }),
+    );
+    expect(described?.replyTo).not.toMatch(/[\r\n]/);
+    expect(described?.replyTo?.startsWith('don@minhphat.vn — Dòng 1 Bcc: x@evil.com')).toBe(true);
+    expect(described?.replyTo?.length).toBeLessThanOrEqual(400);
+  });
+
+  it('without the line the summary says only that it replies, never the id', () => {
+    const text = summarizePayload('email.email_send', {
+      ...mail({ reply_to_message_id: `${UIDV}-10` }),
+      account: 'banhang@congty.vn',
+    });
+    expect(text).toContain('Trả lời một thư trong bộ lọc');
+    expect(text).not.toContain(`${UIDV}-10`);
+  });
+
+  it('the line rides with the payload but never reaches the tool', () => {
+    const action = actionByKey('email.email_send');
+    const parsed = action?.params.safeParse({ ...mail(), replyTo: 'don@minhphat.vn — Đơn' });
+    expect(parsed?.success).toBe(true);
   });
 });
 

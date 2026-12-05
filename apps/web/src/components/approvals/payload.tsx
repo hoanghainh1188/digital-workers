@@ -76,7 +76,9 @@ function fieldsOf(
   const all = [...new Set([...Object.keys(payload), ...extra])];
   if (!isEmailPayload(payload)) return all;
   const known = EMAIL_ORDER.filter((field) => all.includes(field));
-  return [...known, ...all.filter((field) => field !== 'mailbox' && !EMAIL_ORDER.includes(field))];
+  // `mailbox` is the filter id; `replyTo` is shown in the reply row (D8).
+  const hidden = new Set(['mailbox', 'replyTo', ...EMAIL_ORDER]);
+  return [...known, ...all.filter((field) => !hidden.has(field))];
 }
 
 /** Each recipient on its own, those outside the mailbox's domain marked "ngoài …" (D8). */
@@ -101,8 +103,12 @@ function Recipients({ list, account }: { list: readonly unknown[]; account: stri
   );
 }
 
-/** "Một thư trong bộ lọc "Đơn hàng Minh Phát"" — never the message id itself. */
-function replyText(filter: unknown): string {
+/**
+ * "<người gửi> — <tiêu đề>" as code read it when the approval was made (D8); without it, the
+ * filter. Never the message id itself (review #83).
+ */
+function replyText(line: unknown, filter: unknown): string {
+  if (typeof line === 'string' && line !== '') return line;
   return typeof filter === 'string' && filter !== ''
     ? tf('approvals.email.replyTo', { filter })
     : t('approvals.email.replyTo.unknown');
@@ -179,7 +185,7 @@ export function PayloadView({
             <span>{fieldLabel(field)}</span>
             {account !== null && field === 'reply_to_message_id' ? (
               // The raw "<UIDVALIDITY>-<UID>" id means nothing to an approver (review #83).
-              <span>{replyText(payload.resourceTitle)}</span>
+              <span>{replyText(payload.replyTo, payload.resourceTitle)}</span>
             ) : account !== null && LIST_FIELDS.has(field) && Array.isArray(payload[field]) ? (
               <Recipients list={payload[field] as readonly unknown[]} account={account} />
             ) : (
