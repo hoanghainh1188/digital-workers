@@ -32,12 +32,12 @@ Hiện nay mọi chốt chặn trước khi worker "làm thật" chỉ là một
 
 ## Impact
 
-- **DB** (migration 0016, chỉ thêm): bảng `reviews`, `review_views`, `worker_alerts`, `worker_activity_daily`; mức quyền chờ duyệt nằm trong `reviews.subject`, không thêm cột vào `worker_grants` (design D2). Chép đề nghị chính thức đang chờ sang `reviews`; `worker_promotion_requests` giữ nguyên (không ghi mới), xoá ở bản sau.
+- **DB** (migration 0016, chỉ thêm): bảng `reviews`, `review_views`, `worker_alerts`, `worker_activity_daily`; mức quyền chờ duyệt nằm trong `reviews.subject`, không thêm cột vào `worker_grants` (design D2). Chép đề nghị chính thức đang chờ sang `reviews`; `worker_promotion_requests` giữ nguyên (không ghi mới), xoá ở bản sau. Hàm `app.monitor_companies()` (design D12).
 - **packages/scanner** (mới): `RULES`, `scanSkillVersion`, `scanWorkerConfig`, `checkExcessGrants`, `computeRisk`. `packages/skills/risk.ts` `suggestRisk` chuyển sang dùng bộ quét.
 - **packages/core**: loại / trạng thái `Review`, ngưỡng theo dõi, mã phát hiện, câu email tiếng Việt.
 - **apps/api**: `/api/reviews` (danh sách, chi tiết, duyệt, từ chối, quét lại), `/api/workers/:id/alerts`, `/api/worker-alerts/:id/acknowledge`; các route sẵn có (đề nghị / duyệt chính thức, giao kỹ năng, duyệt version, cấp quyền) đi qua `Review`.
-- **apps/runner**: job `monitor` mỗi giờ; đếm hoạt động (`worker_activity_daily`) khi gọi tool connector, bị chặn quyền, người lạ nhắn bot (api webhook).
+- **apps/runner**: job `monitor` mỗi giờ (lặp công ty qua hàm `SECURITY DEFINER` `app.monitor_companies()`, chỉ trả id); đếm hoạt động (`worker_activity_daily`) khi gọi tool connector, bị chặn quyền, người lạ nhắn bot (api webhook).
 - **packages/mail**: mẫu "Kiểm duyệt mới", "Cảnh báo worker".
 - **apps/web**: không đổi trong change này (change 11b).
 - **Thư viện**: không thêm.
-- **Tài liệu**: 0.2 #228 – #238; `docs/architecture.md` (scanner, monitoring); ROADMAP thêm change 11b (trong PR propose).
+- **Tài liệu**: 0.2 #228 – #239; `docs/architecture.md` (scanner, monitoring); ROADMAP thêm change 11b (trong PR propose).

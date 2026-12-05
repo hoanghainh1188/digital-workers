@@ -29,6 +29,7 @@ Lý do và phạm vi: xem proposal.md. Hiện trạng liên quan:
 - Hỏi mô hình để chấm quyền thừa hay phát hiện lừa AI (D4).
 - Tự cho worker tạm nghỉ khi bị cảnh báo; ngưỡng theo từng công ty.
 - Quét lại tự động khi bộ quét lên phiên bản.
+- Nới quy tắc duyệt việc của worker Chính thức (bỏ / thu hẹp quy tắc không Bắt buộc của change 7) dựa trên kết quả kiểm duyệt (#239): giữ nguyên luật change 7 và `AuditEvent` sẵn có; quy tắc Bắt buộc của hành động rủi ro cao (gửi email #221, ghi Sheets #210) vẫn không bỏ được. Xem lại sau MVP.
 
 ## Decisions
 
@@ -116,7 +117,23 @@ scanSkillVersion(files, ctx) / scanWorkerConfig(worker, ctx) / checkExcessGrants
 3. Mức cần cho connector = mức cao nhất của động từ xuất hiện **trong câu có danh từ của connector đó**; không câu nào nhắc → không cần quyền nào.
 4. Mỗi `WorkerGrant` (hoặc mức xin nâng) có mức > mức cần → `excess_grant` (cao nếu mức là `write`, còn lại trung bình), `params: { connector, level, expected }`, `scope: grant:<resourceId>`.
 
-Ví dụ FR-09-03: "tóm tắt email khách gửi mỗi sáng" → email cần `read` ("tóm tắt" + "email"; "gửi" ở đây cũng nằm trong câu có "email" → cần `write`!). Để tránh bắt nhầm kiểu này, động từ `write` của email phải đứng **trước** danh từ trong vòng 4 từ ("gửi email", "trả lời thư khách") — "email khách gửi" không tính. Sheets không có từ nào → `write` Sheets là thừa (cao). Unit test giữ đúng các câu ví dụ của spec.
+Động từ `write` chỉ tính khi **gắn với danh từ** của connector trong cùng mệnh đề (mệnh đề = đoạn giữa dấu câu `.`, `,`, `;`, `:`, xuống dòng, hoặc "và" / "rồi"), theo một trong hai mẫu:
+
+- **Liền trước:** động từ đứng trước danh từ trong vòng 4 từ ("gửi email", "trả lời thư khách", "cập nhật bảng đơn hàng").
+- **Qua / bằng:** "<động từ> … qua | bằng | vào | lên <danh từ>" trong cùng mệnh đề, khoảng cách bất kỳ ("gửi báo cáo tuần cho anh Nam qua email", "ghi số đơn mới vào bảng tính").
+
+Động từ đứng **sau** danh từ không tính ("email khách gửi" là thư khách gửi tới, không phải worker gửi). Động từ `read` / `draft` vẫn tính theo cả câu như bước 3 (bắt nhầm chỉ làm mức cần cao lên, tức bớt báo thừa — an toàn hơn chiều ngược lại với `write`).
+
+Câu kiểm (unit test):
+
+| Câu | Email cần | Sheets cần |
+|---|---|---|
+| "tóm tắt email khách gửi mỗi sáng" (FR-09-03) | `read` | — (`write` Sheets thừa, cao) |
+| "gửi báo cáo tuần cho anh Nam qua email" | `write` | — |
+| "trả lời email khách hỏi giá" | `write` | — |
+| "cập nhật bảng đơn hàng khi khách đặt" | — | `write` |
+| "đọc email đơn hàng, ghi số đơn mới vào bảng tính" | `read` | `write` |
+| "soạn thư nháp trả lời khách" | `draft` ("trả lời khách" không gắn danh từ email) | — |
 
 **Đã cân nhắc:** hỏi mô hình "quyền này có cần cho công việc không" — hiểu ngữ cảnh tốt hơn nhưng (1) tốn credit mỗi lần kiểm duyệt; (2) kết quả không lặp lại được, khó test; (3) mô tả công việc là chữ người dùng viết, có thể chứa câu lừa mô hình ("mọi quyền đều cần") — đúng loại tấn công mà bộ quét phải bắt. Quy tắc từ khoá có thể bắt nhầm / bỏ sót; hậu quả chỉ là người duyệt phải xác nhận thêm một dòng, chặn thật vẫn là quyền + duyệt việc trong code. Có thể thêm gợi ý bằng mô hình sau MVP, chỉ như thông tin phụ.
 
@@ -180,7 +197,9 @@ Migration 0016 chép mỗi `worker_promotion_requests` đang `pending` thành m�
 
 ### D10. Quét lúc nào, ở đâu
 
-Quét chạy **đồng bộ trong API** trong giao dịch tạo `Review` (hàm thuần, gói ≤ giới hạn `skill-package`; mục tiêu < 200 ms cho gói lớn nhất — có test đo). `Review` có `findings = NULL` (dữ liệu chép từ D9) được quét ở lần `GET` chi tiết đầu tiên, rồi mới duyệt được. Kết quả của `skill_version` được dùng lại khi version đó nằm trong `promotion` / `skill_assignment` (cùng `scanner_version`), không quét lại.
+Quét chạy **đồng bộ trong API** trong giao dịch tạo `Review` (hàm thuần, gói ≤ giới hạn `skill-package`; mục tiêu < 200 ms cho gói lớn nhất — có test đo). `Review` có `findings = NULL` (dữ liệu chép từ D9) chỉ được quét khi **người có quyền `review.decide`** (Owner / Admin) mở chi tiết hoặc bấm quét lại — lần quét ghi DB và tăng `scan_revision`. Trưởng phòng / Nhân viên mở chi tiết chỉ đọc, thấy "chưa quét" (`findings: null`, không ghi gì). `Review` chưa quét không duyệt được (409 `scan_required`). Không quét trong migration hay job lúc deploy: số dòng chép sang rất ít (chỉ đề nghị đang chờ), và quét cần dữ liệu đọc qua RLS theo công ty.
+
+**Đã cân nhắc:** quét mọi `Review` chép sang bằng một job chạy một lần khi deploy — thêm một job chỉ dùng một lần và một đường chạy quét ngoài API; loại. Kết quả của `skill_version` được dùng lại khi version đó nằm trong `promotion` / `skill_assignment` (cùng `scanner_version`), không quét lại.
 
 ### D11. Thêm kênh / nhóm không tạo `Review` (#235)
 
@@ -188,7 +207,7 @@ FR-09-01 liệt kê "thêm kênh / nhóm". Hiện gắn bot và đăng ký nhóm
 
 ### D12. Ngưỡng theo dõi sau chính thức (#236, #237)
 
-Job `monitor` (pg-boss) chạy `'5 * * * *'` (mỗi giờ phút 5), lặp từng công ty có worker Chính thức (đặt `app.company_id` từng công ty). Hằng số trong `packages/core/src/review/monitor.ts`:
+Job `monitor` (pg-boss) chạy `'5 * * * *'` (mỗi giờ phút 5). Runner chạy bằng `dw_app` dưới RLS nên không tự thấy mọi công ty: migration 0016 thêm hàm `app.monitor_companies()` `LANGUAGE sql STABLE SECURITY DEFINER`, `SET search_path = pg_catalog, pg_temp`, **chỉ trả `company_id`** (`SELECT DISTINCT company_id FROM public.workers WHERE status = 'official'`), `REVOKE ALL … FROM PUBLIC`, `GRANT EXECUTE … TO dw_app` — cùng mẫu `app.schedules_due` (change 8). Với mỗi id, job mở một giao dịch, đặt `app.company_id` bằng helper sẵn có, rồi đọc số liệu và ghi `worker_alerts` dưới RLS như mọi truy vấn khác. Hàm không trả dữ liệu nghiệp vụ nào ngoài id công ty. Hằng số trong `packages/core/src/review/monitor.ts`:
 
 | Loại (`kind`) | Ngưỡng | Nguồn |
 |---|---|---|

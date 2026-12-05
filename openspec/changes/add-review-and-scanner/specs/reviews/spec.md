@@ -99,11 +99,23 @@ Owner / Admin SHALL từ chối được `Review` đang chờ kèm lý do bắt 
 - **THEN** worker vẫn chỉ có `read` trên tài nguyên đó và người yêu cầu thấy lý do
 
 ### Requirement: Quét lại Review
-Owner / Admin SHALL quét lại được `Review` đang chờ bằng phiên bản bộ quét hiện tại trên cùng nội dung. Quét lại MUST thay danh sách phát hiện, tính lại mức rủi ro và xoá các xác nhận đã có.
+Owner / Admin SHALL quét lại được `Review` đang chờ bằng phiên bản bộ quét hiện tại trên cùng nội dung. Quét lại MUST thay danh sách phát hiện, tính lại mức rủi ro và xoá các xác nhận đã có. `Review` chưa quét (chép từ bản trước) MUST chỉ được quét khi Owner / Admin mở hoặc quét lại, và MUST không duyệt được khi chưa quét.
 
 #### Scenario: Quét lại sau khi có quy tắc mới
 - **WHEN** Admin quét lại một `Review` và quy tắc mới tìm thêm một phát hiện mức cao
 - **THEN** `Review` có phát hiện mới, mức rủi ro thành cao và các xác nhận cũ bị xoá
+
+#### Scenario: Đề nghị chép sang chưa quét, Trưởng phòng mở
+- **WHEN** Trưởng phòng mở chi tiết `Review` lên chính thức chép từ bản trước, chưa có kết quả quét
+- **THEN** thấy trạng thái "chưa quét", không có lần quét nào chạy và dữ liệu `Review` không đổi
+
+#### Scenario: Đề nghị chép sang chưa quét, Admin mở
+- **WHEN** Admin mở chi tiết `Review` chép từ bản trước, chưa có kết quả quét
+- **THEN** `Review` được quét bằng phiên bản bộ quét hiện tại và có mức rủi ro trước khi Admin duyệt
+
+#### Scenario: Duyệt Review chưa quét
+- **WHEN** Admin gửi thẳng yêu cầu duyệt một `Review` chưa có kết quả quét
+- **THEN** API trả 409 `scan_required` và `Review` vẫn đang chờ
 
 ### Requirement: Ai quyết Review
 Chỉ Owner / Admin SHALL duyệt, từ chối hoặc quét lại `Review`. Trưởng phòng / Nhân viên làm các việc này MUST nhận 403 kèm `AuditEvent` truy cập bị từ chối.
