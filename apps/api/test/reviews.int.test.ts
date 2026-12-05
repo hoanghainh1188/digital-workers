@@ -745,6 +745,54 @@ describe('reviews (spec reviews)', () => {
     });
   });
 
+  describe('Quét lại lúc duyệt khớp lúc tạo (review #86)', () => {
+    /**
+     * Approve straight after creating, nothing changed: the scan at the decision equals the
+     * stored one (same level, same finding ids), so no `review_changed`.
+     */
+    async function approveUnchanged(reviewId: string) {
+      const [before] = await reviewsOf(a, 'id = $1', [reviewId]);
+      const res =
+        before?.risk === 'high'
+          ? await approveFully(t.app, a.admin.cookie, reviewId)
+          : await approveBody(reviewId, a.admin.cookie, { scanRevision: before?.scan_revision });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await reviewsOf(a, 'id = $1', [reviewId])).toMatchObject([
+        { status: 'approved', scan_revision: before?.scan_revision },
+      ]);
+    }
+
+    it('promotion', async () => {
+      const { reviewId } = await proposed('Đọc bảng đơn hàng mỗi sáng.', 'read');
+      await approveUnchanged(reviewId);
+    });
+
+    it('skill_version, kể cả mức tác giả chọn cao hơn bộ quét (maxRisk với proposedRisk)', async () => {
+      const id = await createSkill(t.app, a.admin.cookie, skillMd(skillName('khong-doi')));
+      const sent = await submit(t.app, a.admin.cookie, id, 'high');
+      expect(sent.statusCode).toBe(200);
+      const reviewId = sent.json().reviewId as string;
+      expect(await reviewsOf(a, 'id = $1', [reviewId])).toMatchObject([{ risk: 'high' }]);
+      await approveUnchanged(reviewId);
+    });
+
+    it('skill_assignment', async () => {
+      const worker = await workerIn(t, a, 'active');
+      const skill = await approvedSkill(t.app, a.admin.cookie);
+      const res = await assign(t.app, a.manager.cookie, worker, skill.id);
+      expect(res.statusCode).toBe(202);
+      await approveUnchanged(res.json().reviewId);
+    });
+
+    it('grant_raise', async () => {
+      const worker = await workerIn(t, a, 'active');
+      await setJob(a, worker, 'Đọc bảng đơn hàng mỗi sáng.');
+      const res = await grant(a.admin.cookie, worker, await file(a), 'write');
+      expect(res.statusCode).toBe(202);
+      await approveUnchanged(res.json().reviewId);
+    });
+  });
+
   describe('AuditEvent (4.6)', () => {
     it('tạo / duyệt / từ chối / quét lại / đã thay chỉ có id, loại, mức, số phát hiện', async () => {
       const events = (await auditEventsOf(harness, a.companyId)).filter((e) =>
