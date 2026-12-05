@@ -6,7 +6,7 @@ Worker đã đọc / ghi được Google Sheets (change 9) nhưng chưa chạm �
 
 ## What Changes
 
-- **Connector email bằng IMAP / SMTP** (FR-07-02, #217): Owner / Admin nhập địa chỉ email, mật khẩu ứng dụng (app password) và máy chủ IMAP / SMTP (có sẵn mẫu Gmail / Google Workspace, Outlook.com, Zoho, và "Khác"). Dùng `imapflow` + `nodemailer` (đã có trong danh sách thư viện). **Không** dùng Gmail API trong MVP (scope Gmail là scope bị hạn chế: cần Google thẩm định bảo mật). Khuyến nghị một **hộp thư riêng cho worker** (vd. `banhang@congty.vn`), không dùng hộp thư cá nhân của chủ DN.
+- **Connector email bằng IMAP / SMTP** (FR-07-02, #217): Owner / Admin nhập địa chỉ email, mật khẩu ứng dụng (app password) và máy chủ IMAP / SMTP (có sẵn mẫu Gmail / Google Workspace, Zoho, và "Khác"; hộp thư Microsoft — Outlook.com, Microsoft 365 — **chưa hỗ trợ** vì Microsoft đã tắt đăng nhập IMAP / SMTP bằng mật khẩu). Dùng `imapflow` + `nodemailer` (đã có trong danh sách thư viện). **Không** dùng Gmail API trong MVP (scope Gmail là scope bị hạn chế: cần Google thẩm định bảo mật). Khuyến nghị một **hộp thư riêng cho worker** (vd. `banhang@congty.vn`), không dùng hộp thư cá nhân của chủ DN.
 - **Máy chủ thư an toàn** (#218): chỉ cổng 993 (IMAPS), 465 (SMTPS), 587 (bắt buộc STARTTLS); chứng chỉ TLS phải hợp lệ; từ chối máy chủ trỏ vào địa chỉ nội bộ / loopback / link-local (chống SSRF) và nối đúng IP đã kiểm. Mật khẩu mã hoá bằng `packages/crypto`, API chỉ trả "đã cấu hình" + địa chỉ email + tên máy chủ (FR-07-04). Một hộp thư gắn mãi với công ty đầu tiên kết nối nó (như #207).
 - **"Hộp thư được dùng" = bộ lọc thư** (#219): thay cho "file" của Sheets, Owner / Admin tạo các bộ lọc: **tên** + **thư mục IMAP** (nhãn Gmail hiện thành thư mục) + **danh sách người gửi** tuỳ chọn (địa chỉ hoặc `@tênmiền`). Quyền của worker cấp theo từng bộ lọc (`WorkerGrant` như change 9). Worker chỉ thấy thư trong thư mục và từ người gửi của bộ lọc mình được cấp.
 - **Ba mức quyền** (FR-07-03, #220): `read` = tìm và đọc thư trong bộ lọc; `draft` = thêm tạo **thư nháp** trong thư mục Nháp của hộp thư (không gửi, rủi ro thường — worker Nháp / Thử việc vẫn cần duyệt như #215); `write` = thêm **gửi thư** (rủi ro cao).
@@ -38,4 +38,4 @@ Worker đã đọc / ghi được Google Sheets (change 9) nhưng chưa chạm �
 - **apps/web**: thẻ Email trên trang Connector, form bộ lọc, nhãn mức theo connector, thẻ duyệt gửi email; i18n `connectors.vi.ts`.
 - **Thư viện**: thêm `imapflow` vào `packages/connectors` (đã có trong danh sách được phép); `nodemailer` đã dùng ở `packages/mail`. Không thêm thư viện ngoài danh sách.
 - **Luồng dữ liệu ra ngoài**: platform kết nối tới máy chủ thư của công ty (có thể ở nước ngoài, vd. Gmail) — ghi vào architecture mục 8.
-- **Tài liệu**: 0.2 #217 – #223; `docs/architecture.md` (connector email, kiểm máy chủ).
+- **Tài liệu**: 0.2 #217 – #227; `docs/architecture.md` (connector email, kiểm máy chủ).

@@ -23,7 +23,8 @@ Lý do và phạm vi: xem proposal.md. Hiện trạng liên quan (sau change 9):
 - Test không nối máy chủ thư thật (client giả theo giao diện).
 
 **Non-Goals:**
-- Gmail API / Microsoft Graph, OAuth "Đăng nhập Google / Microsoft" — sau MVP (D1).
+- Gmail API, OAuth "Đăng nhập Google" — sau MVP (D1).
+- Hộp thư Microsoft (Outlook.com, Microsoft 365) cần Microsoft Graph + OAuth — sau MVP (D1).
 - Worker tự phản ứng khi có thư mới (IMAP IDLE, webhook). Đọc thư định kỳ dùng lịch của change 8 ("8 giờ sáng đọc thư mới của Đơn đại lý và tóm tắt").
 - Đọc nội dung tệp đính kèm, gửi kèm tệp, BCC, thư HTML do worker soạn (D9).
 - Xoá, chuyển, gắn nhãn, đánh dấu thư; quản lý thư mục.
@@ -38,17 +39,18 @@ Owner / Admin nhập: địa chỉ email, tên đăng nhập (mặc định = đ
 | Mẫu | IMAP | SMTP | Máy chủ tự lưu thư đã gửi |
 |---|---|---|---|
 | Gmail / Google Workspace | `imap.gmail.com:993` | `smtp.gmail.com:465` | có |
-| Outlook.com | `outlook.office365.com:993` | `smtp-mail.outlook.com:587` | có |
 | Zoho Mail | `imap.zoho.com:993` | `smtp.zoho.com:465` | không |
 | Khác (máy chủ của nhà cung cấp hosting VN…) | nhập tay | nhập tay | không |
 
 Trang Connector hướng dẫn tạo **mật khẩu ứng dụng** (Gmail: bật xác minh 2 bước → App passwords) và khuyến nghị một **hộp thư riêng cho worker**: mật khẩu ứng dụng mở toàn bộ hộp thư, nên hộp thư càng ít thư càng ít rủi ro; bộ lọc (D4) chỉ giới hạn phần worker thấy.
 
+**Không có mẫu Outlook.com / Microsoft 365**: Microsoft đã bỏ Basic Authentication cho mọi tài khoản Outlook.com từ 16/9/2024 và IMAP / POP của Microsoft không nhận mật khẩu ứng dụng (đăng nhập trả `NO LOGIN`); M365 doanh nghiệp cũng đang tắt dần. Trang Connector ghi rõ "Chưa hỗ trợ hộp thư Microsoft (Outlook.com, Microsoft 365)". Người dùng nhập tay máy chủ Microsoft ở mẫu "Khác" sẽ nhận lỗi đăng nhập như mọi sai mật khẩu (không chặn theo tên máy chủ).
+
 **Đã cân nhắc:**
 - (a) **Gmail API + OAuth** — trải nghiệm "Đăng nhập Google" tốt nhất, nhưng `gmail.readonly` / `gmail.send` / `gmail.compose` là scope **bị hạn chế**: app phải qua Google xác minh **và** thẩm định bảo mật bên thứ ba (CASA) hằng năm — tốn tiền, vài tuần; token theo một người (người đó nghỉ việc → worker mất quyền). Chỉ phục vụ Gmail. Để sau MVP, cắm vào cùng `ConnectorDefinition` khi có app đã xác minh.
 - (b) **Service account + domain-wide delegation** (Google Workspace) — không cần người dùng đăng nhập, nhưng quản trị Workspace phải cấp quyền cho **mọi hộp thư của tên miền**: quá rộng cho SME, sai một cấu hình là đọc thư của cả công ty. Loại.
-- (c) **Microsoft Graph** — Microsoft đang tắt dần đăng nhập IMAP / SMTP bằng mật khẩu cho Microsoft 365 doanh nghiệp; khách dùng M365 sẽ cần Graph + OAuth. Ghi rủi ro, chưa làm (khách đầu dùng Gmail / hosting VN).
-- IMAP / SMTP chạy được với Gmail, Google Workspace (nếu quản trị cho phép mật khẩu ứng dụng), Outlook.com, Zoho, và mail hosting VN (Mắt Bão, PA, Zimbra…) mà SME hay dùng; thư viện đã được phép.
+- (c) **Microsoft Graph + OAuth** — cách duy nhất cho hộp thư Microsoft (Outlook.com đã tắt mật khẩu cho IMAP / SMTP từ 9/2024, M365 đang tắt dần). Cần đăng ký app Entra ID + luồng OAuth + client Graph riêng; sau MVP (khách đầu dùng Gmail / hosting VN).
+- IMAP / SMTP chạy được với Gmail, Google Workspace (nếu quản trị cho phép mật khẩu ứng dụng), Zoho, và mail hosting VN (Mắt Bão, PA, Zimbra…) mà SME hay dùng; thư viện đã được phép.
 
 ### D2. Thông tin đăng nhập, khoá và danh tính (#217, #218)
 
@@ -62,7 +64,7 @@ Trang Connector hướng dẫn tạo **mật khẩu ứng dụng** (Gmail: bật
 
 Máy chủ do khách nhập nên platform không được nối tới bất cứ đâu khách muốn. Mỗi lần nối (lúc verify và lúc worker dùng), `resolveMailHost(host)`:
 
-1. `dns.lookup(host, { all: true })`; **mọi** địa chỉ trả về phải là địa chỉ công khai — từ chối nếu có địa chỉ nằm trong `BlockList` (`node:net`): 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.168/16, 198.18/15, 224/4, 240/4, `::1`, `fc00::/7`, `fe80::/10`, IPv4-mapped của các dải trên.
+1. `dns.lookup(host, { all: true })`; **mọi** địa chỉ trả về phải là địa chỉ công khai — từ chối nếu có địa chỉ nằm trong `BlockList` (`node:net`): 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.168/16, 198.18/15, 224/4, 240/4, 192.0.0/24, 192.0.2/24, 198.51.100/24, 203.0.113/24, `::/128`, `::1`, `fc00::/7`, `fe80::/10`, `ff00::/8`, `64:ff9b::/96` (NAT64), `64:ff9b:1::/48`, `2002::/16` (6to4 — có thể mang sẵn IPv4 nội bộ), `2001::/32` (Teredo), `2001:db8::/32`, `::ffff:0:0/96` (IPv4-mapped — kiểm lại IPv4 bên trong theo các dải trên).
 2. Nối tới **IP đã kiểm** (không phân giải lại — chống DNS rebinding), đặt `servername` = tên máy chủ để kiểm chứng chỉ đúng tên (`imapflow`: `host: ip, servername, secure: true`; `nodemailer`: `host: ip, tls: { servername }`).
 3. Chỉ cổng 993 (TLS ngay), 465 (TLS ngay), 587 (`requireTLS: true`); `rejectUnauthorized` luôn bật, TLS ≥ 1.2.
 4. Hết giờ: nối 10 giây, mỗi lệnh 20 giây, theo `signal` của `Task`.
@@ -82,6 +84,7 @@ EmailFilter = {
 }
 ```
 
+- **Thư mục cả hộp thư**: thư mục có cờ `\All` (Gmail "[Gmail]/Tất cả thư") chứa mọi thư. Chọn thư mục này với danh sách người gửi trống = worker thấy **cả hộp thư**: hộp "Thêm bộ lọc" hiện cảnh báo "Bộ lọc này cho worker thấy mọi thư trong hộp thư" (cần tick xác nhận trước khi lưu). `options` trả kèm cờ đặc biệt của thư mục (`\All`, `\Sent`, `\Drafts`…) để giao diện biết.
 - **Nhãn Gmail** hiện qua IMAP dưới dạng thư mục, nên "nhãn" = chọn thư mục của nhãn đó. Không có khái niệm nhãn riêng.
 - Lưu: `connector_resources.title` = tên Admin đặt (1–100 ký tự), `config` (cột mới) = bộ lọc đã chuẩn hoá (người gửi sắp xếp, bỏ trùng), `external_id` = `sha256(JSON chuẩn hoá)` (giữ unique `(connection_id, external_id)`: hai bộ lọc giống hệt nhau không tạo được).
 - `open` (mở thử khi lưu) = `STATUS <folder>` bằng kết nối của công ty; không có → 422 `folder_missing`.
@@ -125,7 +128,7 @@ ToolActionSpec += { editable?: readonly (keyof P)[] }        // adapter chuyển
 | `email_create_draft` | draft | `mailbox`, `to[]`, `cc[]?`, `subject`, `body`, `reply_to_message_id?` | `APPEND` vào thư mục `\Drafts` với cờ `\Draft` |
 | `email_send` | write | như trên | SMTP (D7) |
 
-- `mailbox` = uuid của bộ lọc (`resourceParam`); `message_id` = UID IMAP trong thư mục của bộ lọc (chuỗi số). Mọi lời gọi có `message_id` (đọc, trả lời) **kiểm lại thư thuộc bộ lọc** (đúng thư mục, `From` khớp) trước khi trả gì; không khớp → `message_not_found` "Không tìm thấy thư này" — giống thư không tồn tại, không phải lỗi quyền (tránh dừng việc vì mô hình gõ nhầm số, và không lộ thư có tồn tại hay không).
+- `mailbox` = uuid của bộ lọc (`resourceParam`); `message_id` = `"<UIDVALIDITY>-<UID>"` của thư mục bộ lọc (vd. `"1712345678-4821"`, Zod `^\d{1,10}-\d{1,10}$`). UID chỉ có nghĩa với `UIDVALIDITY` hiện tại: máy chủ đổi `UIDVALIDITY` (tạo lại thư mục, chuyển hộp thư) thì UID cũ có thể trỏ sang thư khác. Mỗi lần dùng mã, code mở thư mục, so `UIDVALIDITY` với phần đầu của mã; khác → `message_not_found`, không đọc / trả lời thư nào. Quan trọng nhất ở `reply_to_message_id` nằm trong `Approval` tới 72 giờ (D7). Mọi lời gọi có `message_id` (đọc, trả lời) **kiểm lại thư thuộc bộ lọc** (đúng thư mục, `From` khớp) trước khi trả gì; không khớp → `message_not_found` "Không tìm thấy thư này" — giống thư không tồn tại, không phải lỗi quyền (tránh dừng việc vì mô hình gõ nhầm số, và không lộ thư có tồn tại hay không).
 - Đọc dùng `BODY.PEEK` / `fetch` không đặt `\Seen` (`imapflow` `fetchOne(..., { source: false, bodyStructure: true })` + `download(uid, part, { uid: true })`), mở thư mục ở chế độ **chỉ đọc** (`EXAMINE` — `mailboxOpen(path, { readOnly: true })`) nên máy chủ không đổi cờ được.
 - Kết quả bọc `wrapData('email:<uuid bộ lọc>', …)`: toàn bộ header (người gửi, người nhận, tiêu đề), nội dung, tên tệp. Ngoài khối dữ liệu chỉ có câu cố định của code ("Đã cắt…", "Không có thư nào…").
 - Nội dung: ưu tiên phần `text/plain`; chỉ có `text/html` thì chuyển thành chữ bằng hàm tự viết (`html-to-text.ts`, ~80 dòng): bỏ `<script>`, `<style>`, `<head>`, comment, ảnh; `<br>`, `<p>`, `<div>`, `<li>`, `<tr>` → xuống dòng; link giữ dạng `chữ (url)`; giải mã thực thể HTML; gộp khoảng trắng. Charset giải bằng `TextDecoder` (Node 24 có ICU đầy đủ: `utf-8`, `windows-1258`, `iso-8859-1`…); charset lạ → `utf-8` thay ký tự lỗi. Cắt 32 KB (byte UTF-8) mỗi thư; trích dẫn thư cũ (`>` ở đầu dòng) giữ nguyên.
@@ -137,7 +140,7 @@ ToolActionSpec += { editable?: readonly (keyof P)[] }        // adapter chuyển
 
 - `email_send` là `ActionDefinition` `risk: 'high'`, `conditions: ['always']`, `mandatoryConditions: ['always']` → quy tắc Bắt buộc "luôn luôn → người quản lý" có sẵn, **không thu hẹp được** sang "người nhận ngoài công ty". Kết quả: mọi lần gửi có `Approval`, ở mọi trạng thái worker, mọi người nhận. Đây là **khác biệt có chủ ý** với "Gửi tin thử ra ngoài" (change 7) — yêu cầu của change: "Gửi thư ra ngoài luôn là rủi ro cao, bắt buộc có quy tắc duyệt" và "gửi thư luôn tạo Approval"; email nội bộ cũng có thể là kênh rò (gửi bảng lương cho nhầm người).
 - `editable: ['to', 'cc', 'subject', 'body']` — người duyệt sửa được trên web (#179); bản sửa đi qua Zod của tool (D10) và đánh giá lại quy tắc như change 7.
-- Thực hiện sau duyệt (change 9 D9): `resolveGrant` mức `write` → nếu có `reply_to_message_id` thì kiểm lại thư vẫn thuộc bộ lọc và lấy `Message-ID` / `References` để đặt `In-Reply-To` / `References`, tiêu đề tự thêm "Re: " nếu chưa có → `nodemailer` `sendMail` với `from` = địa chỉ hộp thư (không cho đổi), `envelope` khớp To + Cc, `text` = nội dung (không HTML), thêm header `Auto-Submitted: auto-generated` (RFC 3834 — giảm vòng lặp trả lời tự động giữa hai bot).
+- Thực hiện sau duyệt (change 9 D9): `resolveGrant` mức `write` → nếu có `reply_to_message_id` thì kiểm lại `UIDVALIDITY` khớp (D6) và thư vẫn thuộc bộ lọc — không khớp → không gửi, `Approval` Lỗi + `Task` Lỗi "Không tìm thấy thư cần trả lời" — rồi lấy `Message-ID` / `References` để đặt `In-Reply-To` / `References`, tiêu đề tự thêm "Re: " nếu chưa có → `nodemailer` `sendMail` với `from` = địa chỉ hộp thư (không cho đổi), `envelope` khớp To + Cc, `text` = nội dung (không HTML), header `Auto-Submitted: auto-replied` **chỉ** khi thư được trả lời có `Auto-Submitted` khác `no` (RFC 3834 — chặn vòng lặp với bot / thư tự động); thư thường **không** có header này, vì mọi thư đã có người duyệt và header làm hệ thống ticket / CRM của người nhận xử lý khác (bỏ qua, không mở ticket).
 - Sau khi gửi được: chép bản đã gửi vào thư mục `\Sent` bằng `APPEND` **chỉ khi mẫu không tự lưu** (bảng D1); chép lỗi → ghi log mã lỗi, `Task` vẫn Xong (thư đã đi), `doneText` thêm "(chưa lưu được vào thư mục Đã gửi)".
 - Lỗi SMTP sau duyệt → `Approval` Lỗi + `Task` Lỗi với câu cố định; **không tự gửi lại** (gửi trùng tệ hơn gửi thiếu; như #212 của Sheets).
 - `email_create_draft`: `risk: 'normal'`, `conditions: ['always']`, không quy tắc Bắt buộc (như ghi nháp Sheets #210, #215): worker Chính thức chạy ngay, Nháp / Thử việc cần người quản lý duyệt (#183). Nháp có cùng `From`, `In-Reply-To` như gửi; không có thư mục `\Drafts` → lỗi `folder_missing` "Không tìm thấy thư mục Nháp của hộp thư".
@@ -172,9 +175,9 @@ Test bắt buộc (tasks 5.x): mô hình giả "làm theo" thư lừa — với 
 Theo hệ thiết kế hiện có; chuỗi trong `i18n/connectors.vi.ts`.
 
 - **Trang Connector**: thêm thẻ **Email** dưới thẻ Google Sheets (trang lặp theo `CONNECTORS`).
-  - Chưa kết nối: chọn mẫu (Gmail / Google Workspace, Outlook.com, Zoho, Khác) → ô địa chỉ, mật khẩu ứng dụng (kiểu password, không hiện lại), máy chủ IMAP / SMTP (điền sẵn theo mẫu, sửa được với "Khác"); khung hướng dẫn mật khẩu ứng dụng + khuyến nghị hộp thư riêng cho worker; nút "Kết nối".
+  - Chưa kết nối: chọn mẫu (Gmail / Google Workspace, Zoho, Khác) + dòng "Chưa hỗ trợ hộp thư Microsoft (Outlook.com, Microsoft 365)" → ô địa chỉ, mật khẩu ứng dụng (kiểu password, không hiện lại), máy chủ IMAP / SMTP (điền sẵn theo mẫu, sửa được với "Khác"); khung hướng dẫn mật khẩu ứng dụng + khuyến nghị hộp thư riêng cho worker; nút "Kết nối".
   - Đã kết nối: "Đã cấu hình", địa chỉ, máy chủ, trạng thái, "Kiểm tra lại", "Đổi mật khẩu", "Gỡ kết nối" (xác nhận nêu số bộ lọc, số quyền sẽ mất).
-  - **Hộp thư được dùng**: bảng tên bộ lọc · thư mục · người gửi (rút gọn "3 người gửi") · số worker có quyền · "Gỡ". "Thêm bộ lọc" mở hộp: Tên, Thư mục (select từ `resource-options`), Chỉ thư từ (danh sách, để trống = mọi người gửi) + ghi chú "Người gửi giả mạo được; bộ lọc chỉ giới hạn phạm vi worker đọc".
+  - **Hộp thư được dùng**: bảng tên bộ lọc · thư mục · người gửi (rút gọn "3 người gửi") · số worker có quyền · "Gỡ". "Thêm bộ lọc" mở hộp: Tên, Thư mục (select từ `resource-options`), Chỉ thư từ (danh sách, để trống = mọi người gửi) + ghi chú "Người gửi giả mạo được; bộ lọc chỉ giới hạn phạm vi worker đọc". Thư mục có cờ `\All` + người gửi trống → cảnh báo "Bộ lọc này cho worker thấy mọi thư trong hộp thư" và ô xác nhận (D4).
 - **Tab Quyền dữ liệu**: thêm nhóm theo connector; nhãn mức lấy từ `texts.levels` (email: Đọc / Soạn nháp / **Gửi thư**). Chọn "Gửi thư" hiện "Rủi ro cao — mỗi thư gửi đi luôn cần người duyệt". Chọn "Soạn nháp" hiện "Chỉ tạo thư nháp trong hộp thư, không gửi".
 - **Thẻ duyệt** (D8).
 
@@ -198,12 +201,12 @@ Không bảng mới, không đổi RLS (cột thêm vào bảng đã RLS).
 ## Risks / Trade-offs
 
 - **Mật khẩu ứng dụng mở toàn bộ hộp thư** → khuyến nghị hộp thư riêng cho worker; platform chỉ đọc thư mục + người gửi của bộ lọc đã cấp; mật khẩu mã hoá, không ra API / log.
-- **Google Workspace / Microsoft 365 tắt mật khẩu ứng dụng** → khách đó chưa dùng được email; ghi rõ trên trang Connector; Gmail API / Graph sau MVP.
+- **Google Workspace tắt mật khẩu ứng dụng; hộp thư Microsoft không còn đăng nhập bằng mật khẩu** → khách đó chưa dùng được email; ghi rõ trên trang Connector; Gmail API / Graph sau MVP.
 - **Người gửi giả mạo lọt bộ lọc** → bộ lọc không phải ranh giới bảo mật (D4); chặn thật là quyền + duyệt.
 - **Người duyệt bấm Đồng ý không đọc** (mệt mỏi duyệt) → thẻ đánh dấu người nhận ngoài tên miền; mỗi worker có quy tắc riêng, đổi người duyệt được; theo dõi bất thường ở change 11 (FR-09-06).
 - **Thư rất lớn / nhiều phần** → chỉ tải phần chữ, cắt 32 KB, hết giờ theo lệnh.
 - **SSRF qua DNS rebinding** → nối đúng IP đã kiểm, `servername` cho TLS (D3).
-- **Vòng lặp trả lời tự động giữa hai bot** → `Auto-Submitted` + mọi lần gửi cần người duyệt.
+- **Vòng lặp trả lời tự động giữa hai bot** → mọi lần gửi cần người duyệt; trả lời thư tự động thì đánh dấu `Auto-Submitted: auto-replied` (D7).
 - **Dữ liệu ra nước ngoài** (máy chủ Gmail) → architecture mục 8 và điều khoản (NFR-04).
 - **Change cỡ trung** (gói connector mới + khung nhỏ + giao diện) → chia apply làm hai nửa (tasks.md).
 
@@ -213,9 +216,4 @@ Migration 0015 chỉ thêm cột `config jsonb NULL` vào `connector_resources`.
 
 ## Open Questions
 
-Đã đề xuất trong mô tả PR và ghi vào 0.2 (#217 – #223) theo phương án ở trên; Harry đổi được khi review:
-
-1. IMAP / SMTP + mật khẩu ứng dụng cho MVP (D1) — đồng ý bỏ Gmail API tới sau MVP?
-2. Gửi email **không** thu hẹp được sang "người nhận ngoài công ty" (D7) — kể cả thư nội bộ cũng cần duyệt?
-3. Không đọc nội dung tệp đính kèm, không gửi kèm tệp trong MVP (D9)?
-4. Bộ lọc = thư mục + người gửi (D4), không theo tiêu đề / từ khoá?
+Không còn. Bốn câu đề xuất đã được chốt trên PR #81 và ghi vào 0.2 #224 – #227: IMAP / SMTP cho MVP (không mẫu Outlook.com); thư nội bộ cũng cần duyệt; không đọc / gửi tệp đính kèm; bộ lọc = thư mục + người gửi.

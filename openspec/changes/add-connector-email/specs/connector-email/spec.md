@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Kết nối hộp thư bằng IMAP và SMTP
-Owner hoặc Admin SHALL kết nối một hộp thư của công ty bằng địa chỉ email, mật khẩu (mật khẩu ứng dụng) và máy chủ IMAP / SMTP, chọn từ mẫu có sẵn (Gmail / Google Workspace, Outlook.com, Zoho) hoặc nhập tay. Hệ thống MUST đăng nhập thử cả IMAP và SMTP trước khi lưu; mật khẩu MUST được mã hoá và API chỉ trả "đã cấu hình", địa chỉ email và tên máy chủ (FR-07-04).
+Owner hoặc Admin SHALL kết nối một hộp thư của công ty bằng địa chỉ email, mật khẩu (mật khẩu ứng dụng) và máy chủ IMAP / SMTP, chọn từ mẫu có sẵn (Gmail / Google Workspace, Zoho) hoặc nhập tay. Hộp thư Microsoft (Outlook.com, Microsoft 365) chưa được hỗ trợ. Hệ thống MUST đăng nhập thử cả IMAP và SMTP trước khi lưu; mật khẩu MUST được mã hoá và API chỉ trả "đã cấu hình", địa chỉ email và tên máy chủ (FR-07-04).
 
 #### Scenario: Kết nối Gmail bằng mật khẩu ứng dụng
 - **WHEN** Admin chọn mẫu Gmail, nhập `banhang@congty.vn` và mật khẩu ứng dụng đúng
@@ -56,6 +56,10 @@ Owner hoặc Admin SHALL tạo "hộp thư được dùng" dạng bộ lọc g�
 - **WHEN** worker có `read` trên "Đơn đại lý" tìm thư trong khi `INBOX` có thư từ `@minhphat.vn` và từ `ketoan@congty.vn`
 - **THEN** worker chỉ nhận thư từ `@minhphat.vn`
 
+#### Scenario: Bộ lọc cả hộp thư
+- **WHEN** Admin chọn thư mục có cờ `\All` (Gmail "[Gmail]/Tất cả thư") và để trống người gửi
+- **THEN** giao diện cảnh báo "Bộ lọc này cho worker thấy mọi thư trong hộp thư" và chỉ lưu sau khi Admin xác nhận
+
 #### Scenario: Thư mục không có
 - **WHEN** Admin tạo bộ lọc với thư mục `Don hang cu` không có trong hộp thư
 - **THEN** API trả 422 và không có gì được lưu
@@ -65,7 +69,7 @@ Owner hoặc Admin SHALL tạo "hộp thư được dùng" dạng bộ lọc g�
 - **THEN** API trả 404 và không có quyền nào được lưu
 
 ### Requirement: Tìm và đọc thư
-Worker có `read` trên một bộ lọc SHALL tìm thư (theo chữ, người gửi, chưa đọc, trong tối đa 90 ngày, tối đa 20 thư mỗi lần) và đọc một thư trong bộ lọc đó. Đọc MUST NOT đánh dấu đã đọc, xoá, chuyển hay gắn cờ thư. Thư không thuộc bộ lọc MUST trả "không tìm thấy thư" như thư không tồn tại.
+Worker có `read` trên một bộ lọc SHALL tìm thư (theo chữ, người gửi, chưa đọc, trong tối đa 90 ngày, tối đa 20 thư mỗi lần) và đọc một thư trong bộ lọc đó. Đọc MUST NOT đánh dấu đã đọc, xoá, chuyển hay gắn cờ thư. Thư không thuộc bộ lọc MUST trả "không tìm thấy thư" như thư không tồn tại. Mã thư MUST gắn với `UIDVALIDITY` của thư mục; mã tạo trước khi `UIDVALIDITY` đổi MUST được coi là không tìm thấy.
 
 #### Scenario: Tìm thư chưa đọc
 - **WHEN** worker gọi `email_search` với "chưa đọc" trên "Đơn đại lý"
@@ -74,6 +78,10 @@ Worker có `read` trên một bộ lọc SHALL tìm thư (theo chữ, người g
 #### Scenario: Đọc thư bằng mã của thư ngoài bộ lọc
 - **WHEN** mô hình gọi `email_read` trên "Đơn đại lý" với mã của một thư từ `ketoan@congty.vn`
 - **THEN** mô hình nhận "Không tìm thấy thư này" và không có nội dung nào của thư đó
+
+#### Scenario: Mã thư cũ sau khi thư mục đổi UIDVALIDITY
+- **WHEN** mô hình gọi `email_read` với mã `1712345678-4821` trong khi `UIDVALIDITY` hiện tại của thư mục là `1799999999` và UID 4821 là một thư khác
+- **THEN** mô hình nhận "Không tìm thấy thư này" và không có nội dung nào được đọc
 
 #### Scenario: Không có quyền đọc
 - **WHEN** worker không có `WorkerGrant` trên "Đơn đại lý" và mô hình gọi `email_search` với id bộ lọc đó
@@ -134,6 +142,10 @@ Worker có `write` trên một bộ lọc SHALL gửi được thư (mới hoặ
 #### Scenario: Không có write mà gửi
 - **WHEN** worker chỉ có `draft` trên "Đơn đại lý" và mô hình gọi `email_send`
 - **THEN** không có `Approval`, không có thư nào được gửi, `Task` Lỗi với lý do lỗi quyền và người quản lý được báo
+
+#### Scenario: Thư cần trả lời không còn hợp lệ khi duyệt
+- **WHEN** `Approval` trả lời thư `1712345678-4821` đang chờ, thư mục đổi `UIDVALIDITY` rồi người quản lý Đồng ý
+- **THEN** không có thư nào được gửi, `Approval` Lỗi và `Task` Lỗi "Không tìm thấy thư cần trả lời"
 
 #### Scenario: Quyền bị hạ khi đang chờ duyệt
 - **WHEN** `Approval` gửi thư đang chờ và Admin hạ quyền của worker xuống `draft` rồi người quản lý Đồng ý
