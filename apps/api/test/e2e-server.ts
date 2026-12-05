@@ -13,10 +13,15 @@
  * Schedules (change add-schedules, task 7.1): POST /__e2e/schedules/tick {at} runs the
  * runner's minute tick in this process with `at` as the clock, so a test reaches 08:00 on
  * the next weekday without waiting.
+ *
+ * Google Sheets (change add-connector-google-sheets, tasks 7.2–7.4): every key connects to one
+ * in-memory Google (`E2E_SHEETS`); a message with `sheets:<file uuid> <range> <value>` makes
+ * the fake model call `sheets_update_cells`. No test ever calls Google.
  */
 import type { AddressInfo } from 'node:net';
 import { createWebChannel } from '@dw/channels';
-import { workerActions } from '@dw/connectors';
+import { type AnyConnector, workerActions } from '@dw/connectors';
+import { createFakeSheets } from '@dw/connectors/testing';
 import {
   type CoalesceWindow,
   createLogger,
@@ -30,6 +35,7 @@ import {
   type ApprovalJob,
   type ApprovalQueue,
   createRecordingChannelQueue,
+  createRecordingGrantQueue,
   type ScheduleNotifyJob,
   type ScheduleQueue,
   type TaskJob,
@@ -56,6 +62,23 @@ const ANSWER_DELAY_MS = 700;
 const FAKE_MODEL = 'e2e-fake-model';
 const WINDOW: CoalesceWindow = { gapMs: 0, maxMs: 0, maxMessages: 20 };
 
+/**
+ * The one in-memory Google of this process. `e2e-orders` is shared with every service
+ * account; `e2e-private` is not (the "chia sẻ file cho …" error).
+ */
+export const E2E_SHEETS = {
+  orders: 'e2eOrders2026xxxxxxxxxxx1',
+  private: 'e2ePrivate2026xxxxxxxxxx2',
+} as const;
+const sheets = createFakeSheets({
+  [E2E_SHEETS.orders]: {
+    title: 'Đơn hàng 2026',
+    sheets: { 'Tháng 12': [['Đại lý', 'Số đơn', 'Trạng thái']] },
+  },
+  [E2E_SHEETS.private]: { title: 'Lương 2026', shared: false, sheets: { 'Tháng 12': [] } },
+});
+const connectSheets = (_connector: AnyConnector, _credentials: unknown) => sheets;
+
 const config = loadConfigOrExit(apiConfigSchema);
 const logger = createLogger(config.LOG_LEVEL);
 const database = createDatabase(config.DATABASE_URL);
@@ -79,7 +102,7 @@ const fake = createFakeModels({
   outputTokens: 60,
   delayMs: ANSWER_DELAY_MS,
 });
-fake.route = demoSendRoute;
+fake.route = (request) => demoSendRoute(request) ?? sheetsWriteRoute(request);
 
 // Approval jobs run here after the transaction that queued them has committed. Every handler
 // is safe to run twice (approval-jobs.ts), so each job runs twice to ride out a slow commit.
@@ -109,6 +132,7 @@ const scheduleQueue: ScheduleQueue = {
     }, 250),
 };
 const webChannel = createWebChannel(database);
+const secrets = createSecretBox(config.ENCRYPTION_KEY);
 approvalJobs = createApprovalJobs({
   database,
   channel: webChannel,
@@ -117,10 +141,7 @@ approvalJobs = createApprovalJobs({
   queue: approvalQueue,
   logger,
   schedules: scheduleQueue,
-  connectors: {
-    open: createSecretBox(config.ENCRYPTION_KEY).open,
-    connect: (connector, credentials) => connector.connect(credentials),
-  },
+  connectors: { open: secrets.open, connect: connectSheets },
 });
 handlers = createTaskHandlers({
   database,
@@ -139,6 +160,7 @@ handlers = createTaskHandlers({
   window: WINDOW,
   logger,
   schedules: scheduleQueue,
+  connectors: { open: secrets.open, connect: connectSheets, grants: createRecordingGrantQueue() },
 });
 scheduleJobs = createScheduleJobs({
   database,
@@ -162,6 +184,7 @@ const platform = createPlatform({
   channelQueue: createRecordingChannelQueue(),
   approvalQueue,
   demoActions: config.DEMO_ACTIONS,
+  connectors: { connect: connectSheets },
 });
 const listener = startChatListener({
   connectionString: config.DATABASE_URL,
@@ -215,6 +238,40 @@ function demoSendRoute(request: FakeRequest): FakeReply | null {
           subject: 'Báo giá bình hoa men lam',
           body: 'Chào anh,\nEm gửi anh báo giá bình hoa men lam đợt Tết.',
           ...(match[2] ? { amountVnd: Number(match[2]) } : {}),
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * `sheets:<file uuid> <range> <value>` in the newest user message → the model calls
+ * `sheets_update_cells` on sheet "Tháng 12" once; then it answers as usual.
+ */
+function sheetsWriteRoute(request: FakeRequest): FakeReply | null {
+  if (!request.toolNames.includes('sheets_update_cells')) return null;
+  const prompt = Array.isArray(request.prompt) ? (request.prompt as Array<{ role: string }>) : [];
+  const lastUser = prompt.findLastIndex((message) => message.role === 'user');
+  if (lastUser < 0 || prompt.slice(lastUser).some((message) => message.role === 'tool')) {
+    return null;
+  }
+  const match = [
+    ...JSON.stringify(prompt[lastUser]).matchAll(
+      /sheets:([0-9a-f-]{36})\s+([A-Z]+\d+)\s+([^"\\<]+)/g,
+    ),
+  ].at(-1);
+  if (!match) return null;
+  return {
+    inputTokens: 200,
+    outputTokens: 40,
+    toolCalls: [
+      {
+        toolName: 'sheets_update_cells',
+        input: {
+          file: match[1],
+          sheet: 'Tháng 12',
+          range: match[2],
+          values: [[(match[3] ?? '').trim()]],
         },
       },
     ],

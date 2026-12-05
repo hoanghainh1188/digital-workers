@@ -10,6 +10,7 @@ import {
   Inbox,
   LogOut,
   MessageSquare,
+  Plug,
   Users,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -134,6 +135,17 @@ export function AppShell({
             <Link to="/credit" className={navLinkClass} activeProps={{ className: navActiveClass }}>
               <CircleDollarSign aria-hidden="true" className="size-4.25 shrink-0" />
               <span className="max-[560px]:sr-only">{t('shell.nav.credit')}</span>
+            </Link>
+          )}
+          {/* Connector: Owner and Admin only (connector.manage, design D11). */}
+          {can(me.member.role, 'connector.manage') === false ? null : (
+            <Link
+              to="/connectors"
+              className={navLinkClass}
+              activeProps={{ className: navActiveClass }}
+            >
+              <Plug aria-hidden="true" className="size-4.25 shrink-0" />
+              <span className="max-[560px]:sr-only">{t('shell.nav.connectors')}</span>
             </Link>
           )}
         </nav>

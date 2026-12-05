@@ -42,12 +42,12 @@
 
 ## 7. Giao diện
 
-- [ ] 7.1 `apps/web/src/lib/connectors.ts` (query / mutation), `i18n/connectors.vi.ts`; route `/connectors` + mục điều hướng chỉ Owner / Admin. Kiểm: unit helper; typecheck.
-- [ ] 7.2 Trang Connector (D11): chưa kết nối (hướng dẫn 3 bước, ô dán khoá) / đã kết nối ("Đã cấu hình", email + Sao chép, trạng thái, Kiểm tra lại, Thay khoá, Gỡ kết nối có xác nhận nhắc gỡ chia sẻ file / xoá service account trong Google Cloud — D11), danh sách file, "Thêm file" với lỗi `not_shared` có email. Kiểm: Playwright — Admin kết nối (API Google giả trong server e2e), thêm file, gỡ; khoá không hiện lại sau khi lưu; Trưởng phòng không thấy mục Connector và vào `/connectors` nhận trang không có quyền.
-- [ ] 7.3 Tab "Quyền dữ liệu" trên hồ sơ worker (`?tab=grants`): bảng file · mức · người cấp · ngày; Owner / Admin thêm / đổi mức / thu hồi, ghi chú cho "Ghi" và "Soạn nháp"; người khác chỉ xem; worker Nghỉ việc chỉ banner. Kiểm: Playwright theo vai trò; chọn "Ghi" hiện ghi chú rủi ro cao.
-- [ ] 7.4 Thẻ duyệt hành động Sheets trong hộp duyệt / web chat dùng `summarize`. Kiểm: Playwright — `Approval` ghi Sheets hiện tên file, trang, dải, giá trị.
+- [x] 7.1 `apps/web/src/lib/connectors.ts` (query / mutation), `i18n/connectors.vi.ts`; route `/connectors` + mục điều hướng chỉ Owner / Admin. Kiểm: unit helper; typecheck.
+- [x] 7.2 Trang Connector (D11): chưa kết nối (hướng dẫn 3 bước, ô dán khoá) / đã kết nối ("Đã cấu hình", email + Sao chép, trạng thái, Kiểm tra lại, Thay khoá, Gỡ kết nối có xác nhận nhắc gỡ chia sẻ file / xoá service account trong Google Cloud — D11), danh sách file, "Thêm file" với lỗi `not_shared` có email. Kiểm: Playwright — Admin kết nối (API Google giả trong server e2e), thêm file, gỡ; khoá không hiện lại sau khi lưu; Trưởng phòng không thấy mục Connector và vào `/connectors` nhận trang không có quyền.
+- [x] 7.3 Tab "Quyền dữ liệu" trên hồ sơ worker (`?tab=grants`): bảng file · mức · người cấp · ngày; Owner / Admin thêm / đổi mức / thu hồi, ghi chú cho "Ghi" và "Soạn nháp"; người khác chỉ xem; worker Nghỉ việc chỉ banner. Kiểm: Playwright theo vai trò; chọn "Ghi" hiện ghi chú rủi ro cao.
+- [x] 7.4 Thẻ duyệt hành động Sheets trong hộp duyệt / web chat dùng `summarize`. Kiểm: Playwright — `Approval` ghi Sheets hiện tên file, trang, dải, giá trị.
 
 ## 8. Kiểm tra toàn bộ
 
-- [ ] 8.1 `pnpm lint && pnpm typecheck && pnpm test && pnpm test:int && pnpm e2e`; `openspec validate add-connector-google-sheets --strict`. Kiểm: tất cả xanh.
+- [x] 8.1 `pnpm lint && pnpm typecheck && pnpm test && pnpm test:int && pnpm e2e`; `openspec validate add-connector-google-sheets --strict`. Kiểm: tất cả xanh.
 - [ ] 8.2 Kiểm tra tay trên staging với một Google Sheets thật (service account thử của Harry): kết nối, thêm file, cấp `read` → worker đọc được; hỏi worker ghi → bị chặn, `Task` Lỗi, người quản lý nhận thư; cấp `write` → ghi tạo `Approval`, đồng ý → ô đổi đúng; `/api/connectors` không có khoá. Kiểm: ghi kết quả vào mô tả PR code.

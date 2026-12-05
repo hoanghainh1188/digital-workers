@@ -20,6 +20,7 @@ import { INBOX_BOXES } from '@/lib/approvals';
 import { type Me, meQuery } from '@/lib/queries';
 import { ApprovalsPage } from '@/pages/approvals';
 import { ChatPage } from '@/pages/chat';
+import { ConnectorsPage } from '@/pages/connectors';
 import { CreditPage } from '@/pages/credit';
 import { DepartmentsPage } from '@/pages/departments';
 import { ForgotPasswordPage } from '@/pages/forgot-password';
@@ -172,7 +173,7 @@ const workerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/workers/$id',
   validateSearch: z.object({
-    tab: z.enum(['profile', 'skills', 'rules', 'schedules']).optional().catch(undefined),
+    tab: z.enum(['profile', 'skills', 'rules', 'schedules', 'grants']).optional().catch(undefined),
   }),
   beforeLoad: requireCompany,
   component: function WorkerRoute() {
@@ -323,6 +324,17 @@ const creditRoute = createRoute({
   },
 });
 
+/**
+ * Connector page (change add-connector-google-sheets D11). Owner / Admin only; anyone else who
+ * opens the link sees a "no permission" page (task 7.2), not a redirect.
+ */
+const connectorsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/connectors',
+  beforeLoad: requireCompany,
+  component: () => <InApp render={(me) => <ConnectorsPage me={me} />} />,
+});
+
 /** Second sign-in step; reachable only with Better Auth's challenge cookie. */
 const twoFactorRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -432,6 +444,7 @@ const routeTree = rootRoute.addChildren([
   skillEditRoute,
   usersRoute,
   creditRoute,
+  connectorsRoute,
   twoFactorRoute,
   platformSetupRoute,
   platformCompaniesRoute,
