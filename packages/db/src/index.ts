@@ -48,6 +48,7 @@ export * from './connectors.ts';
 export { migrationsFolder, runMigrations } from './migrate.ts';
 export * from './monitor.ts';
 export { ping } from './ping.ts';
+export * from './review-notices.ts';
 export * from './reviews.ts';
 export * from './schedules.ts';
 export * from './schema/index.ts';

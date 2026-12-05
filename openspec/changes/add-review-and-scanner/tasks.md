@@ -11,7 +11,7 @@
 ## 2. Dữ liệu
 
 - [x] 2.1 Migration 0016 (chỉ thêm): `reviews`, `review_views`, `worker_alerts`, `worker_activity_daily` (D2), unique một phần cho `Review` đang chờ, RLS, quyền `dw_app`; chép `worker_promotion_requests` đang chờ (D9); hàm `app.monitor_companies()` `SECURITY DEFINER` chỉ trả id công ty có worker Chính thức (D12). Kiểm: test tích hợp — RLS: công ty A không đọc / sửa `reviews`, `worker_alerts`, `worker_activity_daily` của B; hai `Review` đang chờ cùng đối tượng → lỗi unique; đề nghị đang chờ có trước migration thành `Review` `findings = NULL`; `dw_app` gọi `app.monitor_companies()` → chỉ có id công ty, đúng các công ty có worker Chính thức; `PUBLIC` không gọi được; test của bản trước vẫn xanh trên schema mới.
-- [ ] 2.2 `packages/db/src/reviews.ts`: tạo / đọc / danh sách theo quyền xem / quyết / chuyển "Đã thay" / ghi `review_views`; `packages/db/src/monitor.ts`: đếm `worker_activity_daily`, truy vấn số liệu D12, ghi `worker_alerts` chống trùng. Kiểm: test tích hợp — danh sách của Trưởng phòng chỉ có worker phòng mình + version mình gửi; upsert đếm hai lần → `+2`.
+- [x] 2.2 `packages/db/src/reviews.ts`: tạo / đọc / danh sách theo quyền xem / quyết / chuyển "Đã thay" / ghi `review_views`; `packages/db/src/monitor.ts`: đếm `worker_activity_daily`, truy vấn số liệu D12, ghi `worker_alerts` chống trùng. Kiểm: test tích hợp — danh sách của Trưởng phòng chỉ có worker phòng mình + version mình gửi; upsert đếm hai lần → `+2`.
 
 ## 3. Bộ quét
 
@@ -36,18 +36,18 @@
 
 ## 6. Theo dõi sau chính thức
 
-- [ ] 6.1 Đếm hoạt động (D12): runner `+1 connector_calls` sau khi tool connector qua kiểm quyền; api webhook `+1 stranger_messages` cho tin từ người chưa ghép (1:1, và nhóm khi gọi bot), kể cả khi bị giới hạn trả lời, trong giao dịch xử lý update. Kiểm: test tích hợp — 3 tin người lạ (2 bị giới hạn) → `stranger_messages = 3`; update lỗi rollback → không đếm; công ty A không thấy số đếm của B.
-- [ ] 6.2 Job `monitor` (`'5 * * * *'`, lặp công ty qua `app.monitor_companies()`, đặt `app.company_id` từng công ty) + 5 loại cảnh báo theo ngưỡng trong `packages/core` (D12), chỉ worker Chính thức, ngày giờ Việt Nam, chống trùng. Kiểm: test tích hợp với đồng hồ giả — mỗi kịch bản spec `worker-monitoring` (20.000đ / 80.000đ; 5.000đ / 30.000đ; mới chính thức 250.000đ / 800.000đ; 5 lỗi trong 40 phút; 3 lỗi + 4 huỷ; 3 lần vượt quyền; 15 / 60 lần gọi; 25 tin người lạ); worker Thử việc → không; job chạy hai lần → một cảnh báo; worker không bị đổi trạng thái; công ty không có worker Chính thức → không được duyệt qua.
-- [ ] 6.3 API `GET /api/workers/:id/alerts`, `POST /api/worker-alerts/:id/resolve`. Kiểm: test tích hợp — Nhân viên cùng phòng xem được, xử lý → 403; Trưởng phòng phòng mình xử lý được + `AuditEvent`; Trưởng phòng phòng khác → 404 (không xem được hồ sơ); id công ty B → 404.
+- [x] 6.1 Đếm hoạt động (D12): runner `+1 connector_calls` sau khi tool connector qua kiểm quyền; api webhook `+1 stranger_messages` cho tin từ người chưa ghép (1:1, và nhóm khi gọi bot), kể cả khi bị giới hạn trả lời, trong giao dịch xử lý update. Kiểm: test tích hợp — 3 tin người lạ (2 bị giới hạn) → `stranger_messages = 3`; update lỗi rollback → không đếm; công ty A không thấy số đếm của B.
+- [x] 6.2 Job `monitor` (`'5 * * * *'`, lặp công ty qua `app.monitor_companies()`, đặt `app.company_id` từng công ty) + 5 loại cảnh báo theo ngưỡng trong `packages/core` (D12), chỉ worker Chính thức, ngày giờ Việt Nam, chống trùng. Kiểm: test tích hợp với đồng hồ giả — mỗi kịch bản spec `worker-monitoring` (20.000đ / 80.000đ; 5.000đ / 30.000đ; mới chính thức 250.000đ / 800.000đ; 5 lỗi trong 40 phút; 3 lỗi + 4 huỷ; 3 lần vượt quyền; 15 / 60 lần gọi; 25 tin người lạ); worker Thử việc → không; job chạy hai lần → một cảnh báo; worker không bị đổi trạng thái; công ty không có worker Chính thức → không được duyệt qua.
+- [x] 6.3 API `GET /api/workers/:id/alerts`, `POST /api/worker-alerts/:id/resolve`. Kiểm: test tích hợp — Nhân viên cùng phòng xem được, xử lý → 403; Trưởng phòng phòng mình xử lý được + `AuditEvent`; Trưởng phòng phòng khác → 404 (không xem được hồ sơ); id công ty B → 404.
 
 ## 7. Email
 
-- [ ] 7.1 Mẫu `reviewRequested`, `reviewDecided`, `workerAlert` (D13) trong `packages/mail`; gửi sau commit. Kiểm: test tích hợp với mailer giả — Trưởng phòng đề nghị chính thức worker có phát hiện `secret` → Owner + Admin mỗi người một thư, thân thư không có đoạn trích; Admin tự giao kỹ năng → không có `reviewRequested`; cảnh báo khi người quản lý là Admin → đúng một thư cho người đó; chỉ người công ty A nhận thư cho worker công ty A; mailer lỗi → cảnh báo vẫn được lưu, không gửi lại.
+- [x] 7.1 Mẫu `reviewRequested`, `reviewDecided`, `workerAlert` (D13) trong `packages/mail`; gửi sau commit. Kiểm: test tích hợp với mailer giả — Trưởng phòng đề nghị chính thức worker có phát hiện `secret` → Owner + Admin mỗi người một thư, thân thư không có đoạn trích; Admin tự giao kỹ năng → không có `reviewRequested`; cảnh báo khi người quản lý là Admin → đúng một thư cho người đó; chỉ người công ty A nhận thư cho worker công ty A; mailer lỗi → cảnh báo vẫn được lưu, không gửi lại.
 
 ## 8. Kiểm tra toàn bộ
 
-- [ ] 8.1 Chạy toàn bộ: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:int`, `pnpm e2e`, `openspec validate --all --strict`; rà `pnpm why` không có thư viện mới. Kiểm: tất cả thoát 0.
-- [ ] 8.2 Kiểm tay trên máy (không UI): gọi API theo 3 test bắt buộc của câu lệnh propose (curl / script trong `scripts/dev/`), ghi kết quả vào mô tả PR. Kiểm: kết quả trong mô tả PR.
+- [x] 8.1 Chạy toàn bộ: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:int`, `pnpm e2e`, `openspec validate --all --strict`; rà `pnpm why` không có thư viện mới. Kiểm: tất cả thoát 0.
+- [x] 8.2 Kiểm tay trên máy (không UI): gọi API theo 3 test bắt buộc của câu lệnh propose (curl / script trong `scripts/dev/`), ghi kết quả vào mô tả PR. Kiểm: kết quả trong mô tả PR.
 
 ## Workflow follow-up
 

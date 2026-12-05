@@ -28,6 +28,7 @@ import { createApprovalJobs } from './approval-jobs.ts';
 import { createChannelJobHandlers } from './channel-jobs.ts';
 import { runnerConfigSchema } from './config.ts';
 import { createGrantJobs } from './grant-jobs.ts';
+import { createMonitorJobs } from './monitor-jobs.ts';
 import { createScheduleJobs } from './schedule-jobs.ts';
 import { createTaskHandlers } from './tasks.ts';
 
@@ -213,6 +214,21 @@ await handle.boss.work(
     for (const job of jobs) await grantJobs.notify(grantNotifyJobSchema.parse(job.data));
   },
 );
+// Post-official alerts hourly at :05, review emails every minute (change 11 D12, D13).
+const monitorJobs = createMonitorJobs({
+  database,
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
+  logger,
+});
+await handle.boss.work(QUEUE_NAMES.monitor, { batchSize: 1 }, async () => {
+  await monitorJobs.run(new Date());
+});
+await handle.boss.schedule(QUEUE_NAMES.monitor, '5 * * * *');
+await handle.boss.work(QUEUE_NAMES.reviewNotify, { batchSize: 1 }, async () => {
+  await monitorJobs.notices();
+});
+await handle.boss.schedule(QUEUE_NAMES.reviewNotify, '* * * * *');
 await handle.boss.work(QUEUE_NAMES.maintenance, { batchSize: 1 }, async (jobs) => {
   for (const job of jobs) {
     await scheduleJobs.maintenance(maintenanceJobSchema.parse(job.data), new Date());

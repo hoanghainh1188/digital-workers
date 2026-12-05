@@ -6,6 +6,12 @@ export {
   type SentEmail,
 } from './mailer.ts';
 export {
+  type ReviewMailInput,
+  reviewDecidedTemplate,
+  reviewRequestedTemplate,
+  workerAlertTemplate,
+} from './templates/review.vi.ts';
+export {
   approvalExpiredTemplate,
   approvalRequestTemplate,
   botTokenRevokedTemplate,

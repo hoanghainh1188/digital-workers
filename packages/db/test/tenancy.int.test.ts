@@ -200,6 +200,8 @@ describe('tenant isolation in the database (dw_app)', () => {
         // (change add-schedules, design D2, D11, D12).
         'probation_reminders_due',
         'retention_cleanup',
+        // Companies owing a review email, apps/runner only (change add-review-and-scanner D13).
+        'review_notice_companies',
         'schedules_due',
         // Reaper ids, apps/runner only (change add-worker-runtime-webchat, design D9).
         'tasks_needing_attention',
@@ -218,6 +220,7 @@ describe('tenant isolation in the database (dw_app)', () => {
         'worker_channel_for_webhook',
         'probation_reminders_due',
         'retention_cleanup',
+        'review_notice_companies',
         'schedules_due',
       ]) {
         const definer = rows.find((row) => row.proname === name);

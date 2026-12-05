@@ -249,3 +249,34 @@ export const workerActivityDaily = pgTable(
     ),
   ],
 );
+
+export const reviewNoticeKind = pgEnum('review_notice_kind', ['requested', 'decided']);
+
+/**
+ * Emails a review owes (D13), written in the transaction that created or decided it, so a
+ * rolled-back request owes nothing. The runner claims a row (`sent_at`) before sending:
+ * a failed send is logged and not sent again.
+ */
+export const reviewNotices = pgTable(
+  'review_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    reviewId: uuid('review_id').notNull(),
+    kind: reviewNoticeKind('kind').notNull(),
+    createdAt,
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: 'review_notices_company_review_fk',
+      columns: [table.companyId, table.reviewId],
+      foreignColumns: [reviews.companyId, reviews.id],
+    }),
+    index('review_notices_unsent_idx')
+      .on(table.companyId, table.createdAt)
+      .where(sql`${table.sentAt} IS NULL`),
+  ],
+);

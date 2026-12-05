@@ -206,6 +206,16 @@ describe('connector tools in the runner (add-connector-google-sheets group 5)', 
       w.tenant.companyId,
       'select id, status, proposed_payload from approvals order by created_at',
     );
+  /** Connector calls counted for the monitor (change add-review-and-scanner task 6.1). */
+  const connectorCalls = async (w: World) =>
+    (
+      await rows<{ n: number }>(
+        app,
+        w.tenant.companyId,
+        'select coalesce(sum(connector_calls), 0)::int as n from worker_activity_daily where worker_id = $1',
+        [w.workerId],
+      )
+    )[0]?.n;
   const update = (w: World, file = 'g-orders') => ({
     toolName: 'sheets_update_cells',
     input: { file: w.files[file], sheet: 'Tháng 12', range: 'D5', values: [['Đã giao']] },
@@ -257,6 +267,7 @@ describe('connector tools in the runner (add-connector-google-sheets group 5)', 
       const prompt = JSON.stringify(rt.fake.requests[1]?.prompt);
       expect(prompt).toContain(`<data source=\\"sheets:${w.files['g-orders']}\\">`);
       expect(prompt).toContain('Minh Phát');
+      expect(await connectorCalls(w)).toBe(1);
     });
 
     it('a connection that needs a check: the model gets the error and goes on', async () => {
@@ -313,6 +324,8 @@ describe('connector tools in the runner (add-connector-google-sheets group 5)', 
         stopReason: 'permission_denied',
       });
       expect(await approvalsOf(w)).toEqual([]);
+      // A call stopped for lack of a grant is a denial, not a counted call.
+      expect(await connectorCalls(w)).toBe(0);
       expect(rt.fake.requests).toHaveLength(1);
       expect(await lastMessage(w, conversationId)).toEqual({ role: 'notice', content: DENIED });
       expect((await audits(w, 'grant.denied'))[0]?.fields).toEqual([

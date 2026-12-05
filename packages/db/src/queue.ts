@@ -27,6 +27,10 @@ export const QUEUE_NAMES = {
   grantNotify: 'grant.notify',
   /** Nightly retention 03:30 and probation reminders 08:00, Vietnam time (D11, D12). */
   maintenance: 'maintenance',
+  /** Hourly at :05: post-official alerts (change add-review-and-scanner D12). */
+  monitor: 'monitor',
+  /** Every minute: sends the review emails written with each review's change (D13). */
+  reviewNotify: 'review.notify',
 } as const;
 
 /**
@@ -200,6 +204,10 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
     retryBackoff: true,
   });
   await ensureQueue(boss, QUEUE_NAMES.maintenance, { retryLimit: 1, retryDelay: 600 });
+  // No retry: alerts are deduplicated per day and notices are claimed before sending, so a
+  // missed run is caught by the next one and nothing is sent twice (D12, D13).
+  await ensureQueue(boss, QUEUE_NAMES.monitor, { retryLimit: 0 });
+  await ensureQueue(boss, QUEUE_NAMES.reviewNotify, { retryLimit: 0 });
 
   const queue: TaskQueue = {
     sendStart: async (job, afterMs, sendOptions) => {

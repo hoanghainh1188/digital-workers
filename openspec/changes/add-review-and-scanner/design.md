@@ -229,6 +229,10 @@ Lý do con số: hệ số 3 và sàn 50.000đ / 50 lần để worker nhỏ kh�
 
 Mẫu mới trong `packages/mail`: `reviewRequested` (Owner / Admin; khi người tạo là Trưởng phòng / Nhân viên), `reviewDecided` (người tạo; khi người quyết khác người tạo), `workerAlert`. Chỉ gồm loại, tên worker / kỹ năng, mức rủi ro hoặc con số, link — không đoạn trích, không nội dung kỹ năng / hội thoại.
 
+**Gửi sau commit (thêm khi làm nửa 2):** email kiểm duyệt không gửi trong request. Thay đổi của `Review` ghi một dòng `review_notices` (`requested` / `decided`) **trong cùng giao dịch** (migration 0017, chỉ thêm, RLS, `dw_app` không `DELETE`); giao dịch rollback thì không có dòng, không có thư. Job `review.notify` mỗi phút lặp công ty qua `app.review_notice_companies()` (`SECURITY DEFINER`, chỉ trả id công ty có dòng chưa gửi), đặt `app.company_id`, **đánh dấu `sent_at` trước** (`FOR UPDATE SKIP LOCKED`) rồi gửi sau commit: gửi lỗi → log (không địa chỉ), không gửi lại (#129). Người nhận lấy lúc gửi, chỉ thành viên đang hoạt động. Đã cân nhắc: gửi job pg-boss với `tx` của giao dịch — phải truyền queue qua mọi service tạo / quyết `Review`; bảng outbox gọn hơn và không phụ thuộc pg-boss.
+
+**Ngày Chính thức trong 7 ngày trước (D12)** tính từ lần chuyển sang `active` gần nhất (`worker_status_events`); worker không có sự kiện đó được coi là đủ 7 ngày. Worker từng tạm nghỉ giữa tuần vẫn tính các ngày đó — chấp nhận, chỉ ảnh hưởng cách so chi phí.
+
 ## Risks / Trade-offs
 
 - [Bộ quét bắt nhầm nhiều (link Google, số điện thoại trong mẫu)] → mức trung bình không chặn duyệt nhanh; chỉ `Review` mức cao mới cần xác nhận. Đo trên 10 kỹ năng mẫu (FR-03-04): kỹ năng mẫu không được có phát hiện mức cao (test).

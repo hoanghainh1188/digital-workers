@@ -10,6 +10,7 @@ import {
 } from '@dw/core';
 import { CONNECTOR_TEXTS } from '@dw/core/connectors';
 import {
+  bumpActivity,
   type CompanyTx,
   type Database,
   type EffectiveSkill,
@@ -284,6 +285,8 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
               continue;
             }
             if (check.kind !== 'allowed') continue;
+            // Passed the grant check and is called: counted for the monitor (D12).
+            await bumpActivity(tx, input.workerId, 'connectorCalls');
             const plan = planConnectorCall(
               connectors,
               { id: input.workerId, name: connectors.workerName },

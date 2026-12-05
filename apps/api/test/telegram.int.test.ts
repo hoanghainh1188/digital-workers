@@ -689,6 +689,62 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
     });
   });
 
+  describe('stranger messages are counted for the monitor (change 11 task 6.1, D12)', () => {
+    const strangers = (org: OrgTenant, workerId: string) =>
+      sqlIn(
+        harness,
+        org.companyId,
+        'select stranger_messages from worker_activity_daily where worker_id = $1',
+        [workerId],
+      );
+
+    it('3 messages from someone not linked (2 throttled) → 3; a rolled-back update → not counted; B sees none', async () => {
+      const clock = Date.parse('2026-11-29T03:00:00Z');
+      const throttled = makeApp(harness, {
+        channels: { publicBaseUrl: PUBLIC, telegramApiRoot: fake.apiRoot },
+        now: () => new Date(clock),
+      });
+      const bot = await connect(a);
+      try {
+        for (let i = 0; i < 3; i += 1) {
+          const res = await throttled.app.inject({
+            method: 'POST',
+            url: `/webhooks/telegram/${bot.channelId}`,
+            headers: { 'x-telegram-bot-api-secret-token': bot.secret },
+            payload: direct(5601, `lạ ${i}`),
+          });
+          expect(res.statusCode).toBe(200);
+        }
+        // One reply, two throttled; all three counted.
+        expect(
+          throttled.channelQueue.jobs.filter((j) => j.kind === 'link_instructions'),
+        ).toHaveLength(1);
+      } finally {
+        await throttled.app.close();
+      }
+      expect(await strangers(a, bot.workerId)).toEqual([{ stranger_messages: 3 }]);
+
+      const broken = makeTelegramApp({
+        send: async () => {
+          throw new Error('queue down');
+        },
+        deliver: async () => {
+          throw new Error('queue down');
+        },
+      });
+      const failed = await broken.app.inject({
+        method: 'POST',
+        url: `/webhooks/telegram/${bot.channelId}`,
+        headers: { 'x-telegram-bot-api-secret-token': bot.secret },
+        payload: direct(5602, 'lỗi giữa chừng'),
+      });
+      await broken.app.close();
+      expect(failed.statusCode).toBe(500);
+      expect(await strangers(a, bot.workerId)).toEqual([{ stranger_messages: 3 }]);
+      expect(await count(b, 'worker_activity_daily')).toBe(0);
+    });
+  });
+
   describe('required: an unregistered group (4.7)', () => {
     it('added to an unknown group → pending, one line in the group, Owner/Admin alerted, nothing handled', async () => {
       const bot = await connect(a);
@@ -839,6 +895,22 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
       ]);
       expect(await count(a, 'channel_link_codes', "external_user_id = '5403'")).toBe(0);
       expect(await count(a, 'tasks', 'worker_id = $1', [bot.workerId])).toBe(0);
+    });
+
+    it('an unlinked person mentioning the bot in a group is counted for the monitor (change 11 task 6.1)', async () => {
+      const bot = await connect(a);
+      await registeredGroup(bot, -1008000601);
+      await post(bot, inGroup(-1008000601, 5603, 'giá?', { mention: bot.username }));
+      // Not addressed to the worker: dropped, not counted.
+      await post(bot, inGroup(-1008000601, 5603, 'chào cả nhà'));
+      expect(
+        await sqlIn(
+          harness,
+          a.companyId,
+          'select stranger_messages from worker_activity_daily where worker_id = $1',
+          [bot.workerId],
+        ),
+      ).toEqual([{ stranger_messages: 1 }]);
     });
   });
 
