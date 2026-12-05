@@ -15,7 +15,7 @@ import {
 import { parseVnd } from '@/lib/workers';
 import { DecideBar, SettledLine } from './footer.tsx';
 import { formatAt, leftText, trailOf, whyLines } from './format.ts';
-import { draftOf, isMoneyField, PayloadView } from './payload.tsx';
+import { draftOf, isConnectorPayload, isMoneyField, PayloadView } from './payload.tsx';
 
 /** One approval, as in docs/design/screens/approval-inbox.html `.detail` (task 7.2). */
 export function ApprovalDetailView({
@@ -129,7 +129,12 @@ export function ApprovalDetailView({
                 ? t('approvals.detail.plan.edited')
                 : t('approvals.detail.plan')}
           </h3>
-          {shown ? (
+          {shown && isConnectorPayload(shown) ? (
+            // A connector action (Sheets): its own summary, file · sheet · range + values (D11).
+            <p className="approval-preview whitespace-pre-line" data-testid="approval-summary">
+              {detail.summary}
+            </p>
+          ) : shown ? (
             <PayloadView
               payload={isEditing ? (proposed ?? {}) : shown}
               editing={isEditing}

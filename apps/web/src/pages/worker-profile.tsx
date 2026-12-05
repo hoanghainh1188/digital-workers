@@ -6,6 +6,7 @@ import { MessageSquare } from 'lucide-react';
 import { useState } from 'react';
 import type { SignedInMe } from '@/components/app/app-shell';
 import { RulesTab } from '@/components/approvals/rules-tab';
+import { GrantsTab } from '@/components/connectors/grants-tab';
 import { SchedulesTab } from '@/components/schedules/schedules-tab';
 import { WorkerSkillsTab } from '@/components/skills/assignments';
 import { Avatar } from '@/components/ui/avatar';
@@ -47,16 +48,16 @@ const PRIMARY: ReadonlySet<WorkerEvent> = new Set([
 /** Tabs for later changes ("Sắp có · change N", design D9). */
 const SOON_TABS: ReadonlyArray<readonly [MessageKey, number]> = [
   ['profile.tab.channels', 6],
-  ['profile.tab.data', 9],
   ['profile.tab.tasks', 5],
 ];
 
-export type ProfileTab = 'profile' | 'skills' | 'rules' | 'schedules';
+export type ProfileTab = 'profile' | 'skills' | 'rules' | 'schedules' | 'grants';
 const TABS: ReadonlyArray<readonly [ProfileTab, MessageKey]> = [
   ['profile', 'profile.tab.profile'],
   ['skills', 'profile.tab.skills'],
   ['rules', 'profile.tab.approvals'],
   ['schedules', 'profile.tab.schedules'],
+  ['grants', 'profile.tab.data'],
 ];
 
 type Open = { kind: 'event'; event: DialogEvent } | { kind: 'testers' } | { kind: 'move' } | null;
@@ -259,6 +260,11 @@ export function WorkerProfilePage({
       {tab === 'schedules' ? (
         <div role="tabpanel" id="panel-schedules" aria-labelledby="tab-schedules">
           <SchedulesTab worker={worker} me={me} />
+        </div>
+      ) : null}
+      {tab === 'grants' ? (
+        <div role="tabpanel" id="panel-grants" aria-labelledby="tab-grants">
+          <GrantsTab worker={worker} />
         </div>
       ) : null}
       {tab === 'skills' ? (

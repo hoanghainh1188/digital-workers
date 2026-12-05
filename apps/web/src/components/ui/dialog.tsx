@@ -21,7 +21,8 @@ export function Dialog({
   title: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
-  footer: ReactNode;
+  /** Buttons; leave out when the body holds its own form with its buttons. */
+  footer?: ReactNode;
   wide?: boolean;
   /** 'alertdialog' for blocking messages ("cannot archive", "last Owner"). */
   role?: 'dialog' | 'alertdialog';
@@ -49,9 +50,11 @@ export function Dialog({
             ) : null}
           </header>
           {children ? <div className="grid gap-4.5 px-6 pt-3 pb-5">{children}</div> : null}
-          <footer className="flex flex-wrap justify-end gap-2 rounded-b-2xl border-t bg-canvas px-6 py-4">
-            {footer}
-          </footer>
+          {footer ? (
+            <footer className="flex flex-wrap justify-end gap-2 rounded-b-2xl border-t bg-canvas px-6 py-4">
+              {footer}
+            </footer>
+          ) : null}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

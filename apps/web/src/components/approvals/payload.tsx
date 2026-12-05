@@ -39,6 +39,11 @@ export function draftOf(
   );
 }
 
+/** A connector action's payload carries the file title filled by code (design D6). */
+export function isConnectorPayload(payload: Readonly<Record<string, unknown>>): boolean {
+  return typeof payload.resourceTitle === 'string';
+}
+
 export function isMoneyField(field: string): boolean {
   return MONEY_FIELDS.has(field);
 }
