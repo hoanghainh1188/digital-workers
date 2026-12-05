@@ -321,8 +321,8 @@ function sheetsWriteRoute(request: FakeRequest): FakeReply | null {
 }
 
 /**
- * `email:<filter uuid> <to>` in the newest user message → the model calls `email_send` once
- * (always an approval: D8); then it answers as usual.
+ * `email:<filter uuid> <to> [reply:<message id>]` in the newest user message → the model calls
+ * `email_send` once * (always an approval: D8); then it answers as usual.
  */
 function emailSendRoute(request: FakeRequest): FakeReply | null {
   if (!request.toolNames.includes('email_send')) return null;
@@ -332,7 +332,9 @@ function emailSendRoute(request: FakeRequest): FakeReply | null {
     return null;
   }
   const match = [
-    ...JSON.stringify(prompt[lastUser]).matchAll(/email:([0-9a-f-]{36})\s+(\S+@[^\s"\\<]+)/g),
+    ...JSON.stringify(prompt[lastUser]).matchAll(
+      /email:([0-9a-f-]{36})\s+(\S+@[^\s"\\<]+)(?:\s+reply:(\d+-\d+))?/g,
+    ),
   ].at(-1);
   if (!match) return null;
   return {
@@ -346,6 +348,7 @@ function emailSendRoute(request: FakeRequest): FakeReply | null {
           to: [match[2]],
           subject: 'Báo giá bình hoa men lam',
           body: 'Chào anh,\nEm gửi anh báo giá bình hoa men lam đợt Tết.\nTrân trọng.',
+          ...(match[3] ? { reply_to_message_id: match[3] } : {}),
         },
       },
     ],

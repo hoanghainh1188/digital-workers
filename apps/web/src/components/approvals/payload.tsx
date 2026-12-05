@@ -101,6 +101,13 @@ function Recipients({ list, account }: { list: readonly unknown[]; account: stri
   );
 }
 
+/** "Một thư trong bộ lọc "Đơn hàng Minh Phát"" — never the message id itself. */
+function replyText(filter: unknown): string {
+  return typeof filter === 'string' && filter !== ''
+    ? tf('approvals.email.replyTo', { filter })
+    : t('approvals.email.replyTo.unknown');
+}
+
 export function isMoneyField(field: string): boolean {
   return MONEY_FIELDS.has(field);
 }
@@ -170,7 +177,10 @@ export function PayloadView({
         return (
           <div key={field} className="approval-row" data-long={long ? '' : undefined}>
             <span>{fieldLabel(field)}</span>
-            {account !== null && LIST_FIELDS.has(field) && Array.isArray(payload[field]) ? (
+            {account !== null && field === 'reply_to_message_id' ? (
+              // The raw "<UIDVALIDITY>-<UID>" id means nothing to an approver (review #83).
+              <span>{replyText(payload.resourceTitle)}</span>
+            ) : account !== null && LIST_FIELDS.has(field) && Array.isArray(payload[field]) ? (
               <Recipients list={payload[field] as readonly unknown[]} account={account} />
             ) : (
               <span className={field === 'subject' ? 'font-semibold' : undefined}>

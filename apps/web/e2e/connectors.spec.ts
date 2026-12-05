@@ -507,7 +507,7 @@ test.describe('Email connector (change 10)', () => {
     await page.goto(`/chat/${workerId}`);
     await page
       .getByLabel(vi['chat.composer.input'])
-      .fill(`Gửi báo giá email:${filterId} dathang@minhphat.vn`);
+      .fill(`Gửi báo giá email:${filterId} dathang@minhphat.vn reply:1-1`);
     await page.getByRole('button', { name: vi['chat.composer.send'] }).click();
 
     type Item = { id: string };
@@ -532,8 +532,13 @@ test.describe('Email connector (change 10)', () => {
       plan.getByText(fill(vi['approvals.email.outside'], { domain: 'gomanphu.vn' })),
     ).toBeVisible();
     await expect(plan.getByText(/Em gửi anh báo giá bình hoa men lam đợt Tết/)).toBeVisible();
-    await expect(plan.getByText('Đơn hàng Minh Phát')).toBeVisible();
+    await expect(plan.getByText('Đơn hàng Minh Phát', { exact: true })).toBeVisible();
     await expect(plan.getByText(filterId)).toHaveCount(0);
+    // A reply names its filter, never the raw "<UIDVALIDITY>-<UID>" id (review #83).
+    await expect(
+      plan.getByText(fill(vi['approvals.email.replyTo'], { filter: 'Đơn hàng Minh Phát' })),
+    ).toBeVisible();
+    await expect(plan.getByText('1-1', { exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: vi['approvals.decide.edit'], exact: true }).click();
     await article.getByLabel(vi['approvals.field.subject']).fill('Báo giá giá cấp 1');
