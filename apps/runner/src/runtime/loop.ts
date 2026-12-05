@@ -285,8 +285,6 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
               continue;
             }
             if (check.kind !== 'allowed') continue;
-            // Passed the grant check and is called: counted for the monitor (D12).
-            await bumpActivity(tx, input.workerId, 'connectorCalls');
             const plan = planConnectorCall(
               connectors,
               { id: input.workerId, name: connectors.workerName },
@@ -297,7 +295,10 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
               results.push({ call, output: plan.output });
               continue;
             }
+            // Passed the grant check and really runs (not a `needs_check` connection):
+            // counted for the monitor (D12).
             if (plan.kind === 'read') {
+              await bumpActivity(tx, input.workerId, 'connectorCalls');
               results.push({ call, read: plan.run, visibility: check.tool.visibility });
               continue;
             }
@@ -305,6 +306,7 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
               results.push({ call, output: { ok: false, text: TOOL_UNAVAILABLE } });
               continue;
             }
+            await bumpActivity(tx, input.workerId, 'connectorCalls');
             const outcome = await runActionTool(
               tx,
               { ...input.actionContext, workerId: input.workerId, taskId: input.taskId },

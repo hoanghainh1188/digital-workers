@@ -78,8 +78,10 @@ interface MetricsRow extends Record<string, unknown> {
 
 /**
  * The numbers of every official worker at `now`, read under RLS in one query. Days are
- * Vietnam days; "the 7 days before" are today − 7 … today − 1. A worker's official days are
- * counted from its latest activation. Money is summed in micro-đồng, then floored to đồng.
+ * Vietnam days; "the 7 days before" are today − 7 … today − 1. An official day is one the
+ * worker was `active` at some moment (from `worker_status_events`, so a suspension in the
+ * week does not count); the cost of the days before is summed over those days only. Money is
+ * summed in micro-đồng, then floored to đồng.
  */
 export async function monitorMetrics(
   tx: CompanyTx,
@@ -95,23 +97,51 @@ export async function monitorMetrics(
     w as (
       select id, name, manager_member_id, monthly_budget_vnd from workers where status = 'active'
     ),
-    cost as (
-      select c.worker_id,
-             coalesce(sum(c.charge_microvnd) filter (
-               where (c.created_at at time zone 'Asia/Ho_Chi_Minh')::date = k.today), 0) as today_micro,
-             coalesce(sum(c.charge_microvnd) filter (
-               where (c.created_at at time zone 'Asia/Ho_Chi_Minh')::date < k.today), 0) as previous_micro
+    spans as (
+      -- Each status a worker had, from its event to the next one (or now).
+      select e.worker_id, e.to_status, e.created_at as since,
+             coalesce(lead(e.created_at) over (
+               partition by e.worker_id order by e.created_at, e.id), k.now) as until
+        from worker_status_events e, clock k
+       where e.worker_id in (select id from w) and e.created_at <= k.now
+    ),
+    official_days as (
+      -- The days of the 7 before today the worker was active at some moment.
+      select s.worker_id, d.day
+        from spans s, clock k,
+             lateral (select generate_series(k.today - 7, k.today - 1, interval '1 day')::date as day) d
+       where s.to_status = 'active'
+         and s.since < ((d.day + 1)::timestamp at time zone 'Asia/Ho_Chi_Minh')
+         and s.until > (d.day::timestamp at time zone 'Asia/Ho_Chi_Minh')
+       group by s.worker_id, d.day
+    ),
+    history as (
+      -- No event at all (rows from before change 2): the whole week counts as official.
+      select w.id as worker_id,
+             not exists (select 1 from spans s where s.worker_id = w.id) as all_week
+        from w
+    ),
+    cost_days as (
+      select c.worker_id, (c.created_at at time zone 'Asia/Ho_Chi_Minh')::date as day,
+             sum(c.charge_microvnd) as micro
         from cost_entries c, clock k
        where c.worker_id in (select id from w)
          and c.created_at >= ((k.today - 7)::timestamp at time zone 'Asia/Ho_Chi_Minh')
          and c.created_at <= k.now
-       group by c.worker_id
+       group by 1, 2
     ),
-    activated as (
-      select e.worker_id, max(e.created_at) as since
-        from worker_status_events e, clock k
-       where e.to_status = 'active' and e.created_at <= k.now and e.worker_id in (select id from w)
-       group by e.worker_id
+    cost as (
+      select cd.worker_id,
+             coalesce(sum(cd.micro) filter (where cd.day = k.today), 0) as today_micro,
+             coalesce(sum(cd.micro) filter (
+               where cd.day < k.today
+                 and (h.all_week or exists (
+                   select 1 from official_days o where o.worker_id = cd.worker_id and o.day = cd.day))
+             ), 0) as previous_micro
+        from cost_days cd
+        join history h on h.worker_id = cd.worker_id
+       cross join clock k
+       group by cd.worker_id
     ),
     failed as (
       select t.worker_id, count(*)::int as n,
@@ -145,9 +175,8 @@ export async function monitorMetrics(
            w.monthly_budget_vnd::text as monthly_budget_vnd,
            floor(coalesce(cost.today_micro, 0) / 1000000)::text as cost_today_vnd,
            floor(coalesce(cost.previous_micro, 0) / 1000000)::text as cost_previous_vnd,
-           case when activated.since is null then 7
-                else greatest(0, (k.today - 1) - greatest(k.today - 7,
-                       (activated.since at time zone 'Asia/Ho_Chi_Minh')::date) + 1)
+           case when history.all_week then 7
+                else (select count(*) from official_days o where o.worker_id = w.id)
            end::int as official_previous_days,
            coalesce(failed.n, 0) as failures,
            failed.reasons as failure_reasons,
@@ -158,7 +187,7 @@ export async function monitorMetrics(
       from w
       cross join clock k
       left join cost on cost.worker_id = w.id
-      left join activated on activated.worker_id = w.id
+      join history on history.worker_id = w.id
       left join failed on failed.worker_id = w.id
       left join denied on denied.worker_id = w.id
       left join activity on activity.worker_id = w.id

@@ -231,7 +231,7 @@ Mẫu mới trong `packages/mail`: `reviewRequested` (Owner / Admin; khi ngườ
 
 **Gửi sau commit (thêm khi làm nửa 2):** email kiểm duyệt không gửi trong request. Thay đổi của `Review` ghi một dòng `review_notices` (`requested` / `decided`) **trong cùng giao dịch** (migration 0017, chỉ thêm, RLS, `dw_app` không `DELETE`); giao dịch rollback thì không có dòng, không có thư. Job `review.notify` mỗi phút lặp công ty qua `app.review_notice_companies()` (`SECURITY DEFINER`, chỉ trả id công ty có dòng chưa gửi), đặt `app.company_id`, **đánh dấu `sent_at` trước** (`FOR UPDATE SKIP LOCKED`) rồi gửi sau commit: gửi lỗi → log (không địa chỉ), không gửi lại (#129). Người nhận lấy lúc gửi, chỉ thành viên đang hoạt động. Đã cân nhắc: gửi job pg-boss với `tx` của giao dịch — phải truyền queue qua mọi service tạo / quyết `Review`; bảng outbox gọn hơn và không phụ thuộc pg-boss.
 
-**Ngày Chính thức trong 7 ngày trước (D12)** tính từ lần chuyển sang `active` gần nhất (`worker_status_events`); worker không có sự kiện đó được coi là đủ 7 ngày. Worker từng tạm nghỉ giữa tuần vẫn tính các ngày đó — chấp nhận, chỉ ảnh hưởng cách so chi phí.
+**Ngày Chính thức trong 7 ngày trước (D12, review #87):** một ngày là ngày Chính thức nếu worker ở `active` vào một lúc nào đó trong ngày (theo khoảng giữa các `worker_status_events`), nên ngày Tạm nghỉ giữa tuần không tính. Trung bình chi phí = tổng chi phí **các ngày Chính thức đó** / số ngày đó (≥ 3; ít hơn → so với ngân sách), không chia cho 7. Worker không có sự kiện trạng thái nào (dữ liệu rất cũ) được coi là đủ 7 ngày.
 
 ## Risks / Trade-offs
 

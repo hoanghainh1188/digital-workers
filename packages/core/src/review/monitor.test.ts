@@ -55,6 +55,23 @@ describe('evaluateAlerts (spec worker-monitoring, D12)', () => {
     ).toEqual([]);
   });
 
+  it('chính thức 3 ngày × 30.000đ: trung bình 30.000đ, không chia cho 7 (review #87)', () => {
+    // 50.000đ today is under 3 × 30.000đ: no alert (÷ 7 would make 12.857đ and alert).
+    expect(
+      kinds({ officialPreviousDays: 3, costPreviousVnd: 90_000, costTodayVnd: 50_000 }),
+    ).toEqual([]);
+    expect(
+      evaluateAlerts({
+        ...quiet,
+        officialPreviousDays: 3,
+        costPreviousVnd: 90_000,
+        costTodayVnd: 90_000,
+      }),
+    ).toEqual([
+      { kind: 'cost_spike', metrics: { basis: 'average', todayVnd: 90_000, averageVnd: 30_000 } },
+    ]);
+  });
+
   it('5 lỗi trong 60 phút → cảnh báo với số việc và mã lý do; 4 → không', () => {
     expect(
       evaluateAlerts({ ...quiet, failures: 5, failureReasons: ['max_steps', 'error'] }),

@@ -40,9 +40,9 @@ export const MONITOR_HISTORY_DAYS = 7;
 /** What the job reads for one official worker at one moment. Money in whole đồng. */
 export interface WorkerMetrics {
   readonly costTodayVnd: number;
-  /** Total of the 7 days before today. */
+  /** Total of the official days among the 7 days before today. */
   readonly costPreviousVnd: number;
-  /** Days of those 7 the worker was official. */
+  /** Days of those 7 the worker was official (`active` at some moment of the day). */
   readonly officialPreviousDays: number;
   readonly monthlyBudgetVnd: number;
   readonly failures: number;
@@ -62,12 +62,12 @@ export interface AlertCandidate {
   readonly metrics: AlertMetrics;
 }
 
-/** Average of the days before, rounded to whole units. */
-const averageOf = (total: number) => Math.round(total / MONITOR_HISTORY_DAYS);
+/** Average of `days` days, rounded to whole units. */
+const averageOf = (total: number, days = MONITOR_HISTORY_DAYS) => Math.round(total / days);
 
-/** `today ≥ factor × (total / 7)` without fractions. */
-const timesAverage = (today: number, total: number, factor: number) =>
-  today * MONITOR_HISTORY_DAYS >= factor * total;
+/** `today ≥ factor × (total / days)` without fractions. */
+const timesAverage = (today: number, total: number, factor: number, days = MONITOR_HISTORY_DAYS) =>
+  today * days >= factor * total;
 
 function costSpike(m: WorkerMetrics): AlertCandidate | null {
   const t = MONITOR_THRESHOLDS;
@@ -79,13 +79,16 @@ function costSpike(m: WorkerMetrics): AlertCandidate | null {
       metrics: { basis: 'budget', todayVnd: m.costTodayVnd, budgetVnd: m.monthlyBudgetVnd },
     };
   }
-  if (!timesAverage(m.costTodayVnd, m.costPreviousVnd, t.costFactor)) return null;
+  // The average of the days it was official: a worker official 3 days is not diluted over 7
+  // (review #87).
+  const days = Math.min(m.officialPreviousDays, MONITOR_HISTORY_DAYS);
+  if (!timesAverage(m.costTodayVnd, m.costPreviousVnd, t.costFactor, days)) return null;
   return {
     kind: 'cost_spike',
     metrics: {
       basis: 'average',
       todayVnd: m.costTodayVnd,
-      averageVnd: averageOf(m.costPreviousVnd),
+      averageVnd: averageOf(m.costPreviousVnd, days),
     },
   };
 }

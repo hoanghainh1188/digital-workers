@@ -127,15 +127,16 @@ describe('monitor job (task 6.2, D12)', () => {
     );
   }
 
-  async function activatedAt(w: World, at: Date) {
+  async function statusAt(w: World, from: string, to: string, at: Date) {
     await sql(
       w,
       `insert into worker_status_events (company_id, worker_id, kind, from_status, to_status,
          actor_member_id, created_at)
-       values ($1, $2, 'status_changed', 'probation', 'active', $3, $4)`,
-      [w.tenant.companyId, w.workerId, w.tenant.ownerMemberId, at],
+       values ($1, $2, 'status_changed', $3, $4, $5, $6)`,
+      [w.tenant.companyId, w.workerId, from, to, w.tenant.ownerMemberId, at],
     );
   }
+  const activatedAt = (w: World, at: Date) => statusAt(w, 'probation', 'active', at);
 
   const alertsOf = (w: World) =>
     sql(w, 'select kind, day::text as day, metrics from worker_alerts order by kind') as Promise<
@@ -191,6 +192,38 @@ describe('monitor job (task 6.2, D12)', () => {
         kind: 'cost_spike',
         day: '2026-12-04',
         metrics: { basis: 'budget', todayVnd: 250_000, budgetVnd: 800_000 },
+      },
+    ]);
+  });
+
+  it('chính thức 3 ngày × 30.000đ, hôm nay 50.000đ → không (trung bình 3 ngày, review #87)', async () => {
+    const w = await world();
+    // Probation spending before the activation is not part of the average.
+    await cost(w, 100_000, before(5 * DAY));
+    await activatedAt(w, before(3 * DAY + 60 * MINUTE));
+    for (let d = 1; d <= 3; d += 1) await cost(w, 30_000, before(d * DAY));
+    await cost(w, 50_000, before(MINUTE));
+    await jobs().monitor.run(NOW);
+    expect(await alertsOf(w)).toEqual([]);
+  });
+
+  it('days suspended in the week are not official days; the days before still count', async () => {
+    const w = await world();
+    // Official 26/11 10:00 → suspended 28/11 10:00 → official again 02/12 10:00 (Vietnam).
+    await activatedAt(w, new Date('2026-11-26T03:00:00Z'));
+    await statusAt(w, 'active', 'suspended', new Date('2026-11-28T03:00:00Z'));
+    await statusAt(w, 'suspended', 'active', new Date('2026-12-02T03:00:00Z'));
+    // Official days among 27/11 … 03/12: 27, 28, 02, 03.
+    for (const day of ['2026-11-27', '2026-11-28', '2026-12-02', '2026-12-03']) {
+      await cost(w, 20_000, new Date(`${day}T02:00:00Z`));
+    }
+    await cost(w, 60_000, before(MINUTE));
+    await jobs().monitor.run(NOW);
+    expect(await alertsOf(w)).toEqual([
+      {
+        kind: 'cost_spike',
+        day: '2026-12-04',
+        metrics: { basis: 'average', todayVnd: 60_000, averageVnd: 20_000 },
       },
     ]);
   });

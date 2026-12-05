@@ -290,6 +290,8 @@ describe('connector tools in the runner (add-connector-google-sheets group 5)', 
         'Kết nối Google Sheets cần kiểm tra lại',
       );
       expect(google.calls).toEqual([]);
+      // Nothing went out: not counted for the monitor (review #87).
+      expect(await connectorCalls(w)).toBe(0);
     });
 
     it('Google refuses the key while reading: the connection becomes needs_check', async () => {
