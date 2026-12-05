@@ -295,6 +295,7 @@ Hiện không có đề xuất chờ chốt.
 | Sửa quy tắc duyệt của worker (#185) | ✓ | ✓ | ✓ (phòng mình) | — |
 | Đặt lịch chạy của worker (#196) | ✓ | ✓ | ✓ (phòng mình) | — |
 | Kết nối kênh chat, connector | ✓ | ✓ | — | — |
+| Cấp quyền connector cho worker (#209) | ✓ | ✓ | — | — |
 | Ghép / gỡ tài khoản chat của mình (#149) | ✓ | ✓ | ✓ | ✓ |
 | Nạp credit, xem sao kê | ✓ | ✓ (xem) | — | — |
 | Xem bảng lương | ✓ (cả công ty) | ✓ (cả công ty) | ✓ (phòng mình) | — |

@@ -57,7 +57,11 @@ const ROW_ACTIONS: Record<string, ReadonlyArray<readonly [Action, CellReader]>> 
   'Giao việc cho worker': [['task.assign', plain]],
   'Sửa quy tắc duyệt của worker (#185)': [['approvalRule.manage', plain]],
   'Đặt lịch chạy của worker (#196)': [['schedule.manage', plain]],
-  'Kết nối kênh chat, connector': [['channel.connect', plain]],
+  'Kết nối kênh chat, connector': [
+    ['channel.connect', plain],
+    ['connector.manage', plain],
+  ],
+  'Cấp quyền connector cho worker (#209)': [['grant.manage', plain]],
   'Ghép / gỡ tài khoản chat của mình (#149)': [['channel.link', plain]],
   'Nạp credit, xem sao kê': [
     ['credit.topup', writeOnly],

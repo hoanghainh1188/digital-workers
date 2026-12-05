@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { revokeAllWorkerGrants } from './connectors.ts';
 import type { ChannelQueue } from './queue.ts';
 import { disableWorkerSchedules } from './schedules.ts';
 import { chatGroups, workerChannels } from './schema/channels.ts';
@@ -70,14 +71,16 @@ export async function onWorkerActivated(
  * Runs inside the transaction that offboards a worker. Change 6: its bots leave every group
  * (design D11): the groups are `left` at once, so nothing more is handled there, and a
  * leave job per group is enqueued in this transaction (retried if Telegram fails). The bot
- * keeps answering "… đã nghỉ việc." 1:1 until it is disconnected. Changes 8 and 9 add
- * stopping schedules and revoking connector grants.
+ * keeps answering "… đã nghỉ việc." 1:1 until it is disconnected. Change 8 stops its
+ * schedules; change 9 revokes every connector grant (FR-02-06, 0.2 #213).
  */
 export async function onWorkerOffboarded(
   tx: CompanyTx,
   workerId: string,
   channels?: ChannelQueue,
+  actorMemberId: string | null = null,
 ): Promise<void> {
+  await revokeAllWorkerGrants(tx, workerId, actorMemberId);
   // Offboarding stops the worker's schedules for good (change add-schedules, FR-02-06).
   await disableWorkerSchedules(tx, workerId);
   const left = await tx

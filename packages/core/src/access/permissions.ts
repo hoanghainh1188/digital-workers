@@ -47,6 +47,11 @@ export const PERMISSIONS = {
   'schedule.manage': ownDept,
   // Bot, webhook, groups (change add-channel-telegram, 0.2 #147).
   'channel.connect': ownerAdmin,
+  // Connect / replace / check / remove a connector and its files (change 9, 0.2 #208).
+  'connector.manage': ownerAdmin,
+  // Grant / change / revoke a worker's connector grants (0.2 #209, #216); viewing follows
+  // worker.view.
+  'grant.manage': ownerAdmin,
   // A member links / unlinks their own chat account (0.2 #149).
   'channel.link': { owner: 'all', admin: 'all', manager: 'all', member: 'all' },
   'credit.topup': { owner: 'all', admin: false, manager: false, member: false },
