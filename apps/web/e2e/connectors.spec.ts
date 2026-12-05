@@ -178,10 +178,11 @@ test.describe('Google Sheets connector (change 9)', () => {
     await a.getByRole('link', { name: vi['shell.nav.connectors'] }).click();
     await expect(a).toHaveURL('/connectors');
     await expect(a.getByRole('list', { name: vi['connectors.steps.label'] })).toBeVisible();
+    const card = a.getByRole('region', { name: vi['connectors.sheets.title'] });
     await a.getByLabel(vi['connectors.key']).fill(key.json);
-    await a.getByRole('button', { name: vi['connectors.connect'], exact: true }).click();
+    await card.getByRole('button', { name: vi['connectors.connect'], exact: true }).click();
 
-    await expect(a.getByText(vi['connectors.configured'])).toBeVisible();
+    await expect(card.getByText(vi['connectors.configured'])).toBeVisible();
     await expect(a.getByTestId('service-account-email')).toHaveText(key.email);
     await expect(a.getByText(vi['connectors.status.active'])).toBeVisible();
     // The key is never shown again, on the page or by the API.
@@ -215,11 +216,11 @@ test.describe('Google Sheets connector (change 9)', () => {
       .click();
     await expect(a.getByText(vi['connectors.files.empty'])).toBeVisible();
 
-    await a.getByRole('button', { name: vi['connectors.remove'] }).click();
+    await card.getByRole('button', { name: vi['connectors.remove'] }).click();
     const confirm = a.getByRole('alertdialog', { name: vi['connectors.remove.title'] });
     await expect(confirm).toContainText(vi['connectors.remove.identity']);
     await confirm.getByRole('button', { name: vi['connectors.remove.confirm'] }).click();
-    await expect(a.getByText(vi['connectors.notConnected'])).toBeVisible();
+    await expect(card.getByText(vi['connectors.notConnected'])).toBeVisible();
     await expect(a.getByLabel(vi['connectors.key'])).toHaveValue('');
     await admin.close();
   });
@@ -344,5 +345,235 @@ test.describe('Google Sheets connector (change 9)', () => {
     await apiCall(page, 'PUT', `/api/workers/${workerId}/grants/${fileId}`, { level: 'write' });
     await shoot('connected', '/connectors');
     await shoot('grants', `/workers/${workerId}?tab=grants`);
+  });
+});
+
+/* ---------- Email (change add-connector-email, tasks 7.1–7.4) ---------- */
+
+/** Must match E2E_BAD_MAIL_PASSWORD in apps/api/test/e2e-server.ts. */
+const BAD_MAIL_PASSWORD = 'sai-mat-khau';
+const MAIL_PASSWORD = 'abcd efgh ijkl mnop';
+/** An address of its own: a mailbox binds to the first company for good. */
+const mailAddress = () => `${unique('banhang')}@gomanphu.vn`.toLowerCase();
+
+/** Gmail connected through the API, with filter "Đơn hàng Minh Phát"; returns the filter id. */
+async function connectMailWithFilter(page: Page): Promise<{ address: string; filterId: string }> {
+  const address = mailAddress();
+  await apiCall(page, 'PUT', '/api/connectors/email', {
+    credentials: JSON.stringify({
+      preset: 'gmail',
+      address,
+      password: MAIL_PASSWORD,
+      imap: { host: 'imap.gmail.com', port: 993 },
+      smtp: { host: 'smtp.gmail.com', port: 465 },
+    }),
+  });
+  const filter = await apiCall<{ id: string }>(page, 'POST', '/api/connectors/email/resources', {
+    name: 'Đơn hàng Minh Phát',
+    config: { folder: 'INBOX', senders: ['@minhphat.vn'] },
+  });
+  return { address, filterId: filter.id };
+}
+
+test.describe('Email connector (change 10)', () => {
+  test('Admin kết nối Gmail (sai mật khẩu báo lỗi), mật khẩu không hiện lại; Trưởng phòng không thấy Connector', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const { departmentId } = await ownerCompany(page);
+    const admin = await join(page, browser, departmentId, 'admin', 'Lê Thu Hà');
+    const a = admin.page;
+    const address = mailAddress();
+
+    await a.getByRole('link', { name: vi['shell.nav.connectors'] }).click();
+    const card = a.getByRole('region', { name: vi['connectors.email.title'], exact: true });
+    await expect(card.getByText(vi['connectors.notConnected'])).toBeVisible();
+    await expect(card.getByText(vi['connectors.email.guide.gmail'])).toBeVisible();
+    await card.getByLabel(vi['connectors.email.address']).fill(address);
+    await card.getByLabel(vi['connectors.email.password']).fill(BAD_MAIL_PASSWORD);
+    await card.getByRole('button', { name: vi['connectors.email.connect'], exact: true }).click();
+    await expect(card.getByRole('alert')).toHaveText(
+      vi['connectors.email.error.CREDENTIALS_REJECTED'],
+    );
+
+    await card.getByLabel(vi['connectors.email.password']).fill(MAIL_PASSWORD);
+    await card.getByRole('button', { name: vi['connectors.email.connect'], exact: true }).click();
+    await expect(card.getByText(vi['connectors.configured'])).toBeVisible();
+    await expect(card.getByTestId('email-address')).toHaveText(address);
+    // The password is never shown again, on the page or by the API.
+    await expect(card.getByLabel(vi['connectors.email.password'])).toHaveCount(0);
+    expect(await a.content()).not.toContain(MAIL_PASSWORD);
+    const view = await a.request.get('/api/connectors', { headers: { origin: ORIGIN } });
+    expect(await view.text()).not.toContain(MAIL_PASSWORD);
+    await expect(a.getByRole('region', { name: vi['connectors.filters.title'] })).toBeVisible();
+
+    const manager = await join(page, browser, departmentId, 'manager', 'Phạm Quốc Bảo');
+    await expect(manager.page.getByRole('link', { name: vi['shell.nav.connectors'] })).toHaveCount(
+      0,
+    );
+    await manager.close();
+    await admin.close();
+  });
+
+  test('bộ lọc: thêm INBOX + @minhphat.vn rồi gỡ; thư mục Tất cả thư không người gửi phải xác nhận', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await ownerCompany(page);
+    await connectMailWithFilter(page);
+    await page.goto('/connectors');
+    const panel = page.getByRole('region', { name: vi['connectors.filters.title'] });
+    await expect(panel.getByRole('row', { name: /Đơn hàng Minh Phát/ })).toBeVisible();
+
+    await panel.getByRole('button', { name: vi['connectors.filters.add'] }).click();
+    const add = page.getByRole('dialog', { name: vi['connectors.filters.add.title'] });
+    await add.getByLabel(vi['connectors.filters.add.name']).fill('Khách Bát Tràng');
+    await add.getByLabel(vi['connectors.filters.add.folder']).selectOption('INBOX');
+    await add.getByLabel(vi['connectors.filters.add.senders']).fill('@battrang.vn');
+    await add.getByRole('button', { name: vi['connectors.filters.add.save'] }).click();
+    await expect(add).toHaveCount(0);
+    const row = panel.getByRole('row', { name: /Khách Bát Tràng/ });
+    await expect(row).toContainText('@battrang.vn');
+
+    // The whole mailbox: a warning, and Save waits for the box to be ticked.
+    await panel.getByRole('button', { name: vi['connectors.filters.add'] }).click();
+    await add.getByLabel(vi['connectors.filters.add.name']).fill('Mọi thư');
+    await add.getByLabel(vi['connectors.filters.add.folder']).selectOption('[Gmail]/Tất cả thư');
+    await expect(add.getByText(vi['connectors.filters.add.whole'])).toBeVisible();
+    const save = add.getByRole('button', { name: vi['connectors.filters.add.save'] });
+    await expect(save).toBeDisabled();
+    await add.getByLabel(vi['connectors.filters.add.whole.confirm']).check();
+    await expect(save).toBeEnabled();
+    await add.getByLabel(vi['connectors.filters.add.senders']).fill('@minhphat.vn');
+    await expect(add.getByText(vi['connectors.filters.add.whole'])).toHaveCount(0);
+    await add.getByRole('button', { name: vi['connectors.cancel'] }).click();
+
+    await row
+      .getByRole('button', {
+        name: fill(vi['connectors.filters.remove.label'], { title: 'Khách Bát Tràng' }),
+      })
+      .click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: vi['connectors.files.remove'], exact: true })
+      .click();
+    await expect(panel.getByRole('row', { name: /Khách Bát Tràng/ })).toHaveCount(0);
+  });
+
+  test('tab Quyền dữ liệu: chọn Gửi thư hiện ghi chú rủi ro cao; Nhân viên chỉ xem', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const { departmentId, ownerId } = await ownerCompany(page);
+    await connectMailWithFilter(page);
+    const workerId = await activeWorker(page, departmentId, ownerId, 'Lan · Hộp thư');
+
+    await page.goto(`/workers/${workerId}?tab=grants`);
+    await page.getByRole('button', { name: vi['grants.add'] }).click();
+    const dialog = page.getByRole('dialog', { name: vi['grants.dialog.title'] });
+    await dialog
+      .getByLabel(vi['grants.dialog.resource'])
+      .selectOption({ label: 'Đơn hàng Minh Phát' });
+    await dialog.getByLabel(vi['grants.dialog.level']).selectOption('write');
+    await expect(dialog.getByLabel(vi['grants.dialog.level'])).toContainText(
+      vi['grants.level.email.write'],
+    );
+    await expect(dialog.getByText(vi['grants.note.email.write'])).toBeVisible();
+    await dialog.getByRole('button', { name: vi['grants.dialog.save'] }).click();
+    await expect(dialog).toHaveCount(0);
+
+    const group = page.getByRole('region', { name: vi['grants.group.email'], exact: true });
+    await expect(group.getByText(vi['grants.note.email.write'])).toBeVisible();
+
+    const member = await join(page, browser, departmentId, 'member', 'Đỗ Văn Nam');
+    await member.page.goto(`/workers/${workerId}?tab=grants`);
+    const row = member.page.getByRole('row', { name: /Đơn hàng Minh Phát/ });
+    await expect(row).toContainText(vi['grants.level.email.write']);
+    await expect(member.page.getByRole('combobox')).toHaveCount(0);
+    await member.close();
+  });
+
+  test('thẻ duyệt gửi thư: đủ nội dung, người nhận ngoài miền có nhãn; sửa tiêu đề rồi đồng ý', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const { departmentId, ownerId } = await ownerCompany(page);
+    const { address, filterId } = await connectMailWithFilter(page);
+    const workerId = await activeWorker(page, departmentId, ownerId, 'Lan · Hộp thư');
+    await apiCall(page, 'PUT', `/api/workers/${workerId}/grants/${filterId}`, { level: 'write' });
+
+    await page.goto(`/chat/${workerId}`);
+    await page
+      .getByLabel(vi['chat.composer.input'])
+      .fill(`Gửi báo giá email:${filterId} dathang@minhphat.vn`);
+    await page.getByRole('button', { name: vi['chat.composer.send'] }).click();
+
+    type Item = { id: string };
+    let created: Item | undefined;
+    await expect
+      .poll(
+        async () => {
+          const list = await apiCall<{ items: Item[] }>(page, 'GET', '/api/approvals?box=to_me');
+          created = list.items[0];
+          return Boolean(created);
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    await page.goto(`/approvals/${created?.id}`);
+    const article = page.getByRole('article');
+    // The plan as it would leave; the quoted request above it holds the marker text too.
+    const plan = article.locator('.approval-preview');
+    await expect(plan.getByText(address)).toBeVisible();
+    await expect(plan.getByText('dathang@minhphat.vn')).toBeVisible();
+    await expect(
+      plan.getByText(fill(vi['approvals.email.outside'], { domain: 'gomanphu.vn' })),
+    ).toBeVisible();
+    await expect(plan.getByText(/Em gửi anh báo giá bình hoa men lam đợt Tết/)).toBeVisible();
+    await expect(plan.getByText('Đơn hàng Minh Phát')).toBeVisible();
+    await expect(plan.getByText(filterId)).toHaveCount(0);
+
+    await page.getByRole('button', { name: vi['approvals.decide.edit'], exact: true }).click();
+    await article.getByLabel(vi['approvals.field.subject']).fill('Báo giá giá cấp 1');
+    await page.getByRole('button', { name: vi['approvals.decide.approveEdited'] }).click();
+    await expect
+      .poll(
+        async () =>
+          (
+            await apiCall<{ approvedPayload: { subject: string; to: string[] } | null }>(
+              page,
+              'GET',
+              `/api/approvals/${created?.id}`,
+            )
+          ).approvedPayload,
+        { timeout: 15_000 },
+      )
+      .toMatchObject({ subject: 'Báo giá giá cấp 1', to: ['dathang@minhphat.vn'] });
+  });
+
+  test('ảnh chụp 320 / 768 / 1024 / 1440: thẻ Email (chưa / đã kết nối, có bộ lọc); axe; không tràn ngang', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(150_000);
+    await ownerCompany(page);
+    const shoot = async (name: string) => {
+      for (const width of [320, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto('/connectors');
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.getByText(vi['app.loading'])).toHaveCount(0);
+        expect(await overflow(page), `${name} @${width}`).toBeLessThanOrEqual(0);
+        await page.screenshot({
+          path: testInfo.outputPath(`connectors-email-${name}-${width}.png`),
+          fullPage: true,
+        });
+        if (width === 320 || width === 1440) await expectNoSeriousA11y(page, `${name} @${width}`);
+      }
+    };
+    await shoot('empty');
+    await connectMailWithFilter(page);
+    await shoot('connected');
   });
 });

@@ -67,6 +67,12 @@ export const approvalsVi = {
 
   'approvals.field.to': 'Tới',
   'approvals.field.subject': 'Tiêu đề',
+  'approvals.field.cc': 'Cc',
+  'approvals.field.account': 'Từ',
+  'approvals.field.resourceTitle': 'Bộ lọc thư',
+  'approvals.field.reply_to_message_id': 'Trả lời thư mã',
+  'approvals.email.outside': 'ngoài {domain}',
+  'approvals.email.recipients.hint': 'Nhiều địa chỉ thì cách nhau bằng dấu phẩy.',
   'approvals.field.body': 'Nội dung',
   'approvals.field.amountVnd': 'Số tiền',
   'approvals.field.external': 'Ngoài công ty',

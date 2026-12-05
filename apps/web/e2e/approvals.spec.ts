@@ -359,9 +359,10 @@ test.describe('approval inbox (change 7)', () => {
     await page.getByRole('tab', { name: vi['profile.tab.approvals'] }).click();
     await expect(page).toHaveURL(`/workers/${id}?tab=rules`);
     const rules = page.getByRole('list', { name: vi['rules.title'] });
-    // demo.send and the two Sheets writes each have a mandatory rule (change 9, approval-rules).
-    await expect(rules.getByRole('listitem')).toHaveCount(3);
-    await expect(rules.getByText(vi['rules.mandatory'])).toHaveCount(3);
+    // demo.send, the two Sheets writes and email send each have a mandatory rule
+    // (change 9 and change 10, approval-rules).
+    await expect(rules.getByRole('listitem')).toHaveCount(4);
+    await expect(rules.getByText(vi['rules.mandatory'])).toHaveCount(4);
     await expect(
       page.getByText(fill(vi['rules.probation'], { worker: 'An · Chính thức' })),
     ).toHaveCount(0);
@@ -386,7 +387,7 @@ test.describe('approval inbox (change 7)', () => {
     await dialog.getByRole('button', { name: vi['rules.dialog.submitAdd'] }).click();
     await expect(dialog).toHaveCount(0);
     await expect(rules.getByText(sentence)).toBeVisible();
-    await expect(rules.getByRole('listitem')).toHaveCount(4);
+    await expect(rules.getByRole('listitem')).toHaveCount(5);
 
     // Nhân viên: read only.
     await viet.page.goto(`/workers/${id}?tab=rules`);

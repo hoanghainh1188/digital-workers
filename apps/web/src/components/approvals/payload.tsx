@@ -1,5 +1,6 @@
 import { Input, Textarea } from '@/components/ui/field';
-import { isMessageKey, t } from '@/i18n/t';
+import { isMessageKey, t, tf } from '@/i18n/t';
+import { domainOf, isOutside } from '@/lib/email-connector';
 import { formatVnd } from '@/lib/workers';
 
 /**
@@ -9,6 +10,18 @@ import { formatVnd } from '@/lib/workers';
 
 const LONG_FIELDS: ReadonlySet<string> = new Set(['body']);
 const MONEY_FIELDS: ReadonlySet<string> = new Set(['amountVnd']);
+/** Recipient lists of an email action: arrays in the payload, "a, b" text in the inputs. */
+const LIST_FIELDS: ReadonlySet<string> = new Set(['to', 'cc']);
+/** An email approval's rows, in reading order; the filter id (`mailbox`) is not shown (D8). */
+const EMAIL_ORDER = [
+  'account',
+  'to',
+  'cc',
+  'subject',
+  'reply_to_message_id',
+  'body',
+  'resourceTitle',
+];
 
 export function fieldLabel(field: string): string {
   const key = `approvals.field.${field}`;
@@ -19,6 +32,7 @@ export function fieldText(field: string, value: unknown): string {
   if (value === null || value === undefined) return '—';
   if (MONEY_FIELDS.has(field) && typeof value === 'number') return formatVnd(value);
   if (typeof value === 'string') return value;
+  if (LIST_FIELDS.has(field) && Array.isArray(value)) return value.join(', ');
   return JSON.stringify(value);
 }
 
@@ -34,6 +48,7 @@ export function draftOf(
       if (MONEY_FIELDS.has(field) && typeof value === 'number') {
         return [field, new Intl.NumberFormat('vi-VN').format(value)];
       }
+      if (LIST_FIELDS.has(field) && Array.isArray(value)) return [field, value.join(', ')];
       return [field, typeof value === 'string' ? value : JSON.stringify(value)];
     }),
   );
@@ -42,6 +57,48 @@ export function draftOf(
 /** A connector action's payload carries the file title filled by code (design D6). */
 export function isConnectorPayload(payload: Readonly<Record<string, unknown>>): boolean {
   return typeof payload.resourceTitle === 'string';
+}
+
+/** An email send / draft: the mailbox address and a recipient list, both filled by code. */
+export function isEmailPayload(payload: Readonly<Record<string, unknown>>): boolean {
+  return typeof payload.account === 'string' && Array.isArray(payload.to);
+}
+
+export function isListField(field: string): boolean {
+  return LIST_FIELDS.has(field);
+}
+
+/** The rows to show: an email's in reading order without `mailbox`, others as they come. */
+function fieldsOf(
+  payload: Readonly<Record<string, unknown>>,
+  extra: readonly string[],
+): readonly string[] {
+  const all = [...new Set([...Object.keys(payload), ...extra])];
+  if (!isEmailPayload(payload)) return all;
+  const known = EMAIL_ORDER.filter((field) => all.includes(field));
+  return [...known, ...all.filter((field) => field !== 'mailbox' && !EMAIL_ORDER.includes(field))];
+}
+
+/** Each recipient on its own, those outside the mailbox's domain marked "ngoài …" (D8). */
+function Recipients({ list, account }: { list: readonly unknown[]; account: string }) {
+  if (list.length === 0) return <span>—</span>;
+  return (
+    <span className="flex flex-wrap gap-x-2 gap-y-1">
+      {list.map((entry) => {
+        const address = String(entry);
+        return (
+          <span key={address} className="break-all">
+            {address}
+            {isOutside(address, account) ? (
+              <span className="ml-1 rounded bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning-ink">
+                {tf('approvals.email.outside', { domain: domainOf(account) })}
+              </span>
+            ) : null}
+          </span>
+        );
+      })}
+    </span>
+  );
 }
 
 export function isMoneyField(field: string): boolean {
@@ -65,7 +122,8 @@ export function PayloadView({
   idPrefix: string;
   moneyError: string | null;
 }) {
-  const fields = [...new Set([...Object.keys(payload), ...(editing ? editable : [])])];
+  const fields = fieldsOf(payload, editing ? editable : []);
+  const account = typeof payload.account === 'string' ? payload.account : null;
   return (
     <div className="approval-preview">
       {fields.map((field) => {
@@ -100,6 +158,11 @@ export function PayloadView({
                     {error}
                   </span>
                 ) : null}
+                {LIST_FIELDS.has(field) ? (
+                  <span className="text-xs text-muted-foreground">
+                    {t('approvals.email.recipients.hint')}
+                  </span>
+                ) : null}
               </div>
             </div>
           );
@@ -107,9 +170,13 @@ export function PayloadView({
         return (
           <div key={field} className="approval-row" data-long={long ? '' : undefined}>
             <span>{fieldLabel(field)}</span>
-            <span className={field === 'subject' ? 'font-semibold' : undefined}>
-              {fieldText(field, payload[field])}
-            </span>
+            {account !== null && LIST_FIELDS.has(field) && Array.isArray(payload[field]) ? (
+              <Recipients list={payload[field] as readonly unknown[]} account={account} />
+            ) : (
+              <span className={field === 'subject' ? 'font-semibold' : undefined}>
+                {fieldText(field, payload[field])}
+              </span>
+            )}
           </div>
         );
       })}

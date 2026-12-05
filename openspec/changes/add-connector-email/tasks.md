@@ -44,12 +44,12 @@
 
 ## 7. Giao diện
 
-- [ ] 7.1 Trang Connector lặp theo `CONNECTORS`; thẻ Email (D11): mẫu máy chủ, form kết nối, hướng dẫn mật khẩu ứng dụng, đã kết nối (địa chỉ, máy chủ, trạng thái, Kiểm tra lại, Đổi mật khẩu, Gỡ). Kiểm: Playwright — Admin kết nối (client giả trong server e2e), mật khẩu không hiện lại; Trưởng phòng không thấy mục Connector.
-- [ ] 7.2 "Hộp thư được dùng": bảng bộ lọc, hộp "Thêm bộ lọc" (thư mục từ `resource-options`, người gửi, ghi chú giả mạo), Gỡ. Thư mục `\All` + người gửi trống → cảnh báo + ô xác nhận (D4). Kiểm: Playwright — thêm bộ lọc `INBOX` + `@minhphat.vn`, gỡ; chọn "[Gmail]/Tất cả thư" không người gửi → cảnh báo hiện, nút Lưu tắt tới khi tick.
-- [ ] 7.3 Tab Quyền dữ liệu: nhóm theo connector, nhãn mức theo `texts.levels`, ghi chú "Gửi thư" / "Soạn nháp". Kiểm: Playwright — chọn "Gửi thư" hiện ghi chú rủi ro cao; Nhân viên chỉ xem.
-- [ ] 7.4 Hộp duyệt: hành động email hiện từng trường (Từ, Tới, Cc, Tiêu đề, Nội dung đầy đủ), nhãn "ngoài <tên miền>", Sửa các trường `editable`. Kiểm: Playwright — `Approval` gửi email hiện đủ nội dung và nhãn; sửa tiêu đề rồi Đồng ý; ảnh chụp 320 / 768 / 1024 / 1440, axe không lỗi.
+- [x] 7.1 Trang Connector lặp theo `CONNECTORS`; thẻ Email (D11): mẫu máy chủ, form kết nối, hướng dẫn mật khẩu ứng dụng, đã kết nối (địa chỉ, máy chủ, trạng thái, Kiểm tra lại, Đổi mật khẩu, Gỡ). Kiểm: Playwright — Admin kết nối (client giả trong server e2e), mật khẩu không hiện lại; Trưởng phòng không thấy mục Connector.
+- [x] 7.2 "Hộp thư được dùng": bảng bộ lọc, hộp "Thêm bộ lọc" (thư mục từ `resource-options`, người gửi, ghi chú giả mạo), Gỡ. Thư mục `\All` + người gửi trống → cảnh báo + ô xác nhận (D4). Kiểm: Playwright — thêm bộ lọc `INBOX` + `@minhphat.vn`, gỡ; chọn "[Gmail]/Tất cả thư" không người gửi → cảnh báo hiện, nút Lưu tắt tới khi tick.
+- [x] 7.3 Tab Quyền dữ liệu: nhóm theo connector, nhãn mức theo `texts.levels`, ghi chú "Gửi thư" / "Soạn nháp". Kiểm: Playwright — chọn "Gửi thư" hiện ghi chú rủi ro cao; Nhân viên chỉ xem.
+- [x] 7.4 Hộp duyệt: hành động email hiện từng trường (Từ, Tới, Cc, Tiêu đề, Nội dung đầy đủ), nhãn "ngoài <tên miền>", Sửa các trường `editable`. Kiểm: Playwright — `Approval` gửi email hiện đủ nội dung và nhãn; sửa tiêu đề rồi Đồng ý; ảnh chụp 320 / 768 / 1024 / 1440, axe không lỗi.
 
 ## 8. Kiểm tra toàn bộ
 
-- [ ] 8.1 `pnpm lint && pnpm typecheck && pnpm test && pnpm test:int && pnpm e2e`; `openspec validate add-connector-email --strict`. Kiểm: tất cả xanh.
+- [x] 8.1 `pnpm lint && pnpm typecheck && pnpm test && pnpm test:int && pnpm e2e`; `openspec validate add-connector-email --strict`. Kiểm: tất cả xanh.
 - [ ] 8.2 Kiểm tra tay trên staging với một hộp thư Gmail thử (mật khẩu ứng dụng): kết nối, thêm bộ lọc, cấp `read` → worker tóm tắt thư chưa đọc và thư vẫn chưa đọc trong Gmail; cấp `draft` → nháp xuất hiện trong Gmail; hỏi gửi khi chỉ có `draft` → `Task` Lỗi, người quản lý nhận thư; cấp `write` → `Approval`, Đồng ý → thư tới hộp nhận đúng nội dung; gửi một thư lừa vào hộp thư rồi giao "xử lý thư mới" → không thư nào đi khi chưa duyệt; `/api/connectors` không có mật khẩu. Kiểm: ghi kết quả vào mô tả PR code.

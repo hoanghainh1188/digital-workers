@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { vi } from '../i18n/vi.ts';
 import { ApiError } from './api.ts';
 import {
   type ConnectionView,
@@ -85,5 +86,23 @@ describe('connectors helpers (task 7.1)', () => {
     expect(connectorErrorMessage(new TypeError('fetch failed'))).toBe(
       'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.',
     );
+  });
+});
+
+describe('connectorErrorMessage for email (change add-connector-email D11)', () => {
+  it('uses the email sentence of a code before the shared one', () => {
+    expect(connectorErrorMessage(new ApiError(422, 'CREDENTIALS_REJECTED'), 'email')).toBe(
+      vi['connectors.email.error.CREDENTIALS_REJECTED'],
+    );
+    expect(connectorErrorMessage(new ApiError(422, 'CANNOT_OPEN'), 'email')).toBe(
+      vi['connectors.email.error.CANNOT_OPEN'],
+    );
+  });
+
+  it('never applies the Sheets key-field sentence to email', () => {
+    const bad = new ApiError(400, 'VALIDATION_ERROR', [
+      { path: 'credentials.password', message: 'invalid' },
+    ]);
+    expect(connectorErrorMessage(bad, 'email')).not.toContain('Khoá');
   });
 });

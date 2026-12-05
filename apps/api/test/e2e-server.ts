@@ -17,11 +17,21 @@
  * Google Sheets (change add-connector-google-sheets, tasks 7.2–7.4): every key connects to one
  * in-memory Google (`E2E_SHEETS`); a message with `sheets:<file uuid> <range> <value>` makes
  * the fake model call `sheets_update_cells`. No test ever calls Google.
+ *
+ * Email (change add-connector-email, tasks 7.1–7.4): every address connects to its own fake
+ * mailbox (a Gmail-like "all mail" folder included); the password `sai-mat-khau` is refused.
+ * `email:<filter uuid> <to>` makes the fake model call `email_send`. No test sends mail.
  */
 import type { AddressInfo } from 'node:net';
 import { createWebChannel } from '@dw/channels';
 import { type AnyConnector, workerActions } from '@dw/connectors';
-import { createFakeSheets } from '@dw/connectors/testing';
+import {
+  createFakeEmailClient,
+  createFakeMailbox,
+  createFakeSheets,
+  type FakeMailbox,
+  fakeMessage,
+} from '@dw/connectors/testing';
 import {
   type CoalesceWindow,
   createLogger,
@@ -77,7 +87,38 @@ const sheets = createFakeSheets({
   },
   [E2E_SHEETS.private]: { title: 'Lương 2026', shared: false, sheets: { 'Tháng 12': [] } },
 });
-const connectSheets = (_connector: AnyConnector, _credentials: unknown) => sheets;
+/** The password every fake mail server refuses (the "sai mật khẩu ứng dụng" error). */
+export const E2E_BAD_MAIL_PASSWORD = 'sai-mat-khau';
+const mailboxes = new Map<string, FakeMailbox>();
+function mailboxOf(address: string): FakeMailbox {
+  const known = mailboxes.get(address);
+  if (known) return known;
+  const box = createFakeMailbox({
+    address,
+    folders: [
+      {
+        path: 'INBOX',
+        uidValidity: '1',
+        messages: [
+          fakeMessage(1, { from: 'dathang@minhphat.vn', subject: 'Đặt 20 bình hoa men lam' }),
+        ],
+      },
+      { path: '[Gmail]/Tất cả thư', flags: ['\\All'], uidValidity: '2', messages: [] },
+      { path: '[Gmail]/Thư nháp', flags: ['\\Drafts'], uidValidity: '3', messages: [] },
+      { path: '[Gmail]/Thư đã gửi', flags: ['\\Sent'], uidValidity: '4', messages: [] },
+    ],
+    savesSent: true,
+  });
+  mailboxes.set(address, box);
+  return box;
+}
+const connectAny = (connector: AnyConnector, credentials: unknown) => {
+  if (connector.key !== 'email') return sheets;
+  const creds = credentials as { readonly address: string; readonly password: string };
+  const box = mailboxOf(creds.address.toLowerCase());
+  box.failWith = creds.password === E2E_BAD_MAIL_PASSWORD ? 'auth_failed' : null;
+  return createFakeEmailClient(box);
+};
 
 const config = loadConfigOrExit(apiConfigSchema);
 const logger = createLogger(config.LOG_LEVEL);
@@ -102,7 +143,8 @@ const fake = createFakeModels({
   outputTokens: 60,
   delayMs: ANSWER_DELAY_MS,
 });
-fake.route = (request) => demoSendRoute(request) ?? sheetsWriteRoute(request);
+fake.route = (request) =>
+  demoSendRoute(request) ?? sheetsWriteRoute(request) ?? emailSendRoute(request);
 
 // Approval jobs run here after the transaction that queued them has committed. Every handler
 // is safe to run twice (approval-jobs.ts), so each job runs twice to ride out a slow commit.
@@ -141,7 +183,7 @@ approvalJobs = createApprovalJobs({
   queue: approvalQueue,
   logger,
   schedules: scheduleQueue,
-  connectors: { open: secrets.open, connect: connectSheets },
+  connectors: { open: secrets.open, connect: connectAny },
 });
 handlers = createTaskHandlers({
   database,
@@ -160,7 +202,7 @@ handlers = createTaskHandlers({
   window: WINDOW,
   logger,
   schedules: scheduleQueue,
-  connectors: { open: secrets.open, connect: connectSheets, grants: createRecordingGrantQueue() },
+  connectors: { open: secrets.open, connect: connectAny, grants: createRecordingGrantQueue() },
 });
 scheduleJobs = createScheduleJobs({
   database,
@@ -184,7 +226,7 @@ const platform = createPlatform({
   channelQueue: createRecordingChannelQueue(),
   approvalQueue,
   demoActions: config.DEMO_ACTIONS,
-  connectors: { connect: connectSheets },
+  connectors: { connect: connectAny },
 });
 const listener = startChatListener({
   connectionString: config.DATABASE_URL,
@@ -272,6 +314,38 @@ function sheetsWriteRoute(request: FakeRequest): FakeReply | null {
           sheet: 'Tháng 12',
           range: match[2],
           values: [[(match[3] ?? '').trim()]],
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * `email:<filter uuid> <to>` in the newest user message → the model calls `email_send` once
+ * (always an approval: D8); then it answers as usual.
+ */
+function emailSendRoute(request: FakeRequest): FakeReply | null {
+  if (!request.toolNames.includes('email_send')) return null;
+  const prompt = Array.isArray(request.prompt) ? (request.prompt as Array<{ role: string }>) : [];
+  const lastUser = prompt.findLastIndex((message) => message.role === 'user');
+  if (lastUser < 0 || prompt.slice(lastUser).some((message) => message.role === 'tool')) {
+    return null;
+  }
+  const match = [
+    ...JSON.stringify(prompt[lastUser]).matchAll(/email:([0-9a-f-]{36})\s+(\S+@[^\s"\\<]+)/g),
+  ].at(-1);
+  if (!match) return null;
+  return {
+    inputTokens: 200,
+    outputTokens: 40,
+    toolCalls: [
+      {
+        toolName: 'email_send',
+        input: {
+          mailbox: match[1],
+          to: [match[2]],
+          subject: 'Báo giá bình hoa men lam',
+          body: 'Chào anh,\nEm gửi anh báo giá bình hoa men lam đợt Tết.\nTrân trọng.',
         },
       },
     ],

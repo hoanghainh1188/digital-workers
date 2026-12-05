@@ -12,10 +12,18 @@ import {
   myDecision,
   timeLeft,
 } from '@/lib/approvals';
+import { parseRecipients } from '@/lib/email-connector';
 import { parseVnd } from '@/lib/workers';
 import { DecideBar, SettledLine } from './footer.tsx';
 import { formatAt, leftText, trailOf, whyLines } from './format.ts';
-import { draftOf, isConnectorPayload, isMoneyField, PayloadView } from './payload.tsx';
+import {
+  draftOf,
+  isConnectorPayload,
+  isEmailPayload,
+  isListField,
+  isMoneyField,
+  PayloadView,
+} from './payload.tsx';
 
 /** One approval, as in docs/design/screens/approval-inbox.html `.detail` (task 7.2). */
 export function ApprovalDetailView({
@@ -129,7 +137,7 @@ export function ApprovalDetailView({
                 ? t('approvals.detail.plan.edited')
                 : t('approvals.detail.plan')}
           </h3>
-          {shown && isConnectorPayload(shown) ? (
+          {shown && isConnectorPayload(shown) && !isEmailPayload(shown) ? (
             // A connector action (Sheets): its own summary, file · sheet · range + values (D11).
             <p className="approval-preview whitespace-pre-line" data-testid="approval-summary">
               {detail.summary}
@@ -240,6 +248,12 @@ function parseDraft(
   for (const field of editable) {
     if (!(field in draft)) continue;
     const text = draft[field] ?? '';
+    if (isListField(field) && isEmailPayload(proposed)) {
+      const list = parseRecipients(text);
+      if (list.length === 0 && proposed[field] === undefined) continue;
+      values[field] = list;
+      continue;
+    }
     if (!isMoneyField(field)) {
       values[field] = text;
       continue;
