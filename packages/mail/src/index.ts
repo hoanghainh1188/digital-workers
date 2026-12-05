@@ -15,6 +15,7 @@ export {
   formatVnd,
   inviteTemplate,
   lowCreditTemplate,
+  permissionDeniedTemplate,
   probationEndedTemplate,
   type RenderedEmail,
   resetPasswordTemplate,

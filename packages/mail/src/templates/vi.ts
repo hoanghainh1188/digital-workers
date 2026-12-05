@@ -360,3 +360,28 @@ export function probationEndedTemplate(input: {
   );
   return { subject, text, html };
 }
+
+/**
+ * A worker's Task stopped for lack of a data grant (change add-connector-google-sheets D8): to
+ * the worker's manager. Never the file name nor any value — only who, what kind, which level.
+ */
+export function permissionDeniedTemplate(input: {
+  name: string;
+  /** The sentence of `GRANT_NOTICE.denied`. */
+  lead: string;
+  workerName: string;
+  url: string;
+}): RenderedEmail {
+  const subject = `${input.workerName} bị chặn vì thiếu quyền dữ liệu — Digital Workers`;
+  const text = [`Chào ${input.name},`, '', input.lead, '', `Xem quyền dữ liệu: ${input.url}`].join(
+    '\n',
+  );
+  const html = page(
+    [
+      `<p>Chào ${escapeHtml(input.name)},</p>`,
+      `<p>${escapeHtml(input.lead)}</p>`,
+      button(escapeHtml(input.url), 'Xem quyền dữ liệu'),
+    ].join('\n'),
+  );
+  return { subject, text, html };
+}

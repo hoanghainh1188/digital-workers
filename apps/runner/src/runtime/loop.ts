@@ -8,7 +8,14 @@ import {
   taskVisibility,
   type Visibility,
 } from '@dw/core';
-import { type Database, type EffectiveSkill, recordStep, withCompany } from '@dw/db';
+import { CONNECTOR_TEXTS } from '@dw/core/connectors';
+import {
+  type CompanyTx,
+  type Database,
+  type EffectiveSkill,
+  recordStep,
+  withCompany,
+} from '@dw/db';
 import type { ModelMessage, ToolSet } from '@dw/llm';
 import {
   CreditExhaustedError,
@@ -25,6 +32,13 @@ import {
   runActionTool,
   runDecidedAction,
 } from './action-tools.ts';
+import {
+  type ConnectorCheck,
+  type ConnectorRuntime,
+  checkConnectorCall,
+  type Denial,
+  planConnectorCall,
+} from './connector-tools.ts';
 import {
   REPLY_PRIVATELY,
   runSkillTool,
@@ -54,6 +68,15 @@ export interface LoopInput {
   /** Action tools of the worker (change add-approval-inbox D1), checked against its rules. */
   readonly actions?: readonly ActionDefinition[];
   readonly actionContext?: Omit<ActionCallContext, 'workerId' | 'taskId'>;
+  /** Connector tools (change add-connector-google-sheets D6): every call checked in code. */
+  readonly connectors?: ConnectorRuntime & {
+    readonly workerName: string;
+    /**
+     * A call over the worker's grant (D8), in the step's transaction: ends the Task and
+     * records the denial with it. Nothing of the step has been decided or run.
+     */
+    readonly onDenied: (tx: CompanyTx, denial: Denial) => Promise<void>;
+  };
 }
 
 export interface LoopDeps {
@@ -91,7 +114,9 @@ export type LoopResult =
     }
   | { readonly kind: 'failed'; readonly steps: number }
   /** Not running any more (ended by the reaper): the caller must not reply. */
-  | { readonly kind: 'lost'; readonly steps: number };
+  | { readonly kind: 'lost'; readonly steps: number }
+  /** A call over the worker's grant (D8): the Task already ended `failed/permission_denied`. */
+  | { readonly kind: 'denied'; readonly steps: number; readonly visibility: Visibility };
 
 /**
  * The model ⇄ tool loop of one Task (design D6). One step = one gateway call. Limits are
@@ -117,6 +142,21 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
     Math.max(0, remaining),
   );
   const log = { companyId: input.companyId, workerId: input.workerId, taskId: input.taskId };
+  /** A connector read, outside the transaction; only data actually returned counts (D6.5). */
+  const readConnector = async (
+    run: (signal: AbortSignal) => Promise<ToolOutput>,
+    label: Visibility,
+  ): Promise<ToolOutput> => {
+    try {
+      const output = await run(deadline.signal);
+      if (output.ok) read.push(label);
+      return output;
+    } catch (error) {
+      if (deadline.signal.aborted) throw error;
+      deps.logger.warn({ ...log, error: errorName(error) }, 'connector read failed');
+      return { ok: false, text: TOOL_UNAVAILABLE };
+    }
+  };
 
   try {
     for (;;) {
@@ -203,10 +243,68 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
       type StepCall = (typeof result.toolCalls)[number];
       type StepResult =
         | { readonly call: StepCall; readonly output: ToolOutput }
-        | { readonly call: StepCall; readonly run: DecidedAction };
+        | { readonly call: StepCall; readonly run: DecidedAction }
+        | {
+            readonly call: StepCall;
+            readonly read: (signal: AbortSignal) => Promise<ToolOutput>;
+            readonly visibility: Visibility;
+          };
+      const connectors = input.connectors;
       const step = await withCompany(deps.database, input.companyId, async (tx) => {
         const results: StepResult[] = [];
+        // Pass 1 (D6): check every connector call of the step before anything is decided.
+        const checks = new Map<string, ConnectorCheck>();
+        if (connectors) {
+          for (const call of result.toolCalls) {
+            const check = await checkConnectorCall(tx, input.workerId, call.toolName, call.input);
+            if (check.kind === 'denied') {
+              await connectors.onDenied(tx, check.denial);
+              return { stop: { kind: 'denied' as const }, results: [] };
+            }
+            checks.set(call.toolCallId, check);
+          }
+        }
+        // Pass 2: as change 7, plus the allowed connector calls.
         for (const call of result.toolCalls) {
+          const check = checks.get(call.toolCallId);
+          if (connectors && check && check.kind !== 'not_connector') {
+            if (check.kind === 'bad_params') {
+              results.push({ call, output: check.output });
+              continue;
+            }
+            if (check.kind !== 'allowed') continue;
+            const plan = planConnectorCall(
+              connectors,
+              { id: input.workerId, name: connectors.workerName },
+              check,
+            );
+            if (plan.kind === 'output') {
+              results.push({ call, output: plan.output });
+              continue;
+            }
+            if (plan.kind === 'read') {
+              results.push({ call, read: plan.run, visibility: check.tool.visibility });
+              continue;
+            }
+            if (!input.actionContext) {
+              results.push({ call, output: { ok: false, text: TOOL_UNAVAILABLE } });
+              continue;
+            }
+            const outcome = await runActionTool(
+              tx,
+              { ...input.actionContext, workerId: input.workerId, taskId: input.taskId },
+              plan.action,
+              plan.payload,
+              plan.context,
+            );
+            if (outcome.kind === 'run') {
+              results.push({ call, run: outcome.run });
+              continue;
+            }
+            if (outcome.kind !== 'result') return { stop: outcome, results };
+            results.push({ call, output: outcome.output });
+            continue;
+          }
           if (input.group && call.toolName === REPLY_PRIVATELY.name) {
             // The model may make the answer more private, never less (D9).
             choice = 'private';
@@ -249,29 +347,32 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
         outputs.push({
           call: entry.call,
           output:
-            'run' in entry
-              ? await runDecidedAction(entry.run, deadline.signal, {
-                  onError: (error) =>
-                    deps.logger.warn(
-                      { ...log, action: entry.run.action.key, error: errorName(error) },
-                      'action failed',
-                    ),
-                  // Never fails the step: the action already ran; a missing end row reads as
-                  // "started, outcome unknown", which is true.
-                  onEnd: (outcome) =>
-                    withCompany(deps.database, input.companyId, (tx) =>
-                      recordActionEnd(tx, input.taskId, entry.run.action.key, outcome),
-                    ).catch((error: unknown) =>
+            'read' in entry
+              ? await readConnector(entry.read, entry.visibility)
+              : 'run' in entry
+                ? await runDecidedAction(entry.run, deadline.signal, {
+                    onError: (error) =>
                       deps.logger.warn(
                         { ...log, action: entry.run.action.key, error: errorName(error) },
-                        'action end not recorded',
+                        'action failed',
                       ),
-                    ),
-                })
-              : entry.output,
+                    // Never fails the step: the action already ran; a missing end row reads as
+                    // "started, outcome unknown", which is true.
+                    onEnd: (outcome) =>
+                      withCompany(deps.database, input.companyId, (tx) =>
+                        recordActionEnd(tx, input.taskId, entry.run.action.key, outcome),
+                      ).catch((error: unknown) =>
+                        deps.logger.warn(
+                          { ...log, action: entry.run.action.key, error: errorName(error) },
+                          'action end not recorded',
+                        ),
+                      ),
+                  })
+                : entry.output,
         });
       }
       if (step.stop?.kind === 'lost') return { kind: 'lost', steps };
+      if (step.stop?.kind === 'denied') return { kind: 'denied', steps, visibility: visibility() };
       if (step.stop?.kind === 'waiting') {
         return { kind: 'waiting', approval: step.stop, steps, visibility: visibility() };
       }
@@ -294,6 +395,9 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
     clearTimeout(timer);
   }
 }
+
+/** A connector tool the Task cannot use here (no approval engine wired, or a read failed). */
+const TOOL_UNAVAILABLE = CONNECTOR_TEXTS.toolUnavailable;
 
 function errorName(error: unknown): string {
   if (error instanceof UsageNotRecordedError) return error.name;

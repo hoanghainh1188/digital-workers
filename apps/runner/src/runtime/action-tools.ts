@@ -60,6 +60,8 @@ export type ActionToolOutcome =
 export interface DecidedAction {
   readonly action: ActionDefinition;
   readonly params: Record<string, unknown>;
+  /** A connector action's checked context (design D6), built when it runs. */
+  readonly context?: (signal: AbortSignal) => unknown;
 }
 
 export async function runActionTool(
@@ -67,6 +69,7 @@ export async function runActionTool(
   ctx: ActionCallContext,
   action: ActionDefinition,
   input: unknown,
+  context?: (signal: AbortSignal) => unknown,
 ): Promise<ActionToolOutcome> {
   const parsed = action.params.safeParse(input);
   if (!parsed.success) {
@@ -95,7 +98,7 @@ export async function runActionTool(
       targetId: ctx.taskId,
       fields: [`action:${action.key}`],
     });
-    return { kind: 'run', run: { action, params: parsed.data } };
+    return { kind: 'run', run: { action, params: parsed.data, ...(context ? { context } : {}) } };
   }
   const created = await createApproval(tx, {
     taskId: ctx.taskId,
@@ -138,7 +141,10 @@ export async function runDecidedAction(
 ): Promise<ToolOutput> {
   let output: ToolOutput;
   try {
-    const result = await runAction(decided.action, decided.params, { signal });
+    const result = await runAction(decided.action, decided.params, {
+      signal,
+      context: decided.context?.(signal) ?? null,
+    });
     output = result.ok ? { ok: true, text: result.text } : { ok: false, text: result.error };
   } catch (error) {
     hooks.onError(error);

@@ -22,6 +22,8 @@ export const CONNECTOR_ERROR_TEXTS: Readonly<Record<ConnectorErrorCode, string>>
 };
 
 export const CONNECTOR_TEXTS = {
+  /** To the model: a connector tool that could not run this time. */
+  toolUnavailable: 'Công cụ này tạm thời không dùng được.',
   /** Given to the model when the sheet named does not exist; the sheet list follows as data. */
   sheetMissing: (sheet: string) => `Không có trang "${sheet}" trong file. Các trang có trong file:`,
   /** After a cut read, outside the data block (design D10). */
@@ -39,4 +41,15 @@ export const CONNECTOR_API_TEXTS = {
   shareWith: (email: string) => `Hãy chia sẻ file cho ${email} rồi thử lại`,
   notConnected: 'Công ty chưa kết nối Google Sheets',
   notSheetsLink: 'Link này không phải link Google Sheets',
+} as const;
+
+/** Grant levels in sentences (D8 notices). */
+export const GRANT_LEVEL_TEXTS = { read: 'đọc', draft: 'soạn nháp', write: 'ghi' } as const;
+
+/** The manager's notice of a Task stopped for lack of a grant (D8): no file, no value. */
+export const GRANT_NOTICE = {
+  denied: (worker: string, connector: string, need: string) =>
+    `${worker} vừa định ${need} dữ liệu ${connector} mà không có quyền nên việc đã dừng.`,
+  linkLabel: 'Xem quyền dữ liệu của worker',
+  telegram: (lead: string, url: string) => `${lead}\nXem quyền dữ liệu: ${url}`,
 } as const;
