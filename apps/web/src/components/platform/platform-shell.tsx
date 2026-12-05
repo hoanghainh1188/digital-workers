@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { t } from '@/i18n/t';
 import { ApiError } from '@/lib/api';
-import { authClient } from '@/lib/auth-client';
 import { type Me, meQuery } from '@/lib/queries';
+import { useSignOut } from '@/lib/sign-out';
 
 const link =
   'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium whitespace-nowrap text-[oklch(80%_0.015_258)] no-underline transition-colors duration-150 hover:bg-[oklch(30%_0.03_262)] hover:text-white';
@@ -25,12 +25,18 @@ export function PlatformShell({ me, children }: { me: Me; children: ReactNode })
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  async function signOut() {
-    await authClient.signOut().catch(() => null);
-    queryClient.clear();
-    queryClient.setQueryData(meQuery.queryKey, null);
-    await navigate({ to: '/login' });
-  }
+  // A failed sign-out stays here: a live platform session must not look ended (0.2 #205).
+  const {
+    signOut,
+    pending: signingOut,
+    failureMessage: signOutFailure,
+  } = useSignOut({
+    after: async () => {
+      queryClient.clear();
+      queryClient.setQueryData(meQuery.queryKey, null);
+      await navigate({ to: '/login' });
+    },
+  });
 
   return (
     <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] bg-canvas min-[901px]:grid-cols-[15.5rem_minmax(0,1fr)]">
@@ -85,14 +91,22 @@ export function PlatformShell({ me, children }: { me: Me; children: ReactNode })
             aria-label={t('shell.signOut')}
             title={t('shell.signOut')}
             onClick={signOut}
+            disabled={signingOut}
           >
             <LogOut />
           </Button>
         </div>
       </aside>
-      <main className="w-full min-w-0 max-w-[76rem] px-[clamp(1rem,0.5rem+3vw,3rem)] pt-[clamp(1.25rem,1rem+2vw,2.5rem)] pb-16">
-        {children}
-      </main>
+      <div className="min-w-0">
+        {signOutFailure ? (
+          <Callout tone="danger" role="alert" className="rounded-none">
+            {t(signOutFailure)}
+          </Callout>
+        ) : null}
+        <main className="w-full max-w-[76rem] px-[clamp(1rem,0.5rem+3vw,3rem)] pt-[clamp(1.25rem,1rem+2vw,2.5rem)] pb-16">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
@@ -101,6 +115,16 @@ export function PlatformShell({ me, children }: { me: Me; children: ReactNode })
 export function PlatformError({ error }: { error: unknown }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const {
+    signOut,
+    pending: signingOut,
+    failureMessage: signOutFailure,
+  } = useSignOut({
+    after: async () => {
+      queryClient.clear();
+      await navigate({ to: '/login' });
+    },
+  });
   if (error instanceof ApiError && error.code === 'REAUTH_REQUIRED') {
     return (
       <Callout tone="warning" role="alert">
@@ -109,14 +133,16 @@ export function PlatformError({ error }: { error: unknown }) {
           type="button"
           variant="outline"
           className="mt-3 bg-background"
-          onClick={async () => {
-            await authClient.signOut().catch(() => null);
-            queryClient.clear();
-            await navigate({ to: '/login' });
-          }}
+          onClick={signOut}
+          disabled={signingOut}
         >
           {t('platform.reauth.cta')}
         </Button>
+        {signOutFailure ? (
+          <p role="alert" className="mt-3 text-sm font-medium text-destructive-ink">
+            {t(signOutFailure)}
+          </p>
+        ) : null}
       </Callout>
     );
   }

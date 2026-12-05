@@ -12,7 +12,7 @@ import {
   MessageSquare,
   Users,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/auth/auth-layout';
 import { initials } from '@/components/ui/avatar';
 import { RoleBadge } from '@/components/ui/badge';
@@ -20,9 +20,9 @@ import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { t, tf } from '@/i18n/t';
 import { approvalCountQuery } from '@/lib/approvals';
-import { authClient } from '@/lib/auth-client';
 import type { Me } from '@/lib/queries';
 import { meQuery } from '@/lib/queries';
+import { useSignOut } from '@/lib/sign-out';
 import { cn } from '@/lib/utils';
 import { CreditExhaustedBanner } from './credit-banner.tsx';
 import { VerifyEmailBanner } from './verify-banner.tsx';
@@ -50,19 +50,17 @@ export function AppShell({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [signOutFailed, setSignOutFailed] = useState(false);
-
-  async function signOut() {
-    // The client returns { error } on 4xx/5xx instead of throwing: only leave when the
-    // server really ended the session.
-    const result = await authClient.signOut().catch(() => ({ error: true }));
-    if (result.error) {
-      setSignOutFailed(true);
-      return;
-    }
-    queryClient.setQueryData(meQuery.queryKey, null);
-    await navigate({ to: '/login' });
-  }
+  // Leaves only once the server ended the session (0.2 #205).
+  const {
+    signOut,
+    pending: signingOut,
+    failureMessage: signOutFailure,
+  } = useSignOut({
+    after: async () => {
+      queryClient.setQueryData(meQuery.queryKey, null);
+      await navigate({ to: '/login' });
+    },
+  });
 
   return (
     <div
@@ -154,15 +152,16 @@ export function AppShell({
             aria-label={t('shell.signOut')}
             title={t('shell.signOut')}
             onClick={signOut}
+            disabled={signingOut}
           >
             <LogOut />
           </Button>
         </div>
       </aside>
       <div className={cn('min-w-0', fullBleed && 'flex min-h-0 flex-col')}>
-        {signOutFailed ? (
+        {signOutFailure ? (
           <Callout tone="danger" role="alert" className="rounded-none">
-            {t('shell.signOut.failed')}
+            {t(signOutFailure)}
           </Callout>
         ) : null}
         {me.credit?.exhausted ? (

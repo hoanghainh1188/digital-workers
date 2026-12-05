@@ -347,6 +347,20 @@ test.describe
         await admin.getByRole('button', { name: vi['platform.cancel'] }).click();
       }
     });
+
+    test('fix-auth-error-messages 4.3 a refused sign-out keeps the platform admin on the page', async () => {
+      await admin.setViewportSize({ width: 1280, height: 900 });
+      await admin.goto('/platform/companies');
+      await admin.route('**/api/auth/sign-out', (route) =>
+        route.fulfill({ status: 403, json: { message: 'Invalid origin' } }),
+      );
+      await admin.getByRole('button', { name: vi['shell.signOut'] }).click();
+      await expect(admin.getByRole('alert')).toHaveText(vi['shell.signOut.refused']);
+      await expect(admin).toHaveURL('/platform/companies');
+      await admin.unroute('**/api/auth/sign-out');
+      await admin.getByRole('button', { name: vi['shell.signOut'] }).click();
+      await expect(admin).toHaveURL('/login');
+    });
   });
 
 /** Credit page at 320 / 768 / 1024 / 1440: screenshot and no horizontal overflow (task 9.3). */
