@@ -1,6 +1,7 @@
 import type { ConnectorDefinition } from '../types.ts';
 import { type ServiceAccountKey, serviceAccountKey } from './auth.ts';
 import { createSheetsClient, type SheetsClient } from './client.ts';
+import { SHEETS_API_TEXTS, SHEETS_ERRORS, SHEETS_TEXTS } from './texts.vi.ts';
 import { SHEETS_TOOLS } from './tools.ts';
 
 /** Spreadsheet id from a Google Sheets link (`/spreadsheets/d/<id>`), or null. */
@@ -32,10 +33,27 @@ export const googleSheets: ConnectorDefinition<ServiceAccountKey, SheetsClient> 
     return result.ok ? { ok: true } : { ok: false, code: result.code };
   },
   resource: {
+    kind: 'link',
     parseLink: parseSheetsLink,
     async open(client, externalId, signal) {
       const result = await client.spreadsheet(externalId, signal);
       return result.ok ? { ok: true, title: result.value.title } : { ok: false, code: result.code };
+    },
+  },
+  texts: {
+    errors: SHEETS_ERRORS,
+    levels: SHEETS_TEXTS.levels,
+    resourceNoun: 'file',
+    api: {
+      identityTaken: SHEETS_API_TEXTS.identityTaken,
+      credentialsRejected: SHEETS_API_TEXTS.credentialsRejected,
+      notConnected: SHEETS_API_TEXTS.notConnected,
+      wrongResource: SHEETS_API_TEXTS.wrongResource,
+      // Not shared / not found: tell who to share the file with (spec "Thêm file chưa chia sẻ").
+      cannotOpen: (code, info) =>
+        (code === 'not_shared' || code === 'not_found') && info.serviceAccountEmail
+          ? SHEETS_API_TEXTS.shareWith(info.serviceAccountEmail)
+          : null,
     },
   },
   tools: SHEETS_TOOLS,
@@ -43,4 +61,5 @@ export const googleSheets: ConnectorDefinition<ServiceAccountKey, SheetsClient> 
 
 export * from './auth.ts';
 export * from './client.ts';
+export * from './texts.vi.ts';
 export * from './tools.ts';

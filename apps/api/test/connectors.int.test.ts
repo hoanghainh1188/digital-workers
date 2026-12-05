@@ -227,6 +227,7 @@ describe('Connector API (change add-connector-google-sheets group 4)', () => {
     const res = await call(app(), 'GET', '/api/connectors', b.owner.cookie);
     expect(res.json().connectors).toEqual([
       { key: 'google_sheets', label: 'Google Sheets', connection: null },
+      { key: 'email', label: 'Email', connection: null },
     ]);
   });
 

@@ -1,3 +1,4 @@
+import { CONNECTOR_ERROR_CODES } from '@dw/core/connectors';
 import { describe, expect, it } from 'vitest';
 import {
   actionByKey,
@@ -37,6 +38,8 @@ describe('connector framework (task 3.1)', () => {
       'google_sheets.sheets_draft_update_cells': 'normal',
       'google_sheets.sheets_append_rows': 'high',
       'google_sheets.sheets_update_cells': 'high',
+      'email.email_create_draft': 'normal',
+      'email.email_send': 'high',
     });
     expect(catalogActions({ demo: false }).map((a) => a.key)).not.toContain('demo.send');
     expect(catalogActions({ demo: true }).map((a) => a.key)).toContain('demo.send');
@@ -65,5 +68,41 @@ describe('connector framework (task 3.1)', () => {
       'sheets_draft_update_cells',
     ]);
     expect(workerConnectorTools(new Map())).toEqual([]);
+  });
+
+  it('every connector has a sentence for every error code and every level (D5)', () => {
+    for (const connector of CONNECTORS) {
+      for (const code of CONNECTOR_ERROR_CODES) {
+        expect(connector.texts.errors[code], `${connector.key}.${code}`).toMatch(/\S/);
+      }
+      for (const level of ['read', 'draft', 'write'] as const) {
+        expect(connector.texts.levels[level]).toMatch(/\S/);
+      }
+    }
+  });
+
+  it('email: sending is high risk, always, and its mandatory rule cannot be narrowed (#221)', () => {
+    const send = actionByKey('email.email_send');
+    expect(send).toMatchObject({ risk: 'high', conditions: ['always'] });
+    expect(send?.mandatoryConditions).toEqual(['always']);
+    expect(send?.editable).toEqual(['to', 'cc', 'subject', 'body']);
+    expect(send?.connector).toEqual({ key: 'email', level: 'write', resourceParam: 'mailbox' });
+    const draft = actionByKey('email.email_create_draft');
+    expect(draft).toMatchObject({ risk: 'normal', conditions: ['always'] });
+    expect(draft?.mandatoryConditions).toEqual([]);
+    for (const name of ['email_list_mailboxes', 'email_search', 'email_read']) {
+      expect(actionByKey(`email.${name}`)).toBeNull();
+      expect(connectorTool(name)?.tool.level).toBe('read');
+    }
+  });
+
+  it('email read grant: 3 read tools, no draft or send', () => {
+    const levels = grantLevels([{ connectorKey: 'email', level: 'read' }]);
+    expect(workerConnectorTools(levels).map((tool) => tool.name)).toEqual([
+      'email_list_mailboxes',
+      'email_search',
+      'email_read',
+    ]);
+    expect(workerActions({ demo: false }, levels)).toEqual([]);
   });
 });

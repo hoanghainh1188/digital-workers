@@ -99,6 +99,11 @@ export const connectorResources = pgTable(
     externalId: text('external_id').notNull(),
     /** Outside data: shown as text, wrapped as data for the model (D4). */
     title: text('title').notNull(),
+    /**
+     * Form resources only (change add-connector-email D5): the stored config, e.g. an email
+     * filter `{ folder, senders }`. Null for link resources (Google Sheets).
+     */
+    config: jsonb('config'),
     addedBy: uuid('added_by').notNull(),
     createdAt,
   },

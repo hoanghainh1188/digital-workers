@@ -11,7 +11,6 @@ import {
   workerConnectorTools,
 } from '@dw/connectors';
 import { type ActionDefinition, APPROVAL_TEXTS } from '@dw/core';
-import { CONNECTOR_ERROR_TEXTS } from '@dw/core/connectors';
 import {
   type CompanyTx,
   type ConnectionRow,
@@ -90,7 +89,12 @@ export async function checkConnectorCall(
   const files = (await listWorkerGrants(tx, workerId))
     .filter((grant) => grant.connectorKey === connector.key)
     .map((grant) => ({
-      resource: { id: grant.resourceId, externalId: grant.externalId, title: grant.title },
+      resource: {
+        id: grant.resourceId,
+        externalId: grant.externalId,
+        title: grant.title,
+        config: grant.config ?? null,
+      },
       level: grant.level,
     }));
   const denied = (have: GrantLevelValue | null): ConnectorCheck => ({
@@ -151,7 +155,10 @@ export function planConnectorCall(
   check: Extract<ConnectorCheck, { kind: 'allowed' }>,
 ): ConnectorPlan {
   if (check.connection.status === 'needs_check') {
-    return { kind: 'output', output: { ok: false, text: CONNECTOR_ERROR_TEXTS.needs_check } };
+    return {
+      kind: 'output',
+      output: { ok: false, text: check.connector.texts.errors.needs_check },
+    };
   }
   const context = (signal: AbortSignal): ToolContext | null => {
     const creds = openCredentials(check.connector, runtime.open, check.connection);
@@ -173,7 +180,7 @@ export function planConnectorCall(
         if (!ctx)
           return toOutput({
             ok: false,
-            error: CONNECTOR_ERROR_TEXTS.needs_check,
+            error: check.connector.texts.errors.needs_check,
             code: 'auth_failed',
           });
         const result = await check.tool.run(ctx, check.params);
@@ -185,11 +192,17 @@ export function planConnectorCall(
     };
   }
   const action = actionByKey(connectorActionKey(check.connector.key, check.tool.name));
+  const account = check.connector.accountLabel?.(check.connection.publicInfo) ?? null;
   if (!action) throw new Error(`connector action not registered: ${check.tool.name}`);
   return {
     kind: 'action',
     action,
-    payload: { ...check.params, resourceTitle: check.resource?.title ?? '' },
+    payload: {
+      ...check.params,
+      resourceTitle: check.resource?.title ?? '',
+      // The connection's own address (mailbox), from code: shown on the approval card (D8).
+      ...(account ? { account } : {}),
+    },
     context,
     onAuthFailed: () => runtime.onAuthFailed(check.connection.id),
   };

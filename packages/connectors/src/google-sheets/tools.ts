@@ -1,16 +1,11 @@
 import { clip } from '@dw/core/approvals';
-import {
-  CONNECTOR_ERROR_TEXTS,
-  CONNECTOR_TEXTS,
-  type ConnectorErrorCode,
-  draftSheetTitle,
-} from '@dw/core/connectors';
+import { CONNECTOR_TEXTS, type ConnectorErrorCode, draftSheetTitle } from '@dw/core/connectors';
 import { wrapData } from '@dw/core/runtime';
 import { z } from 'zod';
 import type { ConnectorTool, ToolContext, ToolResult } from '../types.ts';
 import { a1, columnLetters, parseA1 } from './a1.ts';
 import type { CellValue, SheetsClient } from './client.ts';
-import { SHEETS_TEXTS } from './texts.vi.ts';
+import { SHEETS_ERRORS, SHEETS_TEXTS } from './texts.vi.ts';
 
 /**
  * The Google Sheets tools (design D7, D10, 0.2 #210, #212). Read tools run at once; draft /
@@ -58,7 +53,7 @@ const rowsSchema = {
 
 const failure = (code: ConnectorErrorCode): ToolResult => ({
   ok: false,
-  error: CONNECTOR_ERROR_TEXTS[code],
+  error: SHEETS_ERRORS[code],
   code,
 });
 

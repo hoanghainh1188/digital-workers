@@ -1,6 +1,6 @@
 import type { ChannelAdapter } from '@dw/channels';
 import { connectorTool } from '@dw/connectors';
-import { GRANT_LEVEL_TEXTS, GRANT_NOTICE } from '@dw/core/connectors';
+import { GRANT_NOTICE } from '@dw/core/connectors';
 import {
   activeTelegramChannel,
   type CompanyTx,
@@ -72,7 +72,7 @@ export function createGrantJobs(deps: GrantJobDeps) {
     const lead = GRANT_NOTICE.denied(
       plan.worker.name,
       found?.connector.label ?? '',
-      GRANT_LEVEL_TEXTS[found?.tool.level ?? 'read'],
+      found ? found.connector.texts.levels[found.tool.level] : 'dùng',
     );
     const url = `${deps.webOrigin}/workers/${plan.workerId}?tab=grants`;
     if (plan.direct && deps.channels?.telegram) {

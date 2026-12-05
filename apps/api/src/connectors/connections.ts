@@ -5,11 +5,7 @@ import {
   credentialErrorFields,
   openCredentials,
 } from '@dw/connectors';
-import {
-  CONNECTOR_API_TEXTS,
-  CONNECTOR_ERROR_TEXTS,
-  type ConnectorErrorCode,
-} from '@dw/core/connectors';
+import type { ConnectorErrorCode } from '@dw/core/connectors';
 import type { SecretBox } from '@dw/crypto';
 import {
   type CompanyTx,
@@ -71,22 +67,36 @@ export const failWith = (
   extra: Record<string, unknown> = {},
 ): Outcome<never> => rejected(status, code, { message, ...extra });
 
-/** A provider error on a user action: 422 when it refused, 502 when it did not answer. */
-export function providerFailure(code: ConnectorErrorCode, email?: string): Outcome<never> {
-  if (code === 'unavailable')
-    return failWith(502, 'CONNECTOR_UNAVAILABLE', CONNECTOR_ERROR_TEXTS.unavailable);
-  if (code === 'auth_failed' || code === 'needs_check') {
-    return failWith(422, 'CREDENTIALS_REJECTED', CONNECTOR_API_TEXTS.rejectedByGoogle);
+/**
+ * A provider error on a user action, in the connector's own words (change add-connector-email
+ * D5): 400 for a mail host that is not allowed, 502 when the provider did not answer, 422
+ * when it refused.
+ */
+export function providerFailure(
+  connector: AnyConnector,
+  code: ConnectorErrorCode,
+  publicInfo: Readonly<Record<string, string>> = {},
+): Outcome<never> {
+  const texts = connector.texts;
+  if (code === 'host_blocked') return failWith(400, 'HOST_BLOCKED', texts.errors.host_blocked);
+  if (code === 'unavailable') {
+    return failWith(502, 'CONNECTOR_UNAVAILABLE', texts.errors.unavailable);
   }
-  if ((code === 'not_shared' || code === 'not_found') && email) {
-    return failWith(422, 'NOT_SHARED', CONNECTOR_API_TEXTS.shareWith(email), {
-      serviceAccountEmail: email,
+  if (code === 'tls_failed') return failWith(422, 'TLS_FAILED', texts.errors.tls_failed);
+  if (code === 'auth_failed' || code === 'needs_check') {
+    return failWith(422, 'CREDENTIALS_REJECTED', texts.api.credentialsRejected);
+  }
+  const shareWith = texts.api.cannotOpen?.(code, publicInfo);
+  if (shareWith && publicInfo.serviceAccountEmail) {
+    return failWith(422, 'NOT_SHARED', shareWith, {
+      serviceAccountEmail: publicInfo.serviceAccountEmail,
     });
   }
-  return failWith(422, 'CANNOT_OPEN', CONNECTOR_ERROR_TEXTS[code]);
+  return failWith(422, 'CANNOT_OPEN', shareWith ?? texts.errors[code]);
 }
 
-export const notConnected = () => failWith(409, 'NOT_CONNECTED', CONNECTOR_API_TEXTS.notConnected);
+export const notConnected = (connector: AnyConnector) =>
+  failWith(409, 'NOT_CONNECTED', connector.texts.api.notConnected);
 
 export const signalFor = (deps: Pick<ConnectorDeps, 'timeoutMs'>) =>
   AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
@@ -157,12 +167,12 @@ export async function putConnection(
   if (!credentials.ok) return credentials;
   const creds = credentials.value;
   const checked = await connector.verify(deps.connect(connector, creds), signalFor(deps));
-  if (!checked.ok) return providerFailure(checked.code);
+  if (!checked.ok) return providerFailure(connector, checked.code);
 
   return companyOutcome(deps.database, actor.companyId, async (tx) => {
     const identity = connector.identity(creds);
     if ((await claimConnectorIdentity(tx, connector.key, identity)) === 'taken') {
-      return failWith(409, 'IDENTITY_TAKEN', CONNECTOR_API_TEXTS.identityTaken);
+      return failWith(409, 'IDENTITY_TAKEN', connector.texts.api.identityTaken);
     }
     const saved = await saveConnection(tx, {
       connectorKey: connector.key,
@@ -196,16 +206,20 @@ export async function verifyConnection(
   const row = await withCompany(deps.database, actor.companyId, (tx) =>
     connectionFor(tx, connector.key),
   );
-  if (!row) return notConnected();
+  if (!row) return notConnected(connector);
   const creds = openCredentials(connector, deps.secrets.open, row);
   const checked = creds
     ? await connector.verify(deps.connect(connector, creds), signalFor(deps))
     : ({ ok: false, code: 'auth_failed' } as const);
-  if (!checked.ok && checked.code === 'unavailable') return providerFailure('unavailable');
+  if (!checked.ok && checked.code === 'unavailable') {
+    return providerFailure(connector, 'unavailable');
+  }
   return companyOutcome(deps.database, actor.companyId, async (tx) => {
     const current = await connectionFor(tx, connector.key, { lock: true });
     // Replaced or removed meanwhile: the result is about credentials that no longer exist.
-    if (!current || current.credentialsSealed !== row.credentialsSealed) return notConnected();
+    if (!current || current.credentialsSealed !== row.credentialsSealed) {
+      return notConnected(connector);
+    }
     await setConnectionStatus(tx, row.id, checked.ok ? 'active' : 'needs_check');
     await recordAudit(tx, {
       actorMemberId: actor.memberId,

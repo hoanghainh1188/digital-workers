@@ -193,4 +193,4 @@ Lỗi của máy chủ IMAP / SMTP SHALL đến mô hình bằng câu tiếng Vi
 
 #### Scenario: SMTP lỗi khi gửi đã duyệt
 - **WHEN** `Approval` gửi thư được đồng ý và máy chủ SMTP trả lỗi tạm thời
-- **THEN** `Task` Lỗi, `Approval` Lỗi với câu cố định và không có lần gửi thứ hai
+- **THEN** `Task` Lỗi, `Approval` Lỗi với câu "Không chắc thư đã được gửi. Kiểm tra thư mục Đã gửi của hộp thư trước khi gửi lại." và không có lần gửi thứ hai

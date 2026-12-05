@@ -149,6 +149,12 @@ describe('approvals API (add-approval-inbox group 6)', () => {
           id: 'mandatory:google_sheets.sheets_update_cells',
           virtual: true,
         }),
+        // Change 10: sending email is high risk, its mandatory rule is "luôn luôn".
+        expect.objectContaining({
+          id: 'mandatory:email.email_send',
+          virtual: true,
+          condition: { kind: 'always' },
+        }),
       ]);
       expect(body.actions.map((action: { key: string }) => action.key)).toEqual([
         'demo.send',
@@ -156,6 +162,8 @@ describe('approvals API (add-approval-inbox group 6)', () => {
         'google_sheets.sheets_draft_update_cells',
         'google_sheets.sheets_append_rows',
         'google_sheets.sheets_update_cells',
+        'email.email_create_draft',
+        'email.email_send',
       ]);
     });
 
@@ -285,6 +293,23 @@ describe('approvals API (add-approval-inbox group 6)', () => {
         { condition: { kind: 'amount_gt', gtVnd: 1 }, approver: { kind: 'manager' } },
       );
       expect(threshold.statusCode).toBe(400);
+    });
+
+    it('sending email: the mandatory rule cannot be narrowed to external recipients (400)', async () => {
+      const id = await worker(a, a.manager.memberId);
+      const narrowed = await call(
+        app(),
+        'PATCH',
+        `/api/workers/${id}/approval-rules/mandatory:email.email_send`,
+        a.owner.cookie,
+        { condition: { kind: 'external_recipient' }, approver: { kind: 'manager' } },
+      );
+      expect(narrowed.statusCode).toBe(400);
+      expect(
+        await sqlIn(harness, a.companyId, 'select id from approval_rules where worker_id = $1', [
+          id,
+        ]),
+      ).toEqual([]);
     });
 
     it("another company's worker → 404, as if it did not exist", async () => {
