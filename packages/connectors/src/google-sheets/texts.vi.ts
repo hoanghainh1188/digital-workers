@@ -1,4 +1,29 @@
 import type { GrantLevel } from '@dw/core/approvals';
+import type { ConnectorErrorCode } from '@dw/core/connectors';
+
+/** Outside errors of Google Sheets, by kind (change 9 D3; same sentences as before). */
+export const SHEETS_ERRORS: Readonly<Record<ConnectorErrorCode, string>> = {
+  auth_failed: 'Kết nối Google Sheets cần kiểm tra lại',
+  needs_check: 'Kết nối Google Sheets cần kiểm tra lại',
+  not_shared: 'File không còn được chia sẻ cho tài khoản dịch vụ của công ty',
+  not_found: 'Không tìm thấy file trên Google Sheets',
+  bad_range: 'Không tìm thấy trang hoặc dải ô này trong file',
+  unavailable: 'Google Sheets đang quá tải hoặc không trả lời, thử lại sau',
+  host_blocked: 'Kết nối Google Sheets cần kiểm tra lại',
+  tls_failed: 'Google Sheets đang quá tải hoặc không trả lời, thử lại sau',
+  folder_missing: 'Không tìm thấy trang hoặc dải ô này trong file',
+  message_not_found: 'Không tìm thấy file trên Google Sheets',
+};
+
+/** API errors of the Google Sheets connector page (change 9 D12; same sentences as before). */
+export const SHEETS_API_TEXTS = {
+  identityTaken:
+    'Service account này đã được dùng ở nơi khác — hãy tạo service account riêng cho công ty',
+  credentialsRejected: 'Google không chấp nhận khoá này',
+  shareWith: (email: string) => `Hãy chia sẻ file cho ${email} rồi thử lại`,
+  notConnected: 'Công ty chưa kết nối Google Sheets',
+  wrongResource: 'Link này không phải link Google Sheets',
+} as const;
 
 /** Vietnamese texts of the Google Sheets tools (labels, summaries, results). */
 export const SHEETS_TEXTS = {

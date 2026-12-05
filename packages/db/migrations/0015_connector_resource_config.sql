@@ -1,0 +1,1 @@
+ALTER TABLE "connector_resources" ADD COLUMN "config" jsonb;

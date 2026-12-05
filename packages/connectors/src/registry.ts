@@ -8,6 +8,7 @@ import {
   summarizeWith,
 } from '@dw/core/approvals';
 import { toolAction } from './adapter.ts';
+import { email } from './email/index.ts';
 import { googleSheets } from './google-sheets/index.ts';
 import type { AnyConnector, AnyConnectorTool } from './types.ts';
 
@@ -15,7 +16,7 @@ import type { AnyConnector, AnyConnectorTool } from './types.ts';
  * The registered connectors (design D1, FR-07-05): adding a connector = its package + one
  * line here. Runtime, approval catalog, API and web read this list.
  */
-export const CONNECTORS: readonly AnyConnector[] = [googleSheets];
+export const CONNECTORS: readonly AnyConnector[] = [googleSheets, email];
 
 export function connectorByKey(key: string): AnyConnector | null {
   return CONNECTORS.find((connector) => connector.key === key) ?? null;

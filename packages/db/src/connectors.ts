@@ -192,6 +192,8 @@ export interface ResourceRow {
   readonly connectionId: string;
   readonly externalId: string;
   readonly title: string;
+  /** Form resources only (email filter); null for link resources. */
+  readonly config: unknown;
   readonly addedByName: string | null;
   readonly createdAt: Date;
   readonly grantCount: number;
@@ -213,6 +215,7 @@ export async function listResources(
       connectionId: connectorResources.connectionId,
       externalId: connectorResources.externalId,
       title: connectorResources.title,
+      config: connectorResources.config,
       addedByName: memberProfiles.name,
       createdAt: connectorResources.createdAt,
       grantCount: sql<number>`coalesce(${grantCount.n}, 0)::int`,
@@ -256,6 +259,8 @@ export async function addResource(
     readonly connectionId: string;
     readonly externalId: string;
     readonly title: string;
+    /** Form resources (email filter); omitted for link resources. */
+    readonly config?: unknown;
     readonly actorMemberId: string;
   },
 ): Promise<{ readonly id: string; readonly created: boolean }> {
@@ -266,6 +271,7 @@ export async function addResource(
       connectionId: input.connectionId,
       externalId: input.externalId,
       title: input.title,
+      config: input.config ?? null,
       addedBy: input.actorMemberId,
     })
     .onConflictDoNothing()
@@ -299,6 +305,7 @@ export interface WorkerGrantRow {
   readonly connectorKey: string;
   readonly externalId: string;
   readonly title: string;
+  readonly config: unknown;
   readonly level: GrantLevelValue;
   readonly grantedByName: string | null;
   readonly updatedAt: Date;
@@ -315,6 +322,7 @@ export async function listWorkerGrants(
       connectorKey: connectorConnections.connectorKey,
       externalId: connectorResources.externalId,
       title: connectorResources.title,
+      config: connectorResources.config,
       level: workerGrants.level,
       grantedByName: memberProfiles.name,
       updatedAt: workerGrants.updatedAt,
@@ -426,6 +434,8 @@ export type ResolvedGrant =
         readonly id: string;
         readonly externalId: string;
         readonly title: string;
+        /** Stored config of a form resource (email filter), read in the same query (D5). */
+        readonly config: unknown;
       };
       readonly level: GrantLevelValue;
       readonly connection: ConnectionRow;
@@ -453,6 +463,7 @@ export async function resolveGrant(
       resourceId: connectorResources.id,
       externalId: connectorResources.externalId,
       title: connectorResources.title,
+      config: connectorResources.config,
       connectionId: connectorConnections.id,
     })
     .from(workerGrants)
@@ -471,7 +482,12 @@ export async function resolveGrant(
   if (!connection) return { ok: false, denied: 'connection', have: row.level };
   return {
     ok: true,
-    resource: { id: row.resourceId, externalId: row.externalId, title: row.title },
+    resource: {
+      id: row.resourceId,
+      externalId: row.externalId,
+      title: row.title,
+      config: row.config ?? null,
+    },
     level: row.level,
     connection,
   };

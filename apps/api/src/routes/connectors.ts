@@ -13,6 +13,7 @@ import {
 import { deleteWorkerGrant, putWorkerGrant, workerGrantList } from '../connectors/grants.ts';
 import {
   addConnectorResource,
+  connectorResourceOptions,
   listConnectorResources,
   removeConnectorResource,
 } from '../connectors/resources.ts';
@@ -40,6 +41,12 @@ const grantParams = z.object({ id: z.string(), resourceId: z.string() });
 /** The pasted key file as text: each connector parses it with its own schema. */
 const credentialsBody = z.strictObject({ credentials: z.string().min(1).max(20_000) });
 const linkBody = z.strictObject({ link: z.string().trim().min(1).max(2_000) });
+/** A form resource (email filter): the connector's own schema checks `config` (D5). */
+const formBody = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  config: z.record(z.string(), z.unknown()),
+});
+const resourceBody = z.union([linkBody, formBody]);
 const levelBody = z.strictObject({ level: z.enum(['read', 'draft', 'write']) });
 
 type Failure = Exclude<Outcome<unknown>, { ok: true }>;
@@ -144,19 +151,27 @@ export function registerConnectorRoutes(app: FastifyInstance, deps: ConnectorRou
 
   routes.post(
     '/api/connectors/:key/resources',
-    { ...manage, schema: { params: keyParams, body: linkBody } },
+    { ...manage, schema: { params: keyParams, body: resourceBody } },
     async (request, reply) => {
       const { member } = companyContext(request);
       const target = { type: 'connector', id: request.params.key };
       const connector = knownConnector(request.params.key);
       if (!connector.ok) return fail(request, reply, connector, target);
-      const outcome = await addConnectorResource(
-        service,
-        member,
-        connector.value,
-        request.body.link,
-      );
+      const outcome = await addConnectorResource(service, member, connector.value, request.body);
       return send(request, reply, outcome, target, 201);
+    },
+  );
+
+  routes.get(
+    '/api/connectors/:key/resource-options',
+    { ...manage, schema: { params: keyParams } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      const target = { type: 'connector', id: request.params.key };
+      const connector = knownConnector(request.params.key);
+      if (!connector.ok) return fail(request, reply, connector, target);
+      const outcome = await connectorResourceOptions(service, member, connector.value);
+      return send(request, reply, outcome, target);
     },
   );
 

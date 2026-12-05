@@ -3,23 +3,34 @@
  * the model and people only ever see these, never a raw error from the outside system.
  */
 
-/** Outside errors, by kind (design D3). */
+/**
+ * Outside errors, by kind (design D3). Each connector has its own sentence for every code
+ * (change add-connector-email D5, `ConnectorDefinition.texts.errors`).
+ */
 export type ConnectorErrorCode =
   | 'auth_failed'
   | 'not_shared'
   | 'not_found'
   | 'bad_range'
   | 'unavailable'
-  | 'needs_check';
+  | 'needs_check'
+  | 'host_blocked'
+  | 'tls_failed'
+  | 'folder_missing'
+  | 'message_not_found';
 
-export const CONNECTOR_ERROR_TEXTS: Readonly<Record<ConnectorErrorCode, string>> = {
-  auth_failed: 'Kết nối Google Sheets cần kiểm tra lại',
-  needs_check: 'Kết nối Google Sheets cần kiểm tra lại',
-  not_shared: 'File không còn được chia sẻ cho tài khoản dịch vụ của công ty',
-  not_found: 'Không tìm thấy file trên Google Sheets',
-  bad_range: 'Không tìm thấy trang hoặc dải ô này trong file',
-  unavailable: 'Google Sheets đang quá tải hoặc không trả lời, thử lại sau',
-};
+export const CONNECTOR_ERROR_CODES: readonly ConnectorErrorCode[] = [
+  'auth_failed',
+  'not_shared',
+  'not_found',
+  'bad_range',
+  'unavailable',
+  'needs_check',
+  'host_blocked',
+  'tls_failed',
+  'folder_missing',
+  'message_not_found',
+];
 
 export const CONNECTOR_TEXTS = {
   /** To the model: a connector tool that could not run this time. */
@@ -33,18 +44,11 @@ export const CONNECTOR_TEXTS = {
   noContext: 'Không chạy được hành động connector khi chưa kiểm tra quyền.',
 } as const;
 
-/** API errors of the connector pages (design D12). */
+/** API errors of the connector pages that do not depend on the connector (design D12). */
 export const CONNECTOR_API_TEXTS = {
-  identityTaken:
-    'Service account này đã được dùng ở nơi khác — hãy tạo service account riêng cho công ty',
-  rejectedByGoogle: 'Google không chấp nhận khoá này',
-  shareWith: (email: string) => `Hãy chia sẻ file cho ${email} rồi thử lại`,
-  notConnected: 'Công ty chưa kết nối Google Sheets',
-  notSheetsLink: 'Link này không phải link Google Sheets',
+  /** A form resource whose fields do not pass the connector's schema. */
+  badForm: 'Thông tin chưa hợp lệ',
 } as const;
-
-/** Grant levels in sentences (D8 notices). */
-export const GRANT_LEVEL_TEXTS = { read: 'đọc', draft: 'soạn nháp', write: 'ghi' } as const;
 
 /** The manager's notice of a Task stopped for lack of a grant (D8): no file, no value. */
 export const GRANT_NOTICE = {
