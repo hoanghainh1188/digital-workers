@@ -142,6 +142,7 @@ export type ConnectorPlan =
       /** The model's params + the checked file's title, filled by code (D6.6). */
       readonly payload: Record<string, unknown>;
       readonly context: (signal: AbortSignal) => ToolContext | null;
+      readonly onAuthFailed: () => Promise<void>;
     };
 
 export function planConnectorCall(
@@ -190,6 +191,7 @@ export function planConnectorCall(
     action,
     payload: { ...check.params, resourceTitle: check.resource?.title ?? '' },
     context,
+    onAuthFailed: () => runtime.onAuthFailed(check.connection.id),
   };
 }
 

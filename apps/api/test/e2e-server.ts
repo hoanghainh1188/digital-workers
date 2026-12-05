@@ -24,6 +24,7 @@ import {
   loadConfigOrExit,
   onShutdown,
 } from '@dw/core';
+import { createSecretBox } from '@dw/crypto';
 import { createDatabase } from '@dw/db';
 import {
   type ApprovalJob,
@@ -116,6 +117,10 @@ approvalJobs = createApprovalJobs({
   queue: approvalQueue,
   logger,
   schedules: scheduleQueue,
+  connectors: {
+    open: createSecretBox(config.ENCRYPTION_KEY).open,
+    connect: (connector, credentials) => connector.connect(credentials),
+  },
 });
 handlers = createTaskHandlers({
   database,

@@ -44,7 +44,7 @@ export function toolAction<P extends Record<string, unknown>>(
       if (!context) return { ok: false, error: CONNECTOR_TEXTS.noContext };
       const { resourceTitle: _title, ...input } = params;
       const result = await tool.run({ ...context, signal: options.signal }, input as unknown as P);
-      return result.ok ? result : { ok: false, error: result.error };
+      return result.ok ? result : { ok: false, error: result.error, code: result.code };
     },
   };
   return erase(definition);

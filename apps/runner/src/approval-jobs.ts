@@ -39,6 +39,7 @@ import {
   requirementApprover,
   requirementsOf,
   resolveGrant,
+  setConnectionStatus,
   settleScheduledTask,
   taskById,
   telegramUserIds,
@@ -78,8 +79,11 @@ export interface ApprovalJobDeps {
   readonly logger: LoopLogger;
   /** `executing` longer than this = the runner died mid-way → failed, never re-run (D7). */
   readonly stuckAfterSeconds?: number;
-  /** Connector actions (change add-connector-google-sheets D9): credentials and clients. */
-  readonly connectors?: {
+  /**
+   * Connector actions (change add-connector-google-sheets D9): credentials and clients.
+   * Required: without it an approved connector write could only fail with no sign of why.
+   */
+  readonly connectors: {
     readonly open: (sealed: string, aad: string) => string;
     readonly connect: (connector: AnyConnector, credentials: unknown) => unknown;
   };
@@ -357,7 +361,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
   function connectorContext(target: ConnectorTarget, signal: AbortSignal): ToolContext | null {
     const runtime = deps.connectors;
     const { grant } = target;
-    if (!runtime || grant.connection.status === 'needs_check') return null;
+    if (grant.connection.status === 'needs_check') return null;
     const creds = openCredentials(target.connector, runtime.open, grant.connection);
     if (!creds) return null;
     return {
@@ -400,6 +404,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
       const action = approvalAction(approved);
       const parsed = action?.params.safeParse(effectivePayload(approved));
       let ok = false;
+      let authFailed = false;
       let resultText: string | null = null;
       const signal = AbortSignal.timeout(ACTION_TIMEOUT_MS);
       const context = target ? connectorContext(target, signal) : null;
@@ -408,6 +413,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
           const result = await runAction(action, parsed.data, { signal, context });
           ok = result.ok;
           resultText = result.ok ? result.text : result.error;
+          authFailed = !result.ok && result.code === 'auth_failed';
         } catch (error) {
           log(approvalId, error, 'approved action failed');
         }
@@ -417,6 +423,10 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
           stamp: 'executedAt',
           resultText,
         });
+        // Google refused the key while it ran: the company sees "Cần kiểm tra" (spec D3).
+        if (authFailed && target) {
+          await setConnectionStatus(tx, target.grant.connection.id, 'needs_check');
+        }
         const status = ok ? 'succeeded' : 'failed';
         if (await finishWaitingTask(tx, approved.taskId, status, ok ? null : 'error')) {
           await settleSchedule(tx, companyId, approved.taskId, status);

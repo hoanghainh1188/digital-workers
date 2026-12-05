@@ -295,7 +295,7 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
               { ...input.actionContext, workerId: input.workerId, taskId: input.taskId },
               plan.action,
               plan.payload,
-              plan.context,
+              { context: plan.context, onAuthFailed: plan.onAuthFailed },
             );
             if (outcome.kind === 'run') {
               results.push({ call, run: outcome.run });

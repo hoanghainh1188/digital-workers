@@ -211,6 +211,15 @@ describe('connector tools in the runner (add-connector-google-sheets group 5)', 
     input: { file: w.files[file], sheet: 'Tháng 12', range: 'D5', values: [['Đã giao']] },
   });
 
+  const connectionStatus = async (w: { tenant: { companyId: string } }) =>
+    (
+      await rows<{ status: string }>(
+        app,
+        w.tenant.companyId,
+        'select status from connector_connections',
+      )
+    )[0]?.status;
+
   describe('5.1 tools from grants', () => {
     it('read + draft: four Sheets tools, never sheets_update_cells', async () => {
       const w = await world('tools', { 'g-orders': 'draft', 'g-salary': 'read' });
@@ -389,6 +398,21 @@ describe('connector tools in the runner (add-connector-google-sheets group 5)', 
       expect(google.files.get('g-orders')?.sheets.get('Tháng 12')).toHaveLength(2);
     });
 
+    it('Google refuses the key while a draft runs: failed for the model, needs_check', async () => {
+      const w = await world('draft-auth-failed', { 'g-orders': 'draft' });
+      google.authFails = true;
+      const rt = runtime();
+      rt.fake.script.push(
+        step({
+          toolName: 'sheets_draft_append_rows',
+          input: { file: w.files['g-orders'], rows: [['x']] },
+        }),
+      );
+      await assign(rt, w, 'Ghi nháp');
+      expect(google.writes()).toEqual([]);
+      expect(await connectionStatus(w)).toBe('needs_check');
+    });
+
     it('a draft by a worker on probation needs its manager', async () => {
       const w = await world('draft-probation', { 'g-orders': 'draft' }, 'probation');
       const rt = runtime();
@@ -457,6 +481,19 @@ describe('connector tools in the runner (add-connector-google-sheets group 5)', 
       });
       expect(rt.grants.jobs).toEqual([]);
       expect((await lastMessage(w, conversationId))?.content).toBe(DENIED);
+    });
+
+    it('Google refuses the key while the approved write runs: failed, needs_check', async () => {
+      const { w, rt, taskId, approve } = await approved('approve-auth-failed');
+      google.authFails = true;
+      rt.approvalQueue.jobs.length = 0;
+      await approve();
+      await rt.drainApprovals();
+      // The call reached Google and was refused: nothing in the file changed.
+      expect(google.files.get('g-orders')?.sheets.get('Tháng 12')?.[4]?.[3]).toBeUndefined();
+      expect((await approvalsOf(w))[0]?.status).toBe('failed');
+      expect((await taskOf(app, w.tenant.companyId, taskId)).status).toBe('failed');
+      expect(await connectionStatus(w)).toBe('needs_check');
     });
 
     it('disconnected before the approval: nothing written', async () => {

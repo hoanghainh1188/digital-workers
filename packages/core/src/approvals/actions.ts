@@ -12,7 +12,8 @@ export type ActionRisk = 'high' | 'normal';
 
 export type ActionResult =
   | { readonly ok: true; readonly text: string }
-  | { readonly ok: false; readonly error: string };
+  /** `code`: a fixed failure code (connector actions: `auth_failed`, …), never shown. */
+  | { readonly ok: false; readonly error: string; readonly code?: string };
 
 /** One JSON Schema node (plain data, no SDK types): `type`, `description`, `items`, …. */
 export type JsonSchemaNode = Readonly<Record<string, unknown>>;
