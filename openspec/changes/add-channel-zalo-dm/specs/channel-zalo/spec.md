@@ -178,7 +178,7 @@ Người đã ghép Zalo nhắn riêng bot `2 <mã>` SHALL từ chối ngay, kh�
 - **THEN** bot trả "Việc này đã được xử lý" và `Approval` không đổi
 
 ### Requirement: Giới hạn sai mã xác nhận trên Zalo
-Mỗi thành viên SHALL nhập sai mã xác nhận đồng ý tối đa 10 lần mỗi giờ trên mỗi bot Zalo; quá giới hạn, lệnh đồng ý có mã xác nhận MUST bị bỏ qua tới hết giờ đó. Giới hạn MUST giữ nguyên khi máy chủ khởi động lại hoặc chạy nhiều tiến trình.
+Mỗi thành viên SHALL nhập sai mã xác nhận đồng ý tối đa 10 lần mỗi giờ trên mỗi bot Zalo; quá giới hạn, lệnh đồng ý có mã xác nhận MUST không được so mã cho tới khi số lần sai trong 60 phút gần nhất dưới 10, và mỗi lần bị chặn bot trả câu đã nhập sai quá nhiều lần. Giới hạn MUST giữ nguyên khi máy chủ khởi động lại hoặc chạy nhiều tiến trình.
 
 #### Scenario: Sai mã xác nhận quá nhiều
 - **WHEN** người quản lý nhắn sai mã xác nhận 10 lần trong một giờ, máy chủ khởi động lại, rồi nhắn mã xác nhận đúng
