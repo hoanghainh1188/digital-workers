@@ -1,0 +1,155 @@
+# Design: add-channel-zalo-dm (change 12)
+
+## Context
+
+- Khung kênh đã có (change 5, 6, 7): `ChannelAdapter` (`packages/channels/src/types.ts`), `splitText`, intake chung `receiveInTransaction` (ghép tài khoản, quyền giao việc, trạng thái worker, `Task`), webhook Telegram một giao dịch + `channel_updates` + `channel_update_failures` (#161, #165), gửi có `delivery_status` (#159, #164), gửi yêu cầu duyệt qua `sendApproval` / `updateApproval` (change 7, D8, D11), job mang id không mang nội dung.
+- DB đã có `zalo` trong `bot_channel_kind`, `chat_conversation_kind`, `task_source`; **chưa** có trong `approval_via`. `channel_identities` khoá theo `(company_id, kind, external_user_id)` và `(company_id, kind, member_id)`.
+- Nhiều chỗ còn cứng `'telegram'`: `packages/db/src/approvals.ts` (`activeTelegramChannel`, `telegramUserIds`, `memberByTelegramUser`), `channels.ts`, route `/api/workers/:id/channels/telegram`.
+- Màn hình "Kênh chat" / "Tài khoản chat" chưa có (change 6b `add-channel-telegram-ui`, 0.2 #156) → change này chỉ có API, như change 6.
+
+### Zalo Bot Platform — đọc tài liệu (bot.zaloplatforms.com, 2026-12-06)
+
+| Điều | Tài liệu nói | Trạng thái |
+|---|---|---|
+| Gọi API | `https://bot-api.zaloplatforms.com/bot<TOKEN>/<method>`, POST JSON, phong bì `{ ok, result, error_code, description }` | Đã đọc |
+| Token | dạng `<số>:<chữ>` (giống Telegram), không hết hạn tới khi đặt lại | Đã đọc |
+| `setWebhook` | `url` HTTPS công khai + `secret_token` 8–256 ký tự (bảng chữ không nói) | Đã đọc |
+| Header secret | `X-Bot-Api-Secret-Token` mỗi lần gọi webhook | Đã đọc |
+| Update | `{ event_name, message }`; `message.message_id` (chuỗi), `date` (ms), `from {id, display_name, is_bot}`, `chat {id, chat_type: PRIVATE \| GROUP (beta)}`, `text`… **không có `update_id`** | Đã đọc |
+| Loại tin | `message.{text,image,sticker,voice,file,link,unsupported}.received` | Đã đọc |
+| `sendMessage` | `chat_id`, `text` 1–2.000 ký tự (không nói đơn vị), `parse_mode` tuỳ chọn; **không có nút / callback** | Đã đọc |
+| `sendChatAction` | `typing` (thời gian giữ không nói) | Đã đọc |
+| Lỗi | 401 token sai, 410 `chat_id` sai, 422 bot không được nhắn người này, 423 nội dung nhạy cảm, **429 = hết hạn mức tin tháng** (không có `retry_after`), 403 = lỗi máy chủ Zalo, 503 bảo trì | Đã đọc |
+| Zalo có gửi lại khi webhook trả 5xx không, bao lâu | Không nói | **Cần thử** |
+| `from.id` cùng một người có giống nhau giữa hai bot không | Không nói | **Cần thử** |
+| Bot có nhắn được người chưa từng nhắn bot không (422) | Không nói rõ | **Cần thử** |
+| Số bot mỗi tài khoản Zalo, hạn mức tin / tháng | Không nói | **Cần thử / hỏi Zalo** |
+
+**Chưa thử thực tế API** lúc viết design (chưa có bot Zalo thử). Các quyết định dưới đây dựa trên tài liệu; tasks nhóm 0 thử thật trước khi code. Kết quả trái giả định → dừng, `/opsx:update` sửa spec / design, không code theo giả định sai.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Bot Zalo của worker Chính thức nhận việc 1:1 từ người đã ghép tài khoản, trả lời đúng chat, cùng luật quyền, trạng thái worker, chi phí như Telegram.
+- Duyệt được ngay trên Zalo mà không có nút (#021), vẫn giữ bước xác nhận Đồng ý (#192) và kiểm quyền trong code.
+- Dùng lại tối đa đường Telegram (intake, webhook một giao dịch, chống trùng, dead-letter, trạng thái gửi); chỗ cứng `'telegram'` đổi sang theo `kind`.
+
+**Non-Goals:**
+- Nhóm Zalo (v0.2), file / ảnh, tin thoại.
+- Màn hình web (change 6b gồm cả Zalo).
+- Lịch chạy gửi kết quả lên Zalo, báo lỗi lịch qua Zalo (nơi nhận vẫn là web chat / Telegram / email) — có thể thêm sau, không cần đổi thiết kế ở đây.
+- Đăng nhập web bằng Zalo (#012).
+
+## Decisions
+
+### D1. Client Zalo riêng bằng `fetch`, mỏng (0.2 #014)
+`zalo-client.ts`: một hàm `call(token, method, body, { timeoutMs })` POST JSON tới `https://bot-api.zaloplatforms.com/bot${token}/${method}` với `AbortSignal.timeout`, đọc phong bì, trả `{ ok: true, result } | { ok: false, kind, code }` với `kind ∈ { invalid_token (401), quota (429), forbidden_chat (410/422), rejected (4xx khác), server (5xx, 403), timeout, network }`. Bốn hàm: `getMe`, `setWebhook`, `deleteWebhook`, `sendMessage`, `sendChatAction`. Token chỉ nằm trong URL của lời gọi; lỗi và log **không bao giờ** in URL (log chỉ `method`, `kind`, `code`).
+- *Đã cân nhắc:* adapter Zalo của Chat SDK (bản cộng đồng, không nút, đã loại ở #014); bọc grammY vì API giống Telegram (khác base URL, khác tên trường update, khác lỗi → dễ sai ngầm). Một client 150 dòng dễ kiểm hơn.
+- Base URL lấy từ cấu hình (`ZALO_API_BASE`, mặc định URL trên) để test trỏ vào Zalo giả.
+
+### D2. Webhook `/webhooks/zalo/{workerChannelId}` — dùng chung đường Telegram
+- Tra kênh bằng `app.worker_channel_for_webhook` sẵn có, thêm điều kiện `kind = 'zalo'` (URL Zalo không dùng được cho kênh Telegram và ngược lại).
+- Secret: sinh 48 ký tự `[A-Za-z0-9]` (Zalo cho 8–256 ký tự nhưng không nói bảng chữ → chỉ dùng chữ và số cho chắc), chỉ lưu SHA-256. So sánh: băm header nhận được rồi `crypto.timingSafeEqual` với hash đã lưu (hai buffer 32 byte cùng độ dài → thời gian hằng, không lộ độ dài). Thiếu header → băm chuỗi rỗng, vẫn so như thường.
+- Sai secret / kênh không có / đã gỡ → 401, giới hạn 30 yêu cầu sai / phút theo IP + kênh (#158, dùng lại bộ đếm hiện có). Đúng secret không giới hạn.
+- Thân webhook đọc bằng Zod (`zalo-update.ts`): trường thừa bỏ qua, thiếu trường bắt buộc → coi là tin không đọc được (200, log `zalo update unparsable`, không lưu).
+- Thứ tự trong giao dịch giống Telegram (#161): dấu đã nhận → phân loại → intake → job pg-boss. Lỗi → 500.
+- *Đã cân nhắc:* route chung `/webhooks/:kind/:id` — tách hai route giữ header và parser riêng rõ ràng, phần giữa (`handleChannelUpdate`) dùng chung.
+
+### D3. Phân loại tin Zalo
+| Tin | Xử lý |
+|---|---|
+| `chat.chat_type !== 'PRIVATE'` (nhóm, giá trị lạ) | 200, không ghi gì kể cả dấu đã nhận, không trả lời (spec "Chỉ chat 1:1") |
+| `from.is_bot = true` | bỏ như nhóm |
+| `message.text.received` | văn bản → intake (lệnh duyệt D7 trước) |
+| `message.link.received` | `text` nếu có, không thì `link_url` → như văn bản (người dán link thường vẫn kèm câu hỏi); **thử ở 0.4** |
+| `image / sticker / voice / file` | "chưa đọc được file, vui lòng gửi văn bản" (qua intake để vẫn kiểm ghép tài khoản, giới hạn 30 giây #163) |
+| `message.unsupported.received` | 200, bỏ im (Zalo không gửi nội dung, người gửi thuộc nhóm được bảo vệ) |
+| `event_name` khác | 200, bỏ, log `zalo update ignored` kèm `event_name` |
+
+U+0000 bỏ khỏi `text`, `display_name` (#165). `date` (ms) → `receivedAt`.
+
+### D4. Chống trùng không có `update_id`: băm `message_id` vào `channel_updates`
+`channel_updates.update_id` là `bigint`. Với Zalo: `update_id = BigInt.asIntN(64, đầu 8 byte của SHA-256("zalo:" + message_id))`. Khoá chính `(worker_channel_id, update_id)` đã theo từng kênh nên đụng nhau chỉ xảy ra trong một bot (xác suất ~n²/2⁶⁵, bỏ qua được). `channel_update_failures` dùng cùng khoá → dead-letter sau 5 lần (#165) không đổi code.
+- *Đã cân nhắc:* thêm cột `update_key text` + chỉ mục mới (migration, hai đường tra), bảng riêng `zalo_updates` (lặp logic). Băm không đổi schema và giữ một đường.
+- Giả định: `message_id` duy nhất theo bot và giữ nguyên khi Zalo gửi lại — **thử ở 0.3**.
+
+### D5. Adapter Zalo (`zalo.ts`) theo `ChannelAdapter`
+- `kind: 'zalo'`, `maxTextLength: 2000`, `capabilities: { groups: false, buttons: false, files: false }`.
+- **Chia tin**: `splitText(text, 2000)` sẵn có — đếm `string.length` (đơn vị UTF-16) và cắt theo grapheme. Một ký tự ngoài BMP (emoji) tính 2 đơn vị, nên nếu Zalo đếm theo code point hay grapheme thì tin vẫn ≤ 2.000; chỉ thiệt nhẹ số ký tự mỗi tin. Thứ tự ưu tiên cắt: đoạn → dòng → câu → khoảng trắng (spec channel-adapter). Không có `parse_mode` → văn bản thường, `**` / `<b>` hiện nguyên.
+  - *Đã cân nhắc:* đếm code point để tận dụng 2.000 — sai nếu Zalo đếm UTF-16 (tin bị từ chối 400 → mất cả phần). Thử ở 0.4 bằng tin 2.000 emoji; dù kết quả thế nào giữ UTF-16 (an toàn).
+- **Gửi**: dùng lại vòng gửi của Telegram (#159, #164, #162): mỗi phần `pending` → gọi → `delivered` / `failed`; kiểm kênh `active` trước mỗi lần gửi; chỉ `network` (chưa kết nối được) thử lại ≤ 3 lần lùi 1 / 2 / 4 giây. **429 không thử lại** (khác Telegram: Zalo 429 là hết hạn mức tháng, không có `retry_after`). Phần sau không gửi khi một phần đã lỗi (như Telegram).
+- **Đang làm…**: `sendChatAction(chat_id, 'typing')` lặp mỗi 4 giây như Telegram tới khi gửi câu trả lời / `Task` dừng; lỗi typing bỏ qua (không chặn việc). Thời gian Zalo giữ "typing" thử ở 0.4.
+- `replyToExternalId` bỏ qua (Zalo không có trả lời trích dẫn).
+- Sổ adapter của runner thêm `zalo` (chọn theo `chat_conversations.kind`).
+
+### D6. Gắn / xem / gỡ bot Zalo
+- API: `PUT /api/workers/:id/channels/zalo` (dán token), `GET`, `POST …/zalo/check`, `DELETE`. Quyền `channel.connect` (Owner / Admin), worker công ty khác → 404.
+- Kiểm token: regex `^\d+:[A-Za-z0-9_-]+$` rồi `getMe` ≤ 10 giây. `botExternalId = result.id`, `botName = result.account_name`, `botUsername = ''` (Zalo không có username; API trả `username: null` cho Zalo). Một bot một worker: chỉ mục `worker_channels_bot_uq (kind, bot_external_id)` sẵn có.
+- Thứ tự như `connectBot` của Telegram (`apps/api/src/channels/bots.ts`): `getMe` → giao dịch giữ chỗ kênh `pending` với token mã hoá (`packages/crypto`, AAD = `tokenAad`) → `setWebhook` (url, secret) → `active`. `setWebhook` lỗi → kênh sang `disconnected`, xoá token (`dw_app` không xoá dòng kênh), 502 `ZALO_UNAVAILABLE`. `connectBot` / `disconnectBot` / `checkBot` tách phần gọi kênh thành tham số theo `kind`, không chép hai bản. Zalo lưu URL kể cả khi tự kiểm webhook lỗi (`result.verification.ok = false`) → coi là gắn được nhưng trả cảnh báo `webhook_unverified`.
+- Gỡ: như Telegram (#154) bỏ phần rời nhóm. Worker Nghỉ việc: 1:1 trả "… đã nghỉ việc." tới khi gỡ bot.
+- Token cache 5 phút như Telegram, nhưng mỗi lần gửi vẫn đọc trạng thái kênh (#162).
+
+### D7. Duyệt trên Zalo bằng mã ngắn, xác nhận không lưu gì (#021, #192)
+**Gửi yêu cầu.** `sendApproval` của Zalo gửi một tin văn bản:
+```
+Cần anh/chị duyệt · K7Q2
+<worker> muốn <loại hành động>: <tóm tắt>
+Hạn: 15:30 07/12
+Trả lời "1 K7Q2" để đồng ý, "2 K7Q2" để từ chối.
+Xem đủ / sửa: https://…/approvals/<id>
+```
+Không có nội dung hành động đầy đủ (giống tin Telegram). `updateApproval` của Zalo trả `false` (Zalo không sửa được tin) → không cập nhật tin cũ; ai trả lời mã sau đó nhận "Việc này đã được xử lý".
+
+**Đọc lệnh trước intake.** Trong 1:1, sau khi biết người gửi đã ghép và là thành viên đang hoạt động, văn bản khớp đúng mẫu `^\s*([12])\s+([A-HJ-NP-Z2-9]{4})(?:\s+(\d{3}))?\s*$` (không phân biệt hoa thường; bảng mã không có `0 O 1 I`) là **lệnh duyệt**, xử lý trong code, không tạo `Task`, không tới mô hình, không lưu nội dung như tin chat. Không khớp → tin thường. Người chưa ghép gửi lệnh → hướng dẫn ghép (không lộ việc có tồn tại không).
+
+**Tìm việc.** Mã chỉ tìm trong `Approval` **đang chờ** của **worker sở hữu bot** trong công ty của bot (`withCompany`). Không thấy → "Không tìm thấy việc chờ duyệt với mã này." (cùng câu cho mã sai, mã công ty khác, mã của worker khác).
+
+**Quyết.**
+- `2 <mã>` → từ chối ngay (một chạm như Telegram), không lý do; kiểm quyền và "lần bấm đầu thắng" trong cùng hàm quyết của change 7 (`apps/api/src/approvals/inbox.ts`, dùng chung với nút Telegram) với `via = 'zalo'`.
+- `1 <mã>` → không quyết; bot trả "Chắc chắn đồng ý K7Q2? Việc này không lấy lại được. Trả lời "1 K7Q2 384" trong 5 phút để gửi." Mã xác nhận = `HMAC-SHA256(key, approvalId | memberId | khung 5 phút)` lấy 3 chữ số; chấp nhận khung hiện tại và khung trước (hạn thực 5–10 phút). Khoá: `deriveKey(ENCRYPTION_KEY, 'zalo-approval-confirm')` (như `deriveLinkKey`). **Không lưu gì** (đúng #192: bước xác nhận không lưu).
+  - Người không có quyền nhắn `1 <mã>` → trả ngay "Bạn không có quyền duyệt việc này." + `AuditEvent` (không đưa mã xác nhận cho người không có quyền).
+- `1 <mã> <xác nhận>` đúng → quyết Đồng ý với `via = 'zalo'`; sai / hết hạn → "Mã xác nhận không đúng hoặc đã hết hạn. Trả lời "1 K7Q2" để lấy mã mới." Sai mã xác nhận đếm chung giới hạn: 10 lần / giờ / thành viên / bot, quá → bỏ qua lệnh trong giờ đó (chống dò 1.000 khả năng).
+- Kết quả: "Đã đồng ý · K7Q2" / "Đã từ chối · K7Q2"; quyết trên Zalo cập nhật web và Telegram như các nơi khác (change 7).
+- *Đã cân nhắc:*
+  - **Chỉ link web** (#021 cho phép) — đơn giản nhất nhưng người duyệt phải đăng nhập web trên điện thoại; mã ngắn là lý do chính dùng Zalo. Giữ link làm đường dự phòng và để "sửa".
+  - **Đồng ý một chạm `1 K7Q2`** — trái #192 (Đồng ý phải xác nhận); trên Zalo gõ nhầm mã dễ hơn bấm nhầm nút.
+  - **Lưu trạng thái "đang chờ xác nhận" trong DB** — thêm bảng và dọn dẹp; HMAC theo khung giờ cho cùng kết quả không lưu gì.
+  - **Lệnh dạng chữ (`DONG Y K7Q2`)** — dài, có dấu / không dấu dễ lệch; `1` / `2` đúng như #021.
+- Rủi ro "tin thường trùng mẫu lệnh" (người giao việc gõ đúng `1 ABCD` mà không phải lệnh): mẫu rất hẹp (một chữ số + 4 ký tự mã + tuỳ chọn 3 số, không gì khác) và kết quả chỉ là câu "Không tìm thấy việc chờ duyệt…", không mất việc gì.
+
+### D8. Ai nhận yêu cầu duyệt qua đâu
+Thứ tự mỗi người duyệt: Telegram (có nút) → Zalo → email, mỗi nơi cần: người đó đã ghép kênh, worker **Chính thức** có bot kênh đó đang hoạt động, tin gửi được. Zalo trả 410 / 422 / lỗi khác → email thay thế, lời nhắc 24 giờ đi theo nơi đã gửi được (change 7). Lời nhắc qua Zalo là một tin như trên có chữ "Nhắc lại". `approval_via` thêm `zalo` (migration). `packages/db/src/approvals.ts`: `activeTelegramChannel` / `telegramUserIds` / `memberByTelegramUser` thành `activeBotChannel(kind)` / `chatUserIds(kind)` / `memberByChatUser(kind)`.
+
+### D9. Ghép tài khoản Zalo
+Dùng nguyên đường mã ghép (#163, `deriveLinkKey`) với `kind = 'zalo'`. `channel_link_codes` lưu tên hiển thị (`display_name`) và username rỗng; API xác nhận trả `{ kind: 'zalo', displayName, username: null }`. Ghép xong bot Zalo nhắn xác nhận. Ràng buộc "một tài khoản mỗi kênh mỗi thành viên" theo `kind` sẵn có → Telegram và Zalo độc lập.
+- Giả định: `from.id` của một người **giống nhau giữa các bot Zalo** (như Telegram) → ghép một lần dùng cho mọi bot Zalo của công ty. **Thử ở 0.2.** Nếu id khác nhau theo bot (kiểu "user id theo OA"): dừng; phương án B là ghép theo từng bot (`channel_identities` thêm `worker_channel_id` cho Zalo, luật "một tài khoản mỗi kênh" thành "mỗi bot") — đổi spec channel-identity nên phải `/opsx:update` trước khi code.
+
+### D10. Hết hạn mức tin (429) và token thu hồi (401)
+- 401 → kênh `error`, email Owner / Admin một lần (đường Telegram sẵn có).
+- 429 → tin `failed`; ghi `zalo_quota_notices (company_id, worker_channel_id, month_key)` khoá chính ba cột, `INSERT … ON CONFLICT DO NOTHING`; chỉ khi thêm được dòng mới gửi email "Bot Zalo của <worker> đã hết lượt gửi tin tháng này" (`vnMonthKey` sẵn có). RLS theo `company_id`. Email gửi sau commit như các email khác.
+- *Đã cân nhắc:* đổi kênh sang `error` khi 429 — sai, đầu tháng sau bot gửi lại được; người dùng nghĩ phải gắn lại bot.
+
+### D11. Dữ liệu ngoài là dữ liệu
+Tin Zalo của người giao việc là yêu cầu như Telegram 1:1; tên hiển thị Zalo, nội dung link (title / description) không đưa vào mô hình ở change này. Không có nhóm nên không có tin "người khác".
+
+## Risks / Trade-offs
+
+- **[Chưa thử API thật]** → tasks 0.1–0.6 bắt buộc trước code; bảng "Cần thử" ở Context; kết quả trái giả định D4 / D9 / D3 → `/opsx:update` trước.
+- **[`from.id` khác nhau theo bot]** → phương án B ở D9; ảnh hưởng spec, chặn code.
+- **[Zalo không gửi lại khi webhook 5xx]** → tin lỗi giữa chừng bị mất thay vì xử lý lại. Giảm: giữ thiết kế một giao dịch (không có tin nửa vời); ghi log `zalo update failed` để người dùng hỏi lại; nếu 0.3 cho thấy không gửi lại thì ghi vào 0.2 và hướng dẫn trong app.
+- **[Hạn mức tin / tháng nhỏ]** → câu trả lời dài chia 2–3 tin tốn hạn mức nhanh. Giảm: email báo hết hạn mức (D10); con số hạn mức ghi vào hướng dẫn cài bot (#022) khi biết.
+- **[Bot chỉ nhắn được người đã nhắn bot (422)]** → yêu cầu duyệt qua Zalo cho người chưa từng nhắn bot rơi về email (D8) — đúng như Telegram.
+- **[Mã xác nhận 3 số dò được]** → chỉ người đã ghép, đúng quyền mới tới được bước này; giới hạn 10 lần sai / giờ; đây là bước xác nhận ý định, không phải lớp bảo mật (quyền đã kiểm ở mọi lệnh).
+- **[Gõ nhầm mã sang việc khác cùng worker]** → `2 <mã sai>` có thể từ chối nhầm việc khác đang chờ của cùng worker. Giảm: mã 4 ký tự không có ký tự dễ nhầm; câu kết quả nêu mã và tóm tắt; từ chối không chạy hành động gì (chỉ mất việc, người giao việc giao lại được).
+- **[Nhóm Zalo đang beta]** → nếu Zalo bật nhóm, tin nhóm vẫn bị bỏ ở D3 cho tới v0.2.
+- **[Định dạng]** → không gửi `parse_mode`; nếu 0.4 cho thấy Zalo tự hiểu markdown khi không có `parse_mode` thì ghi lại, không đổi spec (spec chỉ đòi không bật định dạng).
+
+## Migration Plan
+
+- Một migration chỉ thêm: `ALTER TYPE approval_via ADD VALUE 'zalo'`; bảng `zalo_quota_notices` + policy RLS. Bản trước chạy được trên schema mới (bản trước không đọc giá trị / bảng mới) → `scripts/deploy.sh --rollback` an toàn.
+- Cấu hình: `ZALO_API_BASE` (mặc định URL thật; test trỏ vào Zalo giả). Webhook cần HTTPS công khai — staging qua Caddy sẵn có.
+- Rollback: gỡ các bot Zalo đã gắn trên staging (xoá webhook) trước khi chạy bản trước, vì bản trước không có route `/webhooks/zalo/*` (Zalo nhận 404).
+
+## Open Questions
+
+- Hạn mức tin / tháng và số bot mỗi tài khoản Zalo: chỉ ảnh hưởng hướng dẫn cài bot (#022) và kế hoạch làm hộ khách, không đổi spec hay code — ghi vào 0.2 khi biết (task 0.6).
