@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Ghép tài khoản Zalo
-Tài khoản Zalo SHALL được ghép với thành viên **theo từng bot Zalo** (Zalo cấp id người dùng khác nhau cho mỗi bot), bằng mã ghép do chính bot đó sinh ra, theo luật mã của Telegram (8 ký tự, 10 phút, một lần, chỉ trong công ty của bot). Bản ghép với một bot MUST NOT dùng cho bot Zalo khác. Trước khi ghép, web MUST hiện tên hiển thị Zalo để xác nhận; ghép xong bot MUST nhắn xác nhận kèm tên thành viên. Ghép Zalo MUST NOT đổi bản ghép Telegram.
+Tài khoản Zalo SHALL được ghép với thành viên **theo từng bot Zalo** (Zalo cấp id người dùng khác nhau cho mỗi bot), bằng mã ghép do chính bot đó sinh ra, theo luật mã của Telegram (8 ký tự, 10 phút, một lần, chỉ trong công ty của bot). Bản ghép với một bot MUST NOT dùng cho bot Zalo khác và MUST còn nguyên khi bot bị gỡ rồi gắn lại. Trước khi ghép, web MUST hiện tên hiển thị Zalo để xác nhận; ghép xong bot MUST nhắn xác nhận kèm tên thành viên. Ghép Zalo MUST NOT đổi bản ghép Telegram.
 
 #### Scenario: Ghép Zalo thành công
 - **WHEN** Nhân viên đã ghép Telegram nhập đúng mã do bot Zalo sinh ra và xác nhận tên Zalo
@@ -14,6 +14,10 @@ Tài khoản Zalo SHALL được ghép với thành viên **theo từng bot Zalo
 #### Scenario: Nhắn bot Zalo của worker khác
 - **WHEN** Nhân viên đã ghép Zalo với bot của worker A nhắn bot Zalo của worker B cùng công ty
 - **THEN** bot của worker B gửi mã ghép mới, không có `Task`; ghép xong với bot B thì bản ghép với bot A vẫn giữ nguyên
+
+#### Scenario: Gắn lại cùng bot Zalo
+- **WHEN** Admin gỡ bot Zalo của worker rồi gắn lại đúng bot đó, và Trưởng phòng đã ghép với bot trước khi gỡ nhắn bot
+- **THEN** Trưởng phòng được nhận ra ngay, không nhận mã ghép mới, và yêu cầu duyệt của worker vẫn tới Trưởng phòng qua Zalo
 
 #### Scenario: Mã Zalo nhập ở công ty khác
 - **WHEN** thành viên công ty B nhập mã do bot Zalo của công ty A sinh ra

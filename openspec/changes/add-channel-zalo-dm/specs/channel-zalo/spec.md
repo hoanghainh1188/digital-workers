@@ -49,7 +49,7 @@ Webhook của mỗi bot Zalo SHALL có URL riêng theo kênh và secret riêng g
 
 #### Scenario: Sai secret
 - **WHEN** một yêu cầu gửi tới webhook Zalo của kênh với header secret sai hoặc thiếu
-- **THEN** API trả 401, không có tin, không có `Task`
+- **THEN** API trả 401, không có tin, không có `Task` và bot không gửi tin nào
 
 #### Scenario: Dò secret
 - **WHEN** một địa chỉ IP gửi hơn 30 yêu cầu sai secret trong một phút tới webhook Zalo của một kênh
@@ -64,7 +64,7 @@ Webhook của mỗi bot Zalo SHALL có URL riêng theo kênh và secret riêng g
 - **THEN** webhook trả 200, không có tin được lưu, không `Task` và bot không trả lời
 
 ### Requirement: Không xử lý tin Zalo trùng
-Cùng một tin Zalo (cùng id tin, cùng bot) tới webhook nhiều lần SHALL chỉ được xử lý một lần. Zalo không gửi lại tin khi webhook lỗi, nên xử lý lỗi giữa chừng MUST không lưu gì kể cả dấu đã nhận, và người gửi tin 1:1 MUST nhận câu cố định "Có lỗi khi nhận tin, vui lòng gửi lại." không chứa nội dung tin, tối đa một lần mỗi phút mỗi chat.
+Cùng một tin Zalo (cùng id tin, cùng bot) tới webhook nhiều lần SHALL chỉ được xử lý một lần. Zalo không gửi lại tin khi webhook lỗi, nên xử lý lỗi giữa chừng MUST không lưu gì kể cả dấu đã nhận, và — chỉ khi yêu cầu đúng secret của một kênh đang hoạt động — người gửi tin 1:1 MUST nhận câu cố định "Có lỗi khi nhận tin, vui lòng gửi lại." không chứa nội dung tin, tối đa một lần mỗi phút mỗi chat.
 
 #### Scenario: Zalo gửi lại
 - **WHEN** cùng một tin Zalo tới webhook hai lần
@@ -82,7 +82,7 @@ Bot Zalo SHALL chỉ xử lý tin trong chat 1:1. Tin từ nhóm MUST bị bỏ:
 - **THEN** webhook trả 200, không có tin được lưu, không có `Task` và bot không trả lời
 
 ### Requirement: Chỉ nhận tin văn bản trên Zalo
-Bot Zalo SHALL chỉ xử lý tin văn bản. Ảnh, sticker, tin thoại, file gửi cho bot 1:1 MUST nhận câu "chưa đọc được file, vui lòng gửi văn bản", không có `Task`. Tin Zalo gửi dạng link (Zalo chỉ gửi link, bỏ chữ đi kèm) MUST nhận câu "Zalo chỉ gửi link, không gửi kèm lời nhắn. Vui lòng gõ yêu cầu thành một tin văn bản.", không có `Task`. Tin Zalo đánh dấu "không hỗ trợ" MUST bị bỏ, không trả lời. Ký tự U+0000 trong văn bản và tên MUST bị bỏ, không làm tin lỗi.
+Bot Zalo SHALL chỉ xử lý tin văn bản. Ảnh, sticker, tin thoại, file gửi cho bot 1:1 MUST nhận câu "chưa đọc được file, vui lòng gửi văn bản", không có `Task`. Tin Zalo gửi dạng link (Zalo chỉ gửi link, bỏ chữ đi kèm) MUST nhận câu "Zalo không gửi kèm lời nhắn khi tin có link. Vui lòng gõ yêu cầu không kèm link, hoặc gửi qua web chat.", không có `Task`. Tin Zalo đánh dấu "không hỗ trợ" MUST bị bỏ, không trả lời. Ký tự U+0000 trong văn bản và tên MUST bị bỏ, không làm tin lỗi.
 
 #### Scenario: Gửi ảnh 1:1
 - **WHEN** người đã ghép gửi một ảnh cho bot Zalo
@@ -90,7 +90,7 @@ Bot Zalo SHALL chỉ xử lý tin văn bản. Ảnh, sticker, tin thoại, file 
 
 #### Scenario: Gửi tin có link
 - **WHEN** người đã ghép gửi bot Zalo tin "xem https://vnexpress.net giúp tôi" và Zalo chuyển tới webhook dạng tin link
-- **THEN** bot trả câu Zalo chỉ gửi link và không có `Task`
+- **THEN** bot trả câu Zalo không gửi kèm lời nhắn khi tin có link và không có `Task`
 
 #### Scenario: Tin không hỗ trợ
 - **WHEN** Zalo gửi tới webhook một tin loại "không hỗ trợ"
