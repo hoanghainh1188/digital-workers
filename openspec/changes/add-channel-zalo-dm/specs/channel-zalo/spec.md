@@ -8,7 +8,7 @@ Owner và Admin SHALL gắn được một bot Zalo cho một worker chưa Ngh�
 
 #### Scenario: Gắn bot thành công
 - **WHEN** Admin dán token Zalo hợp lệ cho worker Chính thức chưa có bot Zalo
-- **THEN** API trả tên bot, kênh ở trạng thái đang hoạt động, webhook được đặt và có `AuditEvent` gắn bot
+- **THEN** API trả tên hiển thị của bot trên Zalo, kênh ở trạng thái đang hoạt động, webhook được đặt và có `AuditEvent` gắn bot
 
 #### Scenario: Token sai
 - **WHEN** Admin dán token mà Zalo trả lỗi không hợp lệ
@@ -45,7 +45,7 @@ Owner và Admin SHALL gỡ được bot Zalo của worker. Gỡ bot MUST xoá we
 - **THEN** token vẫn bị xoá, kênh vẫn sang đã gỡ và webhook tới sau đó bị từ chối
 
 ### Requirement: Webhook Zalo chỉ nhận từ đúng bot
-Webhook của mỗi bot Zalo SHALL có URL riêng theo kênh và secret riêng gửi trong header `X-Bot-Api-Secret-Token`. Yêu cầu tới kênh không tồn tại, đã gỡ hoặc sai secret MUST bị từ chối và không lưu gì. Công ty và worker của tin MUST lấy từ kênh, không từ nội dung tin.
+Webhook của mỗi bot Zalo SHALL có URL riêng theo kênh và secret riêng gửi trong header `X-Bot-Api-Secret-Token`. Yêu cầu tới kênh không tồn tại, đã gỡ hoặc sai secret MUST bị từ chối và không lưu gì. Công ty và worker của tin MUST lấy từ kênh, không từ nội dung tin. Sự kiện thử webhook Zalo gửi khi đặt webhook MUST nhận 200 và bị bỏ qua, không lưu, không trả lời.
 
 #### Scenario: Sai secret
 - **WHEN** một yêu cầu gửi tới webhook Zalo của kênh với header secret sai hoặc thiếu
@@ -59,16 +59,20 @@ Webhook của mỗi bot Zalo SHALL có URL riêng theo kênh và secret riêng g
 - **WHEN** tin hợp lệ tới bot Zalo của công ty A có nội dung chứa id công ty B
 - **THEN** tin được xử lý trong công ty A
 
+#### Scenario: Zalo thử webhook
+- **WHEN** Zalo gửi sự kiện thử webhook đúng secret tới kênh vừa gắn
+- **THEN** webhook trả 200, không có tin được lưu, không `Task` và bot không trả lời
+
 ### Requirement: Không xử lý tin Zalo trùng
-Zalo gửi lại cùng một tin (cùng id tin, cùng bot) SHALL chỉ được xử lý một lần. Xử lý lỗi giữa chừng MUST không lưu gì kể cả dấu đã nhận; sau 5 lần lỗi tin đó MUST bị bỏ (trả 200, log không nội dung) để tin sau không phải chờ.
+Cùng một tin Zalo (cùng id tin, cùng bot) tới webhook nhiều lần SHALL chỉ được xử lý một lần. Zalo không gửi lại tin khi webhook lỗi, nên xử lý lỗi giữa chừng MUST không lưu gì kể cả dấu đã nhận, và người gửi tin 1:1 MUST nhận câu cố định "Có lỗi khi nhận tin, vui lòng gửi lại." không chứa nội dung tin, tối đa một lần mỗi phút mỗi chat.
 
 #### Scenario: Zalo gửi lại
 - **WHEN** cùng một tin Zalo tới webhook hai lần
 - **THEN** chỉ có một tin được lưu, tối đa một `Task`, và lần hai vẫn trả 200
 
-#### Scenario: Tin lỗi mãi
-- **WHEN** một tin Zalo lỗi khi xử lý 5 lần liên tiếp
-- **THEN** lần thứ 6 nhận 200, tin bị bỏ kèm log `zalo update dead_letter`, và tin sau của bot được xử lý
+#### Scenario: Lỗi khi xử lý tin
+- **WHEN** tin 1:1 gửi bot Zalo gặp lỗi DB khi xử lý
+- **THEN** không có tin, dấu đã nhận hay `Task` nào được lưu và người gửi nhận câu "Có lỗi khi nhận tin, vui lòng gửi lại."
 
 ### Requirement: Chỉ chat 1:1 trên Zalo
 Bot Zalo SHALL chỉ xử lý tin trong chat 1:1. Tin từ nhóm MUST bị bỏ: trả 200, không lưu nội dung, không `Task`, không trả lời, kể cả khi người gửi đã ghép tài khoản và có quyền giao việc.
@@ -78,18 +82,22 @@ Bot Zalo SHALL chỉ xử lý tin trong chat 1:1. Tin từ nhóm MUST bị bỏ:
 - **THEN** webhook trả 200, không có tin được lưu, không có `Task` và bot không trả lời
 
 ### Requirement: Chỉ nhận tin văn bản trên Zalo
-Bot Zalo SHALL chỉ xử lý tin văn bản. Ảnh, sticker, tin thoại, file gửi cho bot 1:1 MUST nhận câu "chưa đọc được file, vui lòng gửi văn bản", không có `Task`. Tin Zalo đánh dấu "không hỗ trợ" MUST bị bỏ, không trả lời. Ký tự U+0000 trong văn bản và tên MUST bị bỏ, không làm tin lỗi.
+Bot Zalo SHALL chỉ xử lý tin văn bản. Ảnh, sticker, tin thoại, file gửi cho bot 1:1 MUST nhận câu "chưa đọc được file, vui lòng gửi văn bản", không có `Task`. Tin Zalo gửi dạng link (Zalo chỉ gửi link, bỏ chữ đi kèm) MUST nhận câu "Zalo chỉ gửi link, không gửi kèm lời nhắn. Vui lòng gõ yêu cầu thành một tin văn bản.", không có `Task`. Tin Zalo đánh dấu "không hỗ trợ" MUST bị bỏ, không trả lời. Ký tự U+0000 trong văn bản và tên MUST bị bỏ, không làm tin lỗi.
 
 #### Scenario: Gửi ảnh 1:1
 - **WHEN** người đã ghép gửi một ảnh cho bot Zalo
 - **THEN** bot trả câu chưa đọc được file và không có `Task`
+
+#### Scenario: Gửi tin có link
+- **WHEN** người đã ghép gửi bot Zalo tin "xem https://vnexpress.net giúp tôi" và Zalo chuyển tới webhook dạng tin link
+- **THEN** bot trả câu Zalo chỉ gửi link và không có `Task`
 
 #### Scenario: Tin không hỗ trợ
 - **WHEN** Zalo gửi tới webhook một tin loại "không hỗ trợ"
 - **THEN** webhook trả 200, không lưu tin, không `Task` và bot không trả lời
 
 ### Requirement: Người giao việc trên Zalo
-Tin 1:1 gửi bot Zalo SHALL chỉ tạo `Task` khi người gửi đã ghép tài khoản Zalo và có quyền giao việc cho worker như ở web chat. Người chưa ghép MUST nhận hướng dẫn ghép tài khoản như Telegram. Người đã ghép mà không có quyền MUST nhận câu "Bạn chưa được giao việc cho …", không có `Task`. Mỗi tin 1:1 của người chưa ghép MUST được tính vào số tin người lạ của worker cho bộ theo dõi, kể cả khi bot không trả lời vì giới hạn 30 giây.
+Tin 1:1 gửi bot Zalo SHALL chỉ tạo `Task` khi người gửi đã ghép tài khoản Zalo với chính bot đó và có quyền giao việc cho worker như ở web chat. Người chưa ghép MUST nhận hướng dẫn ghép tài khoản như Telegram. Người đã ghép mà không có quyền MUST nhận câu "Bạn chưa được giao việc cho …", không có `Task`. Mỗi tin 1:1 của người chưa ghép MUST được tính vào số tin người lạ của worker cho bộ theo dõi, kể cả khi bot không trả lời vì giới hạn 30 giây.
 
 #### Scenario: Người lạ được đếm
 - **WHEN** người chưa ghép Zalo nhắn bot Zalo của worker Chính thức 3 tin trong 10 giây
@@ -147,7 +155,7 @@ Tin yêu cầu duyệt gửi qua Zalo SHALL có mã việc, tóm tắt, hạn, c
 - **THEN** người quản lý nhận tin riêng từ bot có mã việc, tóm tắt, hạn, hai cách trả lời và link hộp duyệt
 
 ### Requirement: Duyệt bằng mã ngắn trên Zalo
-Người đã ghép Zalo nhắn riêng bot `2 <mã>` SHALL từ chối ngay, không bước xác nhận; `1 <mã>` MUST chỉ làm bot hỏi lại "Chắc chắn đồng ý? Việc này không lấy lại được." kèm mã xác nhận 3 số, và chỉ `1 <mã> <mã xác nhận>` đúng, còn hạn 5 phút mới đồng ý. Mã việc MUST chỉ tìm trong `Approval` đang chờ của worker sở hữu bot. Quyền duyệt MUST kiểm trong code lúc nhận lệnh; tin khớp mẫu lệnh MUST NOT tới mô hình. Câu kết quả MUST nêu mã và tóm tắt việc.
+Người đã ghép Zalo với bot của worker nhắn riêng bot đó `2 <mã>` SHALL từ chối ngay, không bước xác nhận; `1 <mã>` MUST chỉ làm bot hỏi lại "Chắc chắn đồng ý? Việc này không lấy lại được." kèm mã xác nhận 3 số, và chỉ `1 <mã> <mã xác nhận>` đúng, còn hạn 5 phút mới đồng ý. Mã việc MUST chỉ tìm trong `Approval` đang chờ của worker sở hữu bot. Quyền duyệt MUST kiểm trong code lúc nhận lệnh; tin khớp mẫu lệnh MUST NOT tới mô hình. Câu kết quả MUST nêu mã và tóm tắt việc.
 
 #### Scenario: Đồng ý có xác nhận
 - **WHEN** người quản lý đã ghép Zalo nhắn `1 K7Q2` rồi nhắn đúng `1 K7Q2 <mã xác nhận>` bot vừa gửi
