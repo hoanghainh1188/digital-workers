@@ -1,6 +1,7 @@
 import { RISK_LEVELS, type RiskLevel } from '@dw/core/skills';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
+import { ReviewGateNotice, useReviewGate } from '@/components/reviews/review-gate-notice';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
@@ -33,6 +34,7 @@ export function ReviewDialog({
       ? `/api/skills/${skill.id}/versions/${review.number}/${review.kind}`
       : `/api/skills/${skill.id}/${review.kind}`;
   const mutation = useSkillMutation<unknown>(path);
+  const gate = useReviewGate();
   const [risk, setRisk] = useState<RiskLevel>(
     review.kind === 'approve' ? (review.hasScripts ? 'high' : review.proposed) : 'low',
   );
@@ -57,7 +59,13 @@ export function ReviewDialog({
           : review.kind === 'rollback'
             ? { versionNumber: review.number }
             : undefined;
-    mutation.mutate(body, { onSuccess: onDone });
+    // Approving a version may wait for review (202) or need a full one (409, design D6).
+    mutation.mutate(body, {
+      onSuccess: (result) => {
+        if (!gate.check(result)) onDone();
+      },
+      onError: (error) => gate.check(error),
+    });
   }
 
   const title =
@@ -86,7 +94,7 @@ export function ReviewDialog({
             <Button
               type="button"
               variant={review.kind === 'reject' || review.kind === 'archive' ? 'danger' : 'default'}
-              disabled={mutation.isPending}
+              disabled={mutation.isPending || gate.gate !== null}
               onClick={submit}
             >
               {action}
@@ -159,6 +167,8 @@ export function ReviewDialog({
             ))}
           </ul>
         </Callout>
+      ) : gate.gate ? (
+        <ReviewGateNotice gate={gate.gate} />
       ) : mutation.error ? (
         <Callout tone="danger" role="alert">
           {apiErrorMessage(mutation.error)}
