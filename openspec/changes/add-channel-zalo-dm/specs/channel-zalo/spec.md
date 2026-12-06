@@ -155,7 +155,7 @@ Tin yêu cầu duyệt gửi qua Zalo SHALL có mã việc, tóm tắt, hạn, c
 - **THEN** người quản lý nhận tin riêng từ bot có mã việc, tóm tắt, hạn, hai cách trả lời và link hộp duyệt
 
 ### Requirement: Duyệt bằng mã ngắn trên Zalo
-Người đã ghép Zalo với bot của worker nhắn riêng bot đó `2 <mã>` SHALL từ chối ngay, không bước xác nhận; `1 <mã>` MUST chỉ làm bot hỏi lại "Chắc chắn đồng ý? Việc này không lấy lại được." kèm mã xác nhận 3 số, và chỉ `1 <mã> <mã xác nhận>` đúng, còn hạn 5 phút mới đồng ý. Mã việc MUST chỉ tìm trong `Approval` đang chờ của worker sở hữu bot. Quyền duyệt MUST kiểm trong code lúc nhận lệnh; tin khớp mẫu lệnh MUST NOT tới mô hình. Câu kết quả MUST nêu mã và tóm tắt việc.
+Người đã ghép Zalo với bot của worker nhắn riêng bot đó `2 <mã>` SHALL từ chối ngay, không bước xác nhận; `1 <mã>` MUST chỉ làm bot hỏi lại "Chắc chắn đồng ý? Việc này không lấy lại được." kèm mã xác nhận 3 số, và chỉ `1 <mã> <mã xác nhận>` đúng, còn hạn 5–10 phút mới đồng ý. Mã việc MUST chỉ tìm trong `Approval` đang chờ của worker sở hữu bot. Quyền duyệt MUST kiểm trong code lúc nhận lệnh; tin khớp mẫu lệnh MUST NOT tới mô hình. Câu kết quả MUST nêu mã và tóm tắt việc.
 
 #### Scenario: Đồng ý có xác nhận
 - **WHEN** người quản lý đã ghép Zalo nhắn `1 K7Q2` rồi nhắn đúng `1 K7Q2 <mã xác nhận>` bot vừa gửi

@@ -273,6 +273,18 @@ describe('runner on Zalo (change add-channel-zalo-dm group 2)', () => {
     expect(rt.fake.calls).toHaveLength(1);
   });
 
+  it('token_revoked / zalo_quota_exhausted jobs sent by the api → the e-mails, quota once a month', async () => {
+    const s = await setUp(db.app, fake, 'zl-api-alerts');
+    const ids = { companyId: s.tenant.companyId, workerChannelId: s.channelId };
+    await jobs.handle({ kind: 'token_revoked', ...ids });
+    expect(newEmails()).toHaveLength(1);
+    expect(newEmails()[0]?.subject).toMatch(/^Bot Zalo của .+ ngừng hoạt động/);
+    await jobs.handle({ kind: 'zalo_quota_exhausted', ...ids });
+    await jobs.handle({ kind: 'zalo_quota_exhausted', ...ids });
+    expect(newEmails()).toHaveLength(2);
+    expect(newEmails()[1]?.subject).toContain('đã hết lượt gửi tin tháng này');
+  });
+
   it('channel jobs reach Zalo: link instructions and stored fixed replies', async () => {
     const s = await setUp(db.app, fake, 'zl-jobs');
     const codeId = randomUUID();

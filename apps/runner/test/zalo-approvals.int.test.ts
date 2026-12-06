@@ -363,4 +363,23 @@ describe('approval requests on Zalo (add-channel-zalo-dm 5.2)', () => {
     expect(String(edit?.payload.text)).toBe(`Đã từ chối · ${approval.code}`);
     expect(edit?.payload.reply_markup).toEqual({ inline_keyboard: [] });
   });
+
+  it('the link is gone before the 24-hour reminder → the reminder goes by e-mail and says so', async () => {
+    const w = await world('zalo-unlinked-remind');
+    const { botId } = await bot(w, 'zalo');
+    await link(w, 'zalo', 'zu-lan-7', botId);
+    const rt = runtime();
+    const approval = await ask(rt, w);
+    expect(zf.callsOf('sendMessage')).toHaveLength(1);
+    await rows(app, w.tenant.companyId, 'delete from channel_identities where member_id = $1', [
+      w.managerId,
+    ]);
+    await remindNow(rt, approval.id);
+    expect(zf.callsOf('sendMessage')).toHaveLength(1);
+    expect(rt.sentEmails).toHaveLength(1);
+    expect((await notices(w)).map((n) => `${n.kind}:${n.via}`)).toEqual([
+      'notify:zalo',
+      'remind:email',
+    ]);
+  });
 });

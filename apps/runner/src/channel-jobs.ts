@@ -334,7 +334,7 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
     if (expired.length > 0) await leave(job.companyId, job.groupId);
   }
 
-  return {
+  const handlers: ChannelJobHandlers = {
     handle: async (job) => {
       switch (job.kind) {
         case 'link_instructions':
@@ -361,6 +361,10 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
           if (purged > 0) deps.logger.warn({ purged }, 'approval content emptied after 90 days');
           return;
         }
+        case 'token_revoked':
+          return handlers.tokenRevoked(job.companyId, job.workerChannelId);
+        case 'zalo_quota_exhausted':
+          return handlers.zaloQuotaExhausted(job.companyId, job.workerChannelId);
       }
     },
     deliver: async (job) => {
@@ -424,4 +428,5 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
       );
     },
   };
+  return handlers;
 }

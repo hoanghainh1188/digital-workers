@@ -316,7 +316,6 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         return;
       }
       // 403 (never wrote to the bot, blocked it) or any failure: email instead (design D8).
-      await inCompany(approval.companyId, (tx) => updateNotice(tx, noticeId, { via: 'email' }));
     }
     if (via === 'zalo' && zalo?.sendApproval && ctx.plan.zaloChannel && ctx.zaloUser) {
       const sent = await zalo.sendApproval(
@@ -339,6 +338,10 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         return;
       }
       // 410 / 422 / quota / any failure: email instead, and the reminder follows (D8).
+    }
+    // Not sent on the chat app — refused, or (a reminder) the bot or the link is gone since:
+    // the notice says what was really used (PR #95 review).
+    if (via === 'telegram' || via === 'zalo') {
       await inCompany(approval.companyId, (tx) => updateNotice(tx, noticeId, { via: 'email' }));
     }
     const to = ctx.plan.emails[memberId];

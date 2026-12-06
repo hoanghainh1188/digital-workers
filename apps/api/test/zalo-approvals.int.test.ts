@@ -341,6 +341,28 @@ describe('approval commands on Zalo (add-channel-zalo-dm 5.3)', () => {
     expect(await statusOf(a, approval.id)).toBe('pending');
   });
 
+  it('the answer to a command finds the token revoked → channel error, one token_revoked job for the runner', async () => {
+    const bot = await connect(a, a.manager.memberId);
+    await link(a, bot, a.manager.memberId, 531);
+    const approval = await pending(a, bot.workerId);
+    t.channelQueue.jobs.length = 0;
+    fake.revoke(bot.token);
+    await say(bot, 531, `2 ${approval.code}`);
+    // The decision itself is committed before the answer is sent.
+    expect(await statusOf(a, approval.id)).toBe('rejected');
+    const [row] = await sqlIn(
+      harness,
+      a.companyId,
+      'select status from worker_channels where id = $1',
+      [bot.channelId],
+    );
+    expect(row?.status).toBe('error');
+    await say(bot, 531, `2 ${approval.code}`);
+    expect(t.channelQueue.jobs.filter((job) => job.kind === 'token_revoked')).toEqual([
+      { kind: 'token_revoked', companyId: a.companyId, workerChannelId: bot.channelId },
+    ]);
+  });
+
   it('a Nhân viên who is not an approver: no right, an AuditEvent, still waiting', async () => {
     const bot = await connect(a, a.manager.memberId);
     await link(a, bot, a.member.memberId, 504);

@@ -128,6 +128,12 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
     ((provider, apiKey): Promise<KeyCheck> => verifyProviderKey(provider, apiKey));
 
   const zaloConfirmKey = deriveZaloConfirmKey(config.ENCRYPTION_KEY);
+  // A send from the api (a fixed reply, an approval command's answer) can be the first to see
+  // a revoked token or the Zalo quota: the runner sends the e-mail (PR #95 review).
+  const channelAlert =
+    (kind: 'token_revoked' | 'zalo_quota_exhausted') =>
+    (companyId: string, workerChannelId: string) =>
+      options.channelQueue.send({ kind, companyId, workerChannelId }).catch(onQueueError);
   const channelWebhook = {
     database,
     window: DEFAULT_COALESCE_WINDOW,
@@ -145,6 +151,7 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
       secrets,
       apiRoot: options.channels?.telegramApiRoot ?? 'https://api.telegram.org',
       logger: options.logger,
+      onTokenRevoked: channelAlert('token_revoked'),
     }),
   };
 
@@ -213,6 +220,8 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
           secrets,
           apiBase: options.channels?.zaloApiBase,
           logger: options.logger,
+          onTokenRevoked: channelAlert('token_revoked'),
+          onQuotaExhausted: channelAlert('zalo_quota_exhausted'),
         }),
         zaloResendReplies: createReplyThrottle(60_000),
         zaloCommand: (tx, channel, input) =>

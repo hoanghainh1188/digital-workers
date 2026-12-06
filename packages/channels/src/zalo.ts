@@ -210,12 +210,9 @@ export function createZaloChannel(options: ZaloChannelOptions): ZaloChannel {
     text: string,
     what: string,
   ): Promise<ZaloSendOutcome> {
-    const outcome = await deliver(
-      companyId,
-      channelId,
-      chatId,
-      text.slice(0, ZALO_MAX_TEXT_LENGTH),
-    );
+    // One message: the first part, cut where splitText cuts (never inside an emoji).
+    const first = splitText(text, ZALO_MAX_TEXT_LENGTH)[0] ?? '';
+    const outcome = await deliver(companyId, channelId, chatId, first);
     if (outcome.kind === 'failed') {
       options.logger.warn({ companyId, workerChannelId: channelId, error: outcome.error }, what);
       return { kind: 'failed', error: outcome.error };

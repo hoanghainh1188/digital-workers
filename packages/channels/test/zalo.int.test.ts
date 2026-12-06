@@ -176,6 +176,20 @@ describe('Zalo channel adapter (design D5, D10)', () => {
     expect(sent.some((part) => part.includes('é'))).toBe(true);
   });
 
+  it('a fixed notice over 2,000 characters is cut where splitText cuts, never inside an emoji', async () => {
+    const text = `${'a'.repeat(1999)}👍🏽 và thêm chữ`;
+    await channel.sendNotice({
+      companyId: tenant.companyId,
+      workerChannelId: bot.channelId,
+      chatId: CHAT,
+      text,
+    });
+    const [sent] = fake.callsOf('sendMessage').map((call) => String(call.payload.text));
+    expect(sent?.length).toBeLessThanOrEqual(2000);
+    expect(sent).not.toMatch(/[\uD800-\uDBFF]$/);
+    expect(text.startsWith(sent ?? '?')).toBe(true);
+  });
+
   it('502 fails after exactly one call', async () => {
     fake.failNext('sendMessage', { errorCode: 502 });
     expect((await answer('Chào anh')).delivered).toBe(false);
