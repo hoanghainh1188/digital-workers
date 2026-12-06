@@ -86,6 +86,8 @@ Tin link — người dùng gõ "xem https://vnexpress.net nhe", Zalo chỉ gử
 {"event_name":"message.link.received","message":{"date":1796561367497,"chat":{"chat_type":"PRIVATE","id":"<USER_ID_1>"},"link_url":"https://vnexpress.net/","description":"…","message_id":"<MSG_ID>","message_type":"CHAT_LINK","from":{"id":"<USER_ID_1>","is_bot":false,"display_name":"<NAME>"},"title":"…","thumbnail_url":"<URL>"}}
 ```
 
+Link không có `https://` (task 3.3, thử 2026-12-07 với bot thật qua bản chạy local): cả "Xem giúp vnexpress.net rồi tóm tắt" và "vnexpress.net" đều đến dưới dạng tin link (`message.link.received`). Zalo tự nhận ra tên miền, nên chữ đi kèm cũng mất. Mỗi tin nhận đúng câu "Zalo không gửi kèm lời nhắn khi tin có link…" và không tạo `Task`.
+
 Tin ra (`sendMessage` không có `parse_mode`):
 
 | Thử | Kết quả |

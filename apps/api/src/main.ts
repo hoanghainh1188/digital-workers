@@ -32,7 +32,11 @@ const platform = createPlatform({
   channelQueue: queue.channels,
   approvalQueue: queue.approvals,
   demoActions: config.DEMO_ACTIONS,
-  channels: { publicBaseUrl: config.PUBLIC_BASE_URL, telegramApiRoot: config.TELEGRAM_API_ROOT },
+  channels: {
+    publicBaseUrl: config.PUBLIC_BASE_URL,
+    telegramApiRoot: config.TELEGRAM_API_ROOT,
+    zaloApiBase: config.ZALO_API_BASE,
+  },
 });
 // Runner → api events for web chat (design D3): one dedicated LISTEN connection.
 const listener = startChatListener({

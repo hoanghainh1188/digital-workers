@@ -1,9 +1,8 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { tokenAad } from '@dw/channels';
 import type { SecretBox } from '@dw/crypto';
 import {
   type CompanyTx,
-  chatGroups,
   type Database,
   isUniqueViolation,
   recordAudit,
@@ -11,19 +10,18 @@ import {
   workerChannels,
   workers,
 } from '@dw/db';
-import { and, eq, inArray, ne, sql } from '@dw/db/drizzle';
-import { Api, GrammyError } from 'grammy';
+import { and, eq, ne, sql } from '@dw/db/drizzle';
+import { type BotProvider, telegramBotProvider } from './bot-providers.ts';
 
 /**
- * A worker's own Telegram bot (change add-channel-telegram design D3). Owner / Admin paste a
- * token; it is checked with getMe, sealed, and the webhook is set with a fresh secret whose
- * hash is the only thing stored. Errors never carry the token or the secret (GrammyError's
- * payload holds them), so only codes leave this module.
+ * A worker's own chat-app bot (change add-channel-telegram design D3; Zalo: change
+ * add-channel-zalo-dm D6). Owner / Admin paste a token; it is checked with the app, sealed,
+ * and the webhook is set with a fresh secret whose hash is the only thing stored. The app
+ * calls differ per kind and live in a `BotProvider`; this flow is shared. Errors never carry
+ * the token or the secret, so only codes leave this module.
  */
 
-export const TELEGRAM_TOKEN = /^\d{5,16}:[A-Za-z0-9_-]{30,64}$/;
-const GET_ME_TIMEOUT_SECONDS = 10;
-const ALLOWED_UPDATES = ['message', 'my_chat_member'] as const;
+export { TELEGRAM_TOKEN, ZALO_TOKEN } from './bot-providers.ts';
 
 export interface BotDeps {
   readonly database: Pick<Database, 'db'>;
@@ -34,7 +32,7 @@ export interface BotDeps {
 }
 
 export interface BotView {
-  readonly kind: 'telegram';
+  readonly kind: 'telegram' | 'zalo';
   readonly status: 'pending' | 'active' | 'error' | 'disconnected';
   readonly botName: string;
   readonly botUsername: string;
@@ -43,6 +41,8 @@ export interface BotView {
   /** Privacy mode still on: the bot will not see @mentions in groups (0.2 #151). */
   readonly privacyWarning: boolean;
   readonly connectedAt: string | null;
+  /** Zalo stored the webhook but could not reach it (D6); absent otherwise. */
+  readonly warning?: 'webhook_unverified';
 }
 
 export type BotFailure =
@@ -52,14 +52,16 @@ export type BotFailure =
       readonly status: 409;
       readonly code: 'WORKER_OFFBOARDED' | 'CHANNEL_EXISTS' | 'BOT_IN_USE' | 'NO_CHANNEL';
     }
-  | { readonly status: 502; readonly code: 'TELEGRAM_UNAVAILABLE' }
+  | { readonly status: 500; readonly code: 'PUBLIC_URL_NOT_HTTPS' }
+  | { readonly status: 502; readonly code: 'TELEGRAM_UNAVAILABLE' | 'ZALO_UNAVAILABLE' }
   | { readonly status: 503; readonly code: 'PUBLIC_URL_NOT_CONFIGURED' };
 
 export type BotResult<T> =
   | { readonly ok: true; readonly value: T }
   | ({ readonly ok: false } & BotFailure);
 
-const fail = (failure: BotFailure): BotResult<never> => ({ ok: false, ...failure });
+export const failBot = (failure: BotFailure): BotResult<never> => ({ ok: false, ...failure });
+const fail = failBot;
 
 interface Actor {
   readonly companyId: string;
@@ -68,74 +70,62 @@ interface Actor {
 
 const hash = (secret: string) => createHash('sha256').update(secret).digest();
 
-export function webhookUrl(publicBaseUrl: string, channelId: string): string {
-  return `${publicBaseUrl.replace(/\/+$/, '')}/webhooks/telegram/${channelId}`;
+export function webhookUrl(
+  publicBaseUrl: string,
+  channelId: string,
+  kind: 'telegram' | 'zalo' = 'telegram',
+): string {
+  return `${publicBaseUrl.replace(/\/+$/, '')}/webhooks/${kind}/${channelId}`;
 }
 
-function toView(row: typeof workerChannels.$inferSelect): BotView {
+function toView(row: typeof workerChannels.$inferSelect, verified = true): BotView {
   return {
-    kind: 'telegram',
+    kind: row.kind === 'zalo' ? 'zalo' : 'telegram',
     status: row.status,
     botName: row.botName,
     botUsername: row.botUsername,
     tokenConfigured: row.tokenCiphertext !== null,
     canReadAllGroupMessages: row.canReadAllGroupMessages,
-    privacyWarning: !row.canReadAllGroupMessages,
+    privacyWarning: row.kind === 'telegram' && !row.canReadAllGroupMessages,
     connectedAt: row.connectedAt?.toISOString() ?? null,
+    ...(verified ? {} : { warning: 'webhook_unverified' as const }),
   };
 }
 
-async function currentChannel(tx: CompanyTx, workerId: string) {
+async function currentChannel(tx: CompanyTx, workerId: string, kind: BotProvider['kind']) {
   const [row] = await tx
     .select()
     .from(workerChannels)
     .where(
       and(
         eq(workerChannels.workerId, workerId),
-        eq(workerChannels.kind, 'telegram'),
+        eq(workerChannels.kind, kind),
         ne(workerChannels.status, 'disconnected'),
       ),
     );
   return row ?? null;
 }
 
-/** getMe → the bot, or the reason it cannot be used. */
-type BotInfo = Awaited<ReturnType<Api['getMe']>> & { readonly username: string };
-
-async function checkToken(api: Api): Promise<BotResult<BotInfo>> {
-  try {
-    const me = await api.getMe();
-    // Every bot has a username; without one it cannot be mentioned (D6).
-    if (!me.is_bot || !me.username) return fail({ status: 400, code: 'NOT_A_BOT' });
-    return { ok: true, value: { ...me, username: me.username } };
-  } catch (error) {
-    if (error instanceof GrammyError && (error.error_code === 401 || error.error_code === 404)) {
-      return fail({ status: 400, code: 'TOKEN_INVALID' });
-    }
-    return fail({ status: 502, code: 'TELEGRAM_UNAVAILABLE' });
+/** The webhook URL for a new or checked channel, or why it cannot be set. */
+function targetUrl(
+  deps: Pick<BotDeps, 'publicBaseUrl'>,
+  provider: BotProvider,
+  channelId: string,
+): BotResult<string> {
+  if (!deps.publicBaseUrl) return fail({ status: 503, code: 'PUBLIC_URL_NOT_CONFIGURED' });
+  const url = webhookUrl(deps.publicBaseUrl, channelId, provider.kind);
+  // Zalo accepts http:// and overwrites the running webhook with it (zalo-probe E).
+  if (provider.requireHttps && !url.startsWith('https://')) {
+    return fail({ status: 500, code: 'PUBLIC_URL_NOT_HTTPS' });
   }
-}
-
-/** Sets the webhook with a new secret; returns the secret's hash, or null if Telegram failed. */
-async function setWebhook(api: Api, url: string): Promise<Buffer | null> {
-  const secret = randomBytes(32).toString('base64url');
-  try {
-    await api.setWebhook(url, {
-      secret_token: secret,
-      allowed_updates: [...ALLOWED_UPDATES],
-      drop_pending_updates: true,
-      max_connections: 10,
-    });
-    return hash(secret);
-  } catch {
-    return null;
-  }
+  return { ok: true, value: url };
 }
 
 export async function viewBot(
   deps: Pick<BotDeps, 'database'>,
   actor: Actor,
   workerId: string,
+  kind: BotProvider['kind'] = 'telegram',
 ): Promise<BotResult<BotView | null>> {
   return withCompany(deps.database, actor.companyId, async (tx) => {
     const [worker] = await tx
@@ -143,7 +133,7 @@ export async function viewBot(
       .from(workers)
       .where(eq(workers.id, workerId));
     if (!worker) return fail({ status: 404, code: 'NOT_FOUND' });
-    const row = await currentChannel(tx, workerId);
+    const row = await currentChannel(tx, workerId, kind);
     return { ok: true, value: row ? toView(row) : null };
   });
 }
@@ -153,6 +143,7 @@ export async function connectBot(
   actor: Actor,
   workerId: string,
   token: string,
+  provider: BotProvider = telegramBotProvider(deps.apiRoot),
 ): Promise<BotResult<BotView>> {
   const precheck = await withCompany(deps.database, actor.companyId, async (tx) => {
     const [worker] = await tx
@@ -161,32 +152,36 @@ export async function connectBot(
       .where(eq(workers.id, workerId));
     if (!worker) return fail({ status: 404, code: 'NOT_FOUND' });
     if (worker.status === 'offboarded') return fail({ status: 409, code: 'WORKER_OFFBOARDED' });
-    if (await currentChannel(tx, workerId)) return fail({ status: 409, code: 'CHANNEL_EXISTS' });
+    if (await currentChannel(tx, workerId, provider.kind)) {
+      return fail({ status: 409, code: 'CHANNEL_EXISTS' });
+    }
     return { ok: true, value: null } as const;
   });
   if (!precheck.ok) return precheck;
-  if (!deps.publicBaseUrl) return fail({ status: 503, code: 'PUBLIC_URL_NOT_CONFIGURED' });
+  const channelId = randomUUID();
+  const url = targetUrl(deps, provider, channelId);
+  if (!url.ok) return url;
 
-  const api = new Api(token, { apiRoot: deps.apiRoot, timeoutSeconds: GET_ME_TIMEOUT_SECONDS });
-  const me = await checkToken(api);
+  const me = await provider.getMe(token);
   if (!me.ok) return me;
 
-  // Reserve the bot first: the system-wide unique index decides who gets it.
-  const channelId = randomUUID();
+  // Reserve the bot first: the system-wide unique index decides who gets it. The secret's
+  // hash is stored now, so the app's own test call during setWebhook already passes (D6).
+  const secret = provider.newSecret();
   const reserved = await withCompany(deps.database, actor.companyId, async (tx) => {
     try {
       await tx.insert(workerChannels).values({
         id: channelId,
         companyId: actor.companyId,
         workerId,
-        kind: 'telegram',
+        kind: provider.kind,
         status: 'pending',
-        botExternalId: String(me.value.id),
+        botExternalId: me.value.externalId,
         botUsername: me.value.username,
-        botName: me.value.first_name,
+        botName: me.value.name,
         tokenCiphertext: deps.secrets.seal(token, tokenAad(channelId)),
-        webhookSecretHash: Buffer.alloc(32),
-        canReadAllGroupMessages: me.value.can_read_all_group_messages,
+        webhookSecretHash: hash(secret),
+        canReadAllGroupMessages: me.value.canReadAllGroupMessages,
         connectedByMemberId: actor.memberId,
       });
       return { ok: true, value: null } as const;
@@ -202,9 +197,9 @@ export async function connectBot(
   });
   if (!reserved.ok) return reserved;
 
-  const secretHash = await setWebhook(api, webhookUrl(deps.publicBaseUrl, channelId));
+  const set = await provider.setWebhook(token, url.value, secret);
   return withCompany(deps.database, actor.companyId, async (tx) => {
-    if (!secretHash) {
+    if (!set) {
       // dw_app cannot delete channels: release the bot by disconnecting the reservation.
       await tx
         .update(workerChannels)
@@ -215,16 +210,11 @@ export async function connectBot(
           updatedAt: sql`now()`,
         })
         .where(eq(workerChannels.id, channelId));
-      return fail({ status: 502, code: 'TELEGRAM_UNAVAILABLE' });
+      return fail({ status: 502, code: provider.unavailable });
     }
     const [row] = await tx
       .update(workerChannels)
-      .set({
-        status: 'active',
-        webhookSecretHash: secretHash,
-        connectedAt: sql`now()`,
-        updatedAt: sql`now()`,
-      })
+      .set({ status: 'active', connectedAt: sql`now()`, updatedAt: sql`now()` })
       .where(eq(workerChannels.id, channelId))
       .returning();
     await recordAudit(tx, {
@@ -232,18 +222,19 @@ export async function connectBot(
       action: 'channel.connected',
       targetType: 'worker',
       targetId: workerId,
-      fields: ['telegram'],
+      fields: [provider.kind],
     });
     if (!row) throw new Error('reserved channel vanished');
-    return { ok: true, value: toView(row) };
+    return { ok: true, value: toView(row, set.verified) };
   });
 }
 
-/** getMe + getWebhookInfo: fixes the webhook URL, refreshes name and privacy flag (D3). */
+/** Checks the token, fixes the webhook URL, refreshes the bot's name (D3, D6). */
 export async function checkBot(
   deps: BotDeps,
   actor: Actor,
   workerId: string,
+  provider: BotProvider = telegramBotProvider(deps.apiRoot),
 ): Promise<BotResult<BotView>> {
   const found = await withCompany(deps.database, actor.companyId, async (tx) => {
     const [worker] = await tx
@@ -251,16 +242,13 @@ export async function checkBot(
       .from(workers)
       .where(eq(workers.id, workerId));
     if (!worker) return null;
-    return { row: await currentChannel(tx, workerId) };
+    return { row: await currentChannel(tx, workerId, provider.kind) };
   });
   if (!found) return fail({ status: 404, code: 'NOT_FOUND' });
   const row = found.row;
   if (!row?.tokenCiphertext) return fail({ status: 409, code: 'NO_CHANNEL' });
-  const api = new Api(deps.secrets.open(row.tokenCiphertext, tokenAad(row.id)), {
-    apiRoot: deps.apiRoot,
-    timeoutSeconds: GET_ME_TIMEOUT_SECONDS,
-  });
-  const me = await checkToken(api);
+  const token = deps.secrets.open(row.tokenCiphertext, tokenAad(row.id));
+  const me = await provider.getMe(token);
   if (!me.ok && me.code === 'TOKEN_INVALID') {
     const updated = await withCompany(deps.database, actor.companyId, (tx) =>
       tx
@@ -276,14 +264,26 @@ export async function checkBot(
   if (!me.ok) return me;
 
   let secretHash: Buffer | null = null;
+  let verified = true;
   if (deps.publicBaseUrl) {
-    const wanted = webhookUrl(deps.publicBaseUrl, row.id);
-    const info = await api.getWebhookInfo().catch(() => null);
-    if (info === null) return fail({ status: 502, code: 'TELEGRAM_UNAVAILABLE' });
+    const wanted = targetUrl(deps, provider, row.id);
+    if (!wanted.ok) return wanted;
+    const current = await provider.webhookUrl(token);
+    if (current === null) return fail({ status: 502, code: provider.unavailable });
     // The secret is not stored, so a lost webhook is set again with a new one.
-    if (info.url !== wanted) {
-      secretHash = await setWebhook(api, wanted);
-      if (!secretHash) return fail({ status: 502, code: 'TELEGRAM_UNAVAILABLE' });
+    if (current !== wanted.value) {
+      const secret = provider.newSecret();
+      // Stored before the set, so the app's test call with the new secret passes.
+      await withCompany(deps.database, actor.companyId, (tx) =>
+        tx
+          .update(workerChannels)
+          .set({ webhookSecretHash: hash(secret), updatedAt: sql`now()` })
+          .where(eq(workerChannels.id, row.id)),
+      );
+      const set = await provider.setWebhook(token, wanted.value, secret);
+      if (!set) return fail({ status: 502, code: provider.unavailable });
+      secretHash = hash(secret);
+      verified = set.verified;
     }
   }
   const [updated] = await withCompany(deps.database, actor.companyId, (tx) =>
@@ -291,9 +291,9 @@ export async function checkBot(
       .update(workerChannels)
       .set({
         status: 'active',
-        botName: me.value.first_name,
+        botName: me.value.name,
         botUsername: me.value.username,
-        canReadAllGroupMessages: me.value.can_read_all_group_messages,
+        canReadAllGroupMessages: me.value.canReadAllGroupMessages,
         // A token that works again may alert again later.
         errorNotifiedAt: null,
         ...(secretHash ? { webhookSecretHash: secretHash } : {}),
@@ -303,17 +303,18 @@ export async function checkBot(
       .returning(),
   );
   if (!updated) return fail({ status: 404, code: 'NOT_FOUND' });
-  return { ok: true, value: toView(updated) };
+  return { ok: true, value: toView(updated, verified) };
 }
 
 /**
- * Deletes the webhook (a Telegram error does not stop it), erases the token, marks the
- * channel disconnected and its groups left (spec "Gỡ bot").
+ * Deletes the webhook (an app error does not stop it), erases the token and marks the
+ * channel disconnected (spec "Gỡ bot"); Telegram also leaves its groups.
  */
 export async function disconnectBot(
   deps: Pick<BotDeps, 'database' | 'secrets' | 'apiRoot'>,
   actor: Actor,
   workerId: string,
+  provider: BotProvider = telegramBotProvider(deps.apiRoot),
 ): Promise<BotResult<null>> {
   const found = await withCompany(deps.database, actor.companyId, async (tx) => {
     const [worker] = await tx
@@ -321,29 +322,15 @@ export async function disconnectBot(
       .from(workers)
       .where(eq(workers.id, workerId));
     if (!worker) return null;
-    return { row: await currentChannel(tx, workerId) };
+    return { row: await currentChannel(tx, workerId, provider.kind) };
   });
   if (!found) return fail({ status: 404, code: 'NOT_FOUND' });
   const row = found.row;
   if (!row) return fail({ status: 409, code: 'NO_CHANNEL' });
   if (row.tokenCiphertext) {
     const token = deps.secrets.open(row.tokenCiphertext, tokenAad(row.id));
-    const api = new Api(token, { apiRoot: deps.apiRoot, timeoutSeconds: GET_ME_TIMEOUT_SECONDS });
-    // Leave the groups now: once the token is erased the bot could never leave, and a later
-    // owner of the same bot would be told about these groups (security review).
-    const groups = await withCompany(deps.database, actor.companyId, (tx) =>
-      tx
-        .select({ chatId: chatGroups.externalChatId })
-        .from(chatGroups)
-        .where(
-          and(
-            eq(chatGroups.workerChannelId, row.id),
-            inArray(chatGroups.status, ['pending', 'registered']),
-          ),
-        ),
-    );
-    for (const group of groups) await api.leaveChat(group.chatId).catch(() => undefined);
-    await api.deleteWebhook({ drop_pending_updates: true }).catch(() => undefined);
+    await provider.beforeDisconnect?.(token, { database: deps.database, actor, channelId: row.id });
+    await provider.deleteWebhook(token);
   }
   await withCompany(deps.database, actor.companyId, async (tx) => {
     await tx
@@ -355,21 +342,13 @@ export async function disconnectBot(
         updatedAt: sql`now()`,
       })
       .where(eq(workerChannels.id, row.id));
-    await tx
-      .update(chatGroups)
-      .set({ status: 'left', leftReason: 'disconnected', updatedAt: sql`now()` })
-      .where(
-        and(
-          eq(chatGroups.workerChannelId, row.id),
-          inArray(chatGroups.status, ['pending', 'registered']),
-        ),
-      );
+    await provider.afterDisconnect?.(tx, row.id);
     await recordAudit(tx, {
       actorMemberId: actor.memberId,
       action: 'channel.disconnected',
       targetType: 'worker',
       targetId: workerId,
-      fields: ['telegram'],
+      fields: [provider.kind],
     });
   });
   return { ok: true, value: null };

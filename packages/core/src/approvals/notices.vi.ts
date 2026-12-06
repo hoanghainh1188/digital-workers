@@ -76,6 +76,42 @@ export const TELEGRAM_APPROVAL_TEXTS = {
   },
 } as const;
 
+/**
+ * Zalo request and command replies (change add-channel-zalo-dm D7): plain text, the person
+ * answers with the short code. The result names code and summary so a mistyped code shows.
+ */
+export const ZALO_APPROVAL_TEXTS = {
+  request: (input: {
+    code: string;
+    workerName: string;
+    label: string;
+    summary: string;
+    deadline: string;
+    url: string | null;
+    reminder: boolean;
+  }) =>
+    [
+      `${input.reminder ? 'Nhắc lại: c' : 'C'}ần anh/chị duyệt · ${input.code}`,
+      `${input.workerName} muốn ${input.label}: ${clip(input.summary)}`,
+      `Hạn: ${input.deadline}. Quá hạn việc tự hủy.`,
+      `Trả lời "1 ${input.code}" để đồng ý, "2 ${input.code}" để từ chối.`,
+      ...(input.url ? [`Xem đủ / sửa: ${input.url}`] : []),
+    ].join('\n'),
+  confirm: (code: string, confirm: string) =>
+    `Chắc chắn đồng ý ${code}? Việc này không lấy lại được. Trả lời "1 ${code} ${confirm}" trong 5 phút để gửi.`,
+  approved: (code: string, what: string) => `Đã đồng ý · ${code} — ${what}`,
+  partial: (code: string, what: string) =>
+    `Bạn đã đồng ý · ${code} — ${what}. Đang chờ người duyệt khác.`,
+  rejected: (code: string, what: string) => `Đã từ chối · ${code} — ${what}`,
+  /** "<worker> muốn <loại hành động>: <tóm tắt>" — the line of the request. */
+  what: (workerName: string, label: string, summary: string) =>
+    `${workerName} muốn ${label}: ${clip(summary)}`,
+  notFound: 'Không tìm thấy việc chờ duyệt với mã này.',
+  wrongConfirm: (code: string) =>
+    `Mã xác nhận không đúng hoặc đã hết hạn. Trả lời "1 ${code}" để lấy mã mới.`,
+  tooManyWrong: 'Bạn đã nhập sai quá nhiều lần, thử lại sau một giờ.',
+} as const;
+
 /** "16:02, 01/12" in Vietnam time (UTC+7, no daylight saving). */
 export function formatDeadline(at: Date): string {
   const local = new Date(at.getTime() + 7 * 60 * 60 * 1000);

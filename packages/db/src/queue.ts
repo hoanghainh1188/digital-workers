@@ -64,6 +64,14 @@ export const channelJobSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('group_expire'), companyId: uuid, groupId: uuid }),
   z.strictObject({ kind: z.literal('leave_group'), companyId: uuid, groupId: uuid }),
   z.strictObject({ kind: z.literal('cleanup') }),
+  /** A send from the api found the token revoked: the runner e-mails Owner / Admin (once). */
+  z.strictObject({ kind: z.literal('token_revoked'), companyId: uuid, workerChannelId: uuid }),
+  /** A Zalo send from the api hit the monthly quota: the runner claims the month and e-mails. */
+  z.strictObject({
+    kind: z.literal('zalo_quota_exhausted'),
+    companyId: uuid,
+    workerChannelId: uuid,
+  }),
 ]);
 export type ChannelJob = z.infer<typeof channelJobSchema>;
 export const deliverJobSchema = z.strictObject({

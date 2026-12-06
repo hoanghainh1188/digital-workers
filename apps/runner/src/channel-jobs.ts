@@ -1,4 +1,4 @@
-import { type TelegramChannel, tokenAad } from '@dw/channels';
+import { type TelegramChannel, tokenAad, vnMonthKey, type ZaloChannel } from '@dw/channels';
 import { CHANNEL_TEXTS, formatLinkCode, linkCodeFor, maskEmail } from '@dw/core';
 import type { SecretBox } from '@dw/crypto';
 import {
@@ -8,16 +8,24 @@ import {
   channelGroupAlerts,
   channelIdentities,
   channelLinkCodes,
+  chatConversations,
   chatGroups,
   type Database,
   memberProfiles,
+  taskMessages,
   withCompany,
   workerChannels,
   workers,
+  zaloQuotaNotices,
 } from '@dw/db';
 import { and, eq, gt, inArray, isNull, lt, sql } from '@dw/db/drizzle';
 import type { ChannelJob, DeliverJob } from '@dw/db/queue';
-import { botTokenRevokedTemplate, chatGroupsPendingTemplate, type Mailer } from '@dw/mail';
+import {
+  botTokenRevokedTemplate,
+  chatGroupsPendingTemplate,
+  type Mailer,
+  zaloQuotaExhaustedTemplate,
+} from '@dw/mail';
 import { Api, GrammyError } from 'grammy';
 
 /**
@@ -39,6 +47,8 @@ export interface ChannelJobLogger {
 export interface ChannelJobDeps {
   readonly database: Pick<Database, 'db' | 'pool'>;
   readonly telegram: TelegramChannel;
+  /** Change add-channel-zalo-dm: notices and stored sends of Zalo bots. */
+  readonly zalo?: ZaloChannel;
   readonly secrets: SecretBox;
   readonly mailer: Pick<Mailer, 'send'>;
   readonly webOrigin: string;
@@ -54,11 +64,14 @@ export interface ChannelJobHandlers {
   readonly deliver: (job: DeliverJob) => Promise<void>;
   /** Owner / Admin e-mail once per channel whose token stopped working. */
   readonly tokenRevoked: (companyId: string, workerChannelId: string) => Promise<void>;
+  /** Zalo 429: Owner / Admin e-mail once per bot and month (change add-channel-zalo-dm D10). */
+  readonly zaloQuotaExhausted: (companyId: string, workerChannelId: string) => Promise<void>;
 }
 
 async function channelInfo(tx: CompanyTx, channelId: string) {
   const [row] = await tx
     .select({
+      kind: workerChannels.kind,
       workerId: workerChannels.workerId,
       workerName: workers.name,
       botUsername: workerChannels.botUsername,
@@ -88,6 +101,40 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
       'channel email failed',
     );
 
+  /** A fixed reply through the channel's own bot (Telegram or Zalo). */
+  async function sendNotice(
+    kind: string,
+    notice: {
+      companyId: string;
+      workerChannelId: string;
+      chatId: string;
+      text: string;
+      replyToMessageId?: string;
+    },
+  ): Promise<void> {
+    if (kind === 'zalo') {
+      if (!deps.zalo) {
+        deps.logger.warn({ companyId: notice.companyId }, 'zalo channel not configured');
+        return;
+      }
+      await deps.zalo.sendNotice(notice);
+      return;
+    }
+    await deps.telegram.sendNotice(notice);
+  }
+
+  async function mailOwners(
+    companyId: string,
+    render: (recipient: { name: string }) => { subject: string; text: string; html: string },
+    recipients: ReadonlyArray<{ name: string; email: string }>,
+  ): Promise<void> {
+    for (const recipient of recipients) {
+      await deps.mailer
+        .send({ to: recipient.email, ...render(recipient) })
+        .catch(mailFailed(companyId));
+    }
+  }
+
   async function linkInstructions(job: Extract<ChannelJob, { kind: 'link_instructions' }>) {
     const found = await withCompany(deps.database, job.companyId, async (tx) => {
       const channel = await channelInfo(tx, job.workerChannelId);
@@ -108,7 +155,7 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
       return { channel, codeId: code?.id ?? null };
     });
     if (!found) return;
-    await deps.telegram.sendNotice({
+    await sendNotice(found.channel.kind, {
       companyId: job.companyId,
       workerChannelId: job.workerChannelId,
       chatId: job.chatId,
@@ -136,8 +183,10 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
 
   async function linkConfirmed(job: Extract<ChannelJob, { kind: 'link_confirmed' }>) {
     const found = await withCompany(deps.database, job.companyId, async (tx) => {
+      const channel = await channelInfo(tx, job.workerChannelId);
       const [row] = await tx
         .select({
+          kind: channelIdentities.kind,
           externalUserId: channelIdentities.externalUserId,
           name: memberProfiles.name,
           email: memberProfiles.email,
@@ -145,17 +194,18 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
         .from(channelIdentities)
         .innerJoin(memberProfiles, eq(memberProfiles.id, channelIdentities.memberId))
         .where(eq(channelIdentities.id, job.identityId));
-      return row ?? null;
+      return row && channel ? row : null;
     });
     // Unlinked again meanwhile: nothing to confirm.
     if (!found) return;
-    await deps.telegram.sendNotice({
+    await sendNotice(found.kind, {
       companyId: job.companyId,
       workerChannelId: job.workerChannelId,
       chatId: found.externalUserId,
       text: CHANNEL_TEXTS.linkConfirmed({
         memberName: found.name,
         maskedEmail: maskEmail(found.email),
+        app: found.kind === 'zalo' ? 'Zalo' : 'Telegram',
       }),
     });
   }
@@ -284,7 +334,7 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
     if (expired.length > 0) await leave(job.companyId, job.groupId);
   }
 
-  return {
+  const handlers: ChannelJobHandlers = {
     handle: async (job) => {
       switch (job.kind) {
         case 'link_instructions':
@@ -311,9 +361,26 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
           if (purged > 0) deps.logger.warn({ purged }, 'approval content emptied after 90 days');
           return;
         }
+        case 'token_revoked':
+          return handlers.tokenRevoked(job.companyId, job.workerChannelId);
+        case 'zalo_quota_exhausted':
+          return handlers.zaloQuotaExhausted(job.companyId, job.workerChannelId);
       }
     },
     deliver: async (job) => {
+      const [first] = await withCompany(deps.database, job.companyId, (tx) =>
+        tx
+          .select({ kind: chatConversations.kind })
+          .from(taskMessages)
+          .innerJoin(chatConversations, eq(chatConversations.id, taskMessages.conversationId))
+          .where(inArray(taskMessages.id, [...job.messageIds]))
+          .limit(1),
+      );
+      if (first?.kind === 'zalo') {
+        if (deps.zalo) await deps.zalo.deliverStored(job.companyId, job.messageIds);
+        else deps.logger.warn({ companyId: job.companyId }, 'zalo channel not configured');
+        return;
+      }
       await deps.telegram.deliverStored(job.companyId, job.messageIds);
     },
     tokenRevoked: async (companyId, workerChannelId) => {
@@ -321,19 +388,45 @@ export function createChannelJobHandlers(deps: ChannelJobDeps): ChannelJobHandle
         channel: await channelInfo(tx, workerChannelId),
         recipients: await ownersAndAdmins(tx),
       }));
-      if (!found.channel) return;
-      for (const recipient of found.recipients) {
-        await deps.mailer
-          .send({
-            to: recipient.email,
-            ...botTokenRevokedTemplate({
-              name: recipient.name,
-              workerName: found.channel.workerName,
-              url: `${deps.webOrigin}/workers/${found.channel.workerId}`,
-            }),
-          })
-          .catch(mailFailed(companyId));
-      }
+      const channel = found.channel;
+      if (!channel) return;
+      await mailOwners(
+        companyId,
+        (recipient) =>
+          botTokenRevokedTemplate({
+            name: recipient.name,
+            workerName: channel.workerName,
+            url: `${deps.webOrigin}/workers/${channel.workerId}`,
+            channel: channel.kind === 'zalo' ? 'zalo' : 'telegram',
+          }),
+        found.recipients,
+      );
+    },
+    zaloQuotaExhausted: async (companyId, workerChannelId) => {
+      // The notice row is claimed once a month; only the call that claims it sends e-mail.
+      const found = await withCompany(deps.database, companyId, async (tx) => {
+        const claimed = await tx
+          .insert(zaloQuotaNotices)
+          .values({ companyId, workerChannelId, monthKey: vnMonthKey(now()) })
+          .onConflictDoNothing()
+          .returning({ monthKey: zaloQuotaNotices.monthKey });
+        if (claimed.length === 0) return null;
+        const channel = await channelInfo(tx, workerChannelId);
+        return channel ? { channel, recipients: await ownersAndAdmins(tx) } : null;
+      });
+      if (!found) return;
+      const { channel } = found;
+      await mailOwners(
+        companyId,
+        (recipient) =>
+          zaloQuotaExhaustedTemplate({
+            name: recipient.name,
+            workerName: channel.workerName,
+            url: `${deps.webOrigin}/workers/${channel.workerId}`,
+          }),
+        found.recipients,
+      );
     },
   };
+  return handlers;
 }

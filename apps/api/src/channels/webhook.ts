@@ -186,13 +186,15 @@ export async function handleTelegramUpdate(
   return { status: 200, handled: outcome.handled };
 }
 
-interface Dispatched {
+export interface Dispatched {
   readonly handled: string;
   readonly budget: IntakeWorker | null;
   /** Throttle key of a fixed reply to an unlinked person sent by this update. */
   readonly throttled?: string;
   /** A button press: what to answer and which message to edit, after commit. */
   readonly callback?: CallbackEffect;
+  /** A Zalo approval command's answer, sent after commit and not stored (add-channel-zalo-dm D7). */
+  readonly zaloReply?: string;
 }
 
 /** Bot API calls of a button press, made only once the decision is committed. */
@@ -228,14 +230,14 @@ async function answerPress(
   }
 }
 
-const nowMs = (deps: Pick<WebhookDeps, 'now'>) => (deps.now?.() ?? new Date()).getTime();
+export const nowMs = (deps: Pick<WebhookDeps, 'now'>) => (deps.now?.() ?? new Date()).getTime();
 
 /** False when this person got a fixed reply from this bot too recently. */
-function mayReply(deps: WebhookDeps, key: string): boolean {
+export function mayReply(deps: WebhookDeps, key: string): boolean {
   return deps.linkReplies?.allowed(key, nowMs(deps)) ?? true;
 }
 
-const done = (handled: string): Dispatched => ({ handled, budget: null });
+export const done = (handled: string): Dispatched => ({ handled, budget: null });
 
 async function dispatch(
   deps: WebhookDeps,
@@ -312,7 +314,7 @@ async function directMessage(
     await bumpActivity(tx, channel.workerId, 'strangerMessages');
     const key = `${channel.id}:${update.sender.id}`;
     if (!mayReply(deps, key)) return done('link_throttled');
-    await sendLinkInstructions(deps, tx, channel, update);
+    await sendLinkInstructions(deps, tx, channel, 'telegram', update.sender, update.chat.id);
     return { handled: 'link_instructions', budget: null, throttled: key };
   }
   const conversationId = await directConversation(tx, channel, identity.memberId, update.chat.id);
@@ -320,23 +322,28 @@ async function directMessage(
     await storeNotice(deps, tx, channel.companyId, conversationId, CHANNEL_TEXTS.textOnly());
     return done('text_only');
   }
-  return receive(deps, tx, channel, update, {
+  return receive(deps, tx, channel, telegramText(update), {
     conversationId,
     memberId: identity.memberId,
     senderMemberId: undefined,
   });
 }
 
-async function sendLinkInstructions(
+/** A link code (reused while valid, at most LINK_CODES_PER_HOUR) and the instructions job. */
+export async function sendLinkInstructions(
   deps: WebhookDeps,
   tx: CompanyTx,
   channel: WebhookChannel,
-  update: MessageUpdate,
+  kind: 'telegram' | 'zalo',
+  sender: { readonly id: string; readonly displayName: string; readonly username?: string | null },
+  chatId: string,
 ): Promise<void> {
   const now = deps.now?.() ?? new Date();
+  // Zalo user ids differ per bot (D9): a Zalo code belongs to the bot that made it.
   const mine = and(
-    eq(channelLinkCodes.kind, 'telegram'),
-    eq(channelLinkCodes.externalUserId, update.sender.id),
+    eq(channelLinkCodes.kind, kind),
+    eq(channelLinkCodes.externalUserId, sender.id),
+    ...(kind === 'zalo' ? [eq(channelLinkCodes.workerChannelId, channel.id)] : []),
   );
   const [valid] = await tx
     .select({ id: channelLinkCodes.id })
@@ -356,10 +363,10 @@ async function sendLinkInstructions(
         id: codeId,
         companyId: channel.companyId,
         workerChannelId: channel.id,
-        kind: 'telegram',
-        externalUserId: update.sender.id,
-        displayName: update.sender.displayName,
-        username: update.sender.username,
+        kind,
+        externalUserId: sender.id,
+        displayName: sender.displayName,
+        username: sender.username ?? null,
         codeHash: linkCodeHash(linkCodeFor(deps.linkKey, codeId)),
         expiresAt: new Date(now.getTime() + LINK_CODE_TTL_MS),
       });
@@ -370,18 +377,19 @@ async function sendLinkInstructions(
       kind: 'link_instructions',
       companyId: channel.companyId,
       workerChannelId: channel.id,
-      chatId: update.chat.id,
+      chatId,
       codeId,
     },
     { tx },
   );
 }
 
-async function directConversation(
+export async function directConversation(
   tx: CompanyTx,
   channel: WebhookChannel,
   memberId: string,
   chatId: string,
+  kind: 'telegram' | 'zalo' = 'telegram',
 ): Promise<string> {
   const find = async () => {
     const [row] = await tx
@@ -391,7 +399,7 @@ async function directConversation(
         and(
           eq(chatConversations.workerId, channel.workerId),
           eq(chatConversations.memberId, memberId),
-          eq(chatConversations.kind, 'telegram'),
+          eq(chatConversations.kind, kind),
           eq(chatConversations.status, 'open'),
           isNull(chatConversations.chatGroupId),
         ),
@@ -413,14 +421,14 @@ async function directConversation(
       companyId: channel.companyId,
       workerId: channel.workerId,
       memberId,
-      kind: 'telegram',
+      kind,
       workerChannelId: channel.id,
       externalChatId: chatId,
     })
     .onConflictDoNothing()
     .returning({ id: chatConversations.id });
   const id = created?.id ?? (await find());
-  if (!id) throw new Error('telegram conversation vanished');
+  if (!id) throw new Error('direct conversation vanished');
   return id;
 }
 
@@ -566,7 +574,7 @@ async function groupMessage(
     await storeNotice(deps, tx, channel.companyId, conversationId, CHANNEL_TEXTS.textOnly());
     return done('text_only');
   }
-  return receive(deps, tx, channel, update, {
+  return receive(deps, tx, channel, telegramText(update), {
     conversationId,
     memberId: identity.memberId,
     senderMemberId: identity.memberId,
@@ -608,7 +616,14 @@ async function groupConversation(
 
 // ── Shared ───────────────────────────────────────────────────────────────────
 
-async function storeNotice(
+const telegramText = (update: MessageUpdate): ReceivedText => ({
+  text: update.text,
+  chatId: update.chat.id,
+  messageId: update.messageId,
+  source: 'telegram',
+});
+
+export async function storeNotice(
   deps: WebhookDeps,
   tx: CompanyTx,
   companyId: string,
@@ -627,11 +642,19 @@ async function storeNotice(
   await deps.channels.deliver({ companyId, messageIds: [message.id] }, { tx });
 }
 
-async function receive(
+/** What `receive` needs of an incoming chat-app message. */
+export interface ReceivedText {
+  readonly text: string;
+  readonly chatId: string;
+  readonly messageId: string;
+  readonly source: 'telegram' | 'zalo';
+}
+
+export async function receive(
   deps: WebhookDeps,
   tx: CompanyTx,
   channel: WebhookChannel,
-  update: MessageUpdate,
+  update: ReceivedText,
   where: {
     readonly conversationId: string;
     readonly memberId: string;
@@ -645,10 +668,10 @@ async function receive(
     conversationId: where.conversationId,
     text: update.text,
     clientMessageId: uuidV5(
-      `${channel.id}:${update.chat.id}:${update.messageId}`,
+      `${channel.id}:${update.chatId}:${update.messageId}`,
       CHANNEL_MESSAGE_NAMESPACE,
     ),
-    source: 'telegram',
+    source: update.source,
     channel: 'real',
     senderMemberId: where.senderMemberId,
     externalMessageId: update.messageId,

@@ -34,6 +34,7 @@ export const runnerConfigSchema = z
     WEB_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
     /** Sends worker answers through each worker's bot (change add-channel-telegram D1). */
     TELEGRAM_API_ROOT: envFields.telegramApiRoot,
+    ZALO_API_BASE: envFields.zaloApiBase,
     WORKER_MODEL: workerModel,
     RUNNER_CONCURRENCY: positiveInt(4, 64),
     TASK_MAX_STEPS: positiveInt(12, 100),

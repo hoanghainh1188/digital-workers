@@ -127,6 +127,13 @@
       "when": 1796468071359,
       "tag": "0017_review_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796567520729,
+      "tag": "0018_zalo_dm",
+      "breakpoints": true
     }
   ]
 }

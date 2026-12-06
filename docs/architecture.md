@@ -164,14 +164,20 @@ interface ChannelAdapter {
   - **Privacy mode** phải tắt để mention bằng chữ tới bot (#151) → bot nhận mọi tin nhóm; tin không gửi cho worker bị bỏ ngay, không lưu nội dung.
   - Gửi: mỗi phần lưu `delivery_status = pending` trước, rồi `delivered` / `failed` (#159); 429 thử lại ≤ 3 lần theo `retry_after`; lỗi hẳn không thử lại; mỗi lần gửi kiểm lại kênh còn `active` (#162). `pending` quá 10 phút → `failed`, không gửi lại.
   - Job chat-app mang **id, không mang nội dung**: mã ghép dựng lại bằng HMAC từ id dòng mã (`deriveLinkKey(ENCRYPTION_KEY)`); queue `channel.work` (thử lại) và `channel.deliver` (không thử lại).
-- **Zalo** (#014): client riêng gọi Zalo Bot Platform API bằng `fetch` (API kiểu Telegram: `sendMessage`, `sendPhoto`, `sendChatAction`, webhook). Kiểm tra header `X-Bot-Api-Secret-Token` bằng so sánh thời gian hằng. MVP chỉ 1:1. Không có nút → duyệt theo #021.
+- **Zalo** (#014, change 12 `add-channel-zalo-dm`): client riêng `packages/channels/zalo-client.ts` gọi Zalo Bot Platform API (`ZALO_API_BASE`) bằng `fetch` — `getMe`, `setWebhook`, `getWebhookInfo`, `deleteWebhook`, `sendMessage`, `sendChatAction`. Chỉ chat 1:1, chỉ văn bản; khả năng của kênh đều `false`, `maxTextLength` 2.000 (UTF-16).
+  - **Lỗi** đọc từ `error_code` trong phong bì (Zalo trả HTTP 200 cả khi lỗi, #258): 401 → token bị thu hồi (kênh `error`, email); 429 → hết lượt tháng (không thử lại, email tối đa 1 lần / tháng / bot qua `zalo_quota_notices`, kênh vẫn chạy); 410 / 422 → không nhắn được người đó. Chỉ lỗi kết nối chắc chắn chưa gửi (từ chối kết nối, không phân giải tên) mới thử lại ≤ 3 lần; đứt giữa chừng = `timeout`, không gửi lại để tránh trùng. Log chỉ có phương thức + mã lỗi, không token.
+  - **Gắn bot** dùng chung luồng với Telegram (`apps/api/src/channels/bots.ts` + `BotProvider` mỗi loại): URL công khai phải `https://` (Zalo nhận cả `http://` và ghi đè webhook đang chạy), secret 48 ký tự chữ số, hash lưu ngay khi giữ chỗ để `webhook.test` của Zalo qua được; Zalo không xác nhận được webhook → gắn vẫn thành công kèm cảnh báo `webhook_unverified`. Tên bot = `display_name`, username = `account_name` (#259).
+  - **Webhook** `/webhooks/zalo/{workerChannelId}`: so `X-Bot-Api-Secret-Token` (SHA-256, thời gian hằng, thiếu header cũng băm), cùng giới hạn sai secret như Telegram. Một giao dịch mỗi update; khoá chống trùng = 53 bit đầu SHA-256 của `message_id` trong `channel_updates`. Zalo **không gửi lại** khi webhook lỗi (#256) → rollback, trả 500 và bot nhắn "Có lỗi khi nhận tin, vui lòng gửi lại." (tối đa 1 lần / phút / chat, chỉ khi secret đúng và kênh đang hoạt động); không có dead-letter. Tin nhóm, bot, `webhook.test`, loại không hỗ trợ → 200, không lưu, không trả lời. Ảnh / file → câu chưa đọc được; tin link → câu cố định (Zalo bỏ chữ đi kèm link, #257), không `Task`.
+  - **Ghép tài khoản theo từng bot** (#255): Zalo cấp id người dùng khác nhau cho mỗi bot, nên `channel_identities.bot_external_id` bắt buộc với Zalo; mã ghép do bot sinh, gỡ rồi gắn lại **cùng bot** không phải ghép lại; mỗi người một tài khoản mỗi bot. Tra cứu qua `identityScope(kind, botExternalId)`.
+  - **Duyệt trên Zalo** (#021, #192): tin yêu cầu là văn bản có mã việc, tóm tắt, hạn, cách trả lời và link web. Người duyệt nhắn `2 <mã>` → từ chối ngay; `1 <mã>` → bot trả mã xác nhận 3 số = HMAC(`deriveZaloConfirmKey(ENCRYPTION_KEY)`, Approval | thành viên | khung 5 phút), không lưu gì; `1 <mã> <xác nhận>` (khung hiện tại hoặc trước) → đồng ý. Lệnh đọc ở webhook trước intake: không `Task`, không tới mô hình, không lưu như tin chat; câu trả lời gửi sau commit. Mã chỉ tìm trong `Approval` của worker sở hữu bot; kiểm quyền và "lần quyết đầu thắng" dùng chung hàm quyết của change 7 với `via = 'zalo'`. Sai mã xác nhận đếm **trong DB** (`zalo_confirm_failures`, 10 lần / giờ / thành viên / bot), dọn sau 1 ngày cùng job dọn kênh.
+  - **Người duyệt nhận qua đâu**: Telegram (có nút) → Zalo (chỉ khi đã ghép với chính bot Zalo của worker) → email; Zalo từ chối → email, lời nhắc 24 giờ đi theo nơi đã gửi được. Chỉ worker Chính thức.
 - **Web chat**: gửi tin bằng REST (`POST /api/chat/conversations/:id/messages`, `clientMessageId` để gửi lại an toàn, 20 tin / phút), nhận bằng WebSocket `/api/chat/ws` (`@fastify/websocket`, kiểm `Origin`, kiểm lại phiên mỗi 60 giây, tối đa 5 kết nối mỗi người). Màn hình ở change 5b `add-webchat-ui`.
 
 ### Nhiều bot (mỗi worker một bot — #013)
 - Mỗi `WorkerChannel` giữ: loại kênh, token (mã hoá), `webhook_secret` riêng, trạng thái.
 - URL webhook: `/webhooks/{kind}/{workerChannelId}`. Tra `WorkerChannel` → kiểm tra secret → biết ngay công ty và worker.
 - Khi Admin dán token: gọi API kênh để kiểm tra token, lấy tên bot, đăng ký webhook (secret mới). Gỡ bot: xoá webhook, **xoá token**. Khi worker nghỉ việc: bot **rời mọi nhóm**, 1:1 trả "đã nghỉ việc" tới khi gỡ bot (#154).
-- Runtime chọn adapter theo `chat_conversations.kind` (sổ kênh `{ web, telegram }`); runner không biết SDK kênh.
+- Runtime chọn adapter theo `chat_conversations.kind` (sổ kênh `{ web, telegram, zalo }`); runner không biết SDK kênh.
 
 ### Nhóm và gửi riêng (#017, change 6)
 - Nhóm phải được Owner / Admin đăng ký (`chat_groups`); tối đa 10 nhóm chờ mỗi bot, email gom 1 lần / giờ / công ty, chờ quá 7 ngày bot tự rời (#157).
@@ -271,7 +277,6 @@ interface ChannelAdapter {
 ## 12. Còn mở
 
 - Nhà cung cấp cloud Việt Nam: đề xuất VNG Cloud (#029), chờ báo giá máy ảo + object storage.
-- Duyệt trên Zalo (#021) — cần thử thực tế khả năng của Zalo Bot API.
 - Code execution của từng nhà cung cấp: giới hạn thời gian, dung lượng file, cách tính phí — kiểm tra ở change `add-skill-scripts`.
 - Điều khoản Anthropic / OpenAI về việc tính phí lại cho khách dưới dạng credit — kiểm tra trước change `add-credit-topup`.
-- Giới hạn số bot mỗi tài khoản trên Zalo khi một công ty có nhiều worker — kiểm tra ở change 12. (Telegram: đã chốt ở #153 — BotFather 20 bot / tài khoản, bot tạo trên tài khoản của khách.)
+- Zalo Bot Platform: hạn mức tin / tháng và số bot tối đa mỗi tài khoản **chưa rõ** (đã thử: một tài khoản tạo được ít nhất 2 bot, #260) — hỏi Zalo trước khi viết hướng dẫn cho khách. (Telegram: đã chốt ở #153 — BotFather 20 bot / tài khoản, bot tạo trên tài khoản của khách.)

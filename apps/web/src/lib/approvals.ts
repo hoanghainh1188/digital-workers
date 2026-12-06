@@ -20,7 +20,7 @@ export type ApprovalStatus =
   | 'expired'
   | 'cancelled';
 
-export type ApprovalVia = 'web' | 'telegram' | 'web_chat';
+export type ApprovalVia = 'web' | 'telegram' | 'web_chat' | 'zalo';
 
 export interface PersonRef {
   readonly id: string;

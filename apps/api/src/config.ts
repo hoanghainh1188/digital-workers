@@ -52,6 +52,7 @@ export const apiConfigSchema = z
       z.url({ protocol: /^https?$/ }).optional(),
     ),
     TELEGRAM_API_ROOT: envFields.telegramApiRoot,
+    ZALO_API_BASE: envFields.zaloApiBase,
     /** Lists the test action in approval rules (change add-approval-inbox D1). Staging only. */
     DEMO_ACTIONS: envFields.demoActions,
   })
