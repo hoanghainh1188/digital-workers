@@ -117,6 +117,7 @@ Không có nội dung hành động đầy đủ (giống tin Telegram). `update
   - Bảng `zalo_confirm_failures (id, company_id, worker_channel_id, member_id, attempted_at)` theo mẫu `channel_link_attempts`: FK `(company_id, worker_channel_id)` → `worker_channels`, `(company_id, member_id)` → `members`, chỉ mục `(company_id, worker_channel_id, member_id, attempted_at)`, RLS theo `app.company_id`, `dw_app` chỉ SELECT / INSERT.
   - Mỗi lệnh `1 <mã> <xác nhận>`: trước khi so mã, đếm dòng của (bot, thành viên) trong 60 phút qua; ≥ 10 → trả "Bạn đã nhập sai quá nhiều lần, thử lại sau một giờ." mỗi lần bị chặn (lần bị chặn không ghi dòng mới; chỉ người đã ghép, đúng quyền mới tới đây nên trả mỗi lần không thành spam) và không so mã. Sai → thêm một dòng **trong cùng giao dịch webhook** (giao dịch vẫn commit vì webhook trả 200). Đúng → không ghi gì.
   - Dọn: job dọn kênh hằng ngày sẵn có (`packages/db/src/channels.ts`, xoá `channel_link_attempts` quá một ngày) xoá thêm dòng `zalo_confirm_failures` quá một ngày.
+  - *Chấp nhận:* bảng đếm theo `worker_channel_id` (đổi mỗi lần gắn lại bot, D9) → gỡ rồi gắn lại bot làm bộ đếm sai mã reset. Chỉ Owner / Admin gỡ / gắn được bot nên không dùng được để dò mã; ảnh hưởng không đáng kể (review PR #94).
   - *Đã cân nhắc:* đếm trong bộ nhớ (như giới hạn sai secret) — được cho secret vì không gian 2²⁸⁸ và chỉ chậm kẻ dò; với 1.000 mã, deploy hay thêm tiến trình làm giới hạn vô nghĩa.
 - Kết quả **nêu mã và tóm tắt việc**, để người duyệt thấy ngay nếu gõ nhầm sang việc khác và báo người giao việc giao lại (Harry chốt trên PR #93): "Đã từ chối · K7Q2 — <worker> muốn <loại hành động>: <tóm tắt>" / "Đã đồng ý · K7Q2 — <worker> muốn <loại hành động>: <tóm tắt>". Tóm tắt là đúng tóm tắt đã gửi trong tin yêu cầu (không có nội dung hành động đầy đủ). Quyết trên Zalo cập nhật web và Telegram như các nơi khác (change 7).
 - *Đã cân nhắc:*
@@ -144,6 +145,7 @@ Thứ tự mỗi người duyệt: Telegram (có nút) → Zalo → email, mỗi
 ### D10. Hết hạn mức tin (429) và token thu hồi (401)
 - 401 → kênh `error`, email Owner / Admin một lần (đường Telegram sẵn có).
 - 429 → tin `failed`; ghi `zalo_quota_notices (company_id, worker_channel_id, month_key)` khoá chính ba cột, `INSERT … ON CONFLICT DO NOTHING`; chỉ khi thêm được dòng mới gửi email "Bot Zalo của <worker> đã hết lượt gửi tin tháng này" (`vnMonthKey` sẵn có). RLS theo `company_id`. Email gửi sau commit như các email khác.
+- *Chấp nhận:* `zalo_quota_notices` theo `worker_channel_id` (đổi mỗi lần gắn lại bot, D9) → gỡ rồi gắn lại bot trong tháng có thể gửi thêm một email hết hạn mức. Không đáng kể (review PR #94).
 - *Đã cân nhắc:* đổi kênh sang `error` khi 429 — sai, đầu tháng sau bot gửi lại được; người dùng nghĩ phải gắn lại bot.
 
 ### D11. Dữ liệu ngoài là dữ liệu
