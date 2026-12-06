@@ -46,7 +46,7 @@ Mục "Hộp duyệt việc" ở thanh bên SHALL hiện số việc Chờ tôi 
 - **THEN** mục Hộp duyệt việc hiện số 3
 
 ### Requirement: Báo người duyệt
-Khi có `Approval`, mỗi người trong nhóm người duyệt SHALL được báo một lần: qua Telegram (nhắn riêng với bot của worker, có nút) khi người đó đã ghép Telegram, worker Chính thức có bot đang hoạt động và tin gửi được; không thì qua email. Email MUST chỉ có worker, loại hành động, mã việc và link hộp duyệt, không có nội dung hành động. Nút duyệt MUST NOT gửi vào nhóm chat.
+Khi có `Approval`, mỗi người trong nhóm người duyệt SHALL được báo một lần, qua kênh đầu tiên dùng được theo thứ tự: Telegram (có nút), Zalo (trả lời bằng mã ngắn), email. Kênh chat chỉ dùng được khi người đó đã ghép kênh đó (Zalo: với chính bot đó), worker Chính thức có bot kênh đó đang hoạt động và tin gửi được; tin nhắn riêng với bot của worker. Email MUST chỉ có worker, loại hành động, mã việc và link hộp duyệt, không có nội dung hành động. Nút duyệt và lệnh duyệt MUST NOT gửi vào nhóm chat.
 
 #### Scenario: Người duyệt đã ghép Telegram
 - **WHEN** worker Chính thức có bot Telegram tạo `Approval` cần người quản lý đã ghép Telegram
@@ -63,6 +63,22 @@ Khi có `Approval`, mỗi người trong nhóm người duyệt SHALL được b
 #### Scenario: Việc giao trong nhóm
 - **WHEN** việc giao trong nhóm Telegram cần duyệt
 - **THEN** nhóm chỉ nhận câu "Việc này cần … duyệt" không có nội dung hành động, nút chỉ đi riêng cho người duyệt
+
+#### Scenario: Người duyệt chỉ ghép Zalo
+- **WHEN** worker Chính thức có bot Telegram và bot Zalo tạo `Approval` cần người quản lý chỉ ghép Zalo với bot Zalo của worker đó
+- **THEN** người quản lý nhận tin riêng từ bot Zalo có mã việc và cách trả lời bằng mã ngắn, không có email
+
+#### Scenario: Người duyệt ghép cả hai kênh
+- **WHEN** worker Chính thức có cả bot Telegram và bot Zalo tạo `Approval` cần người quản lý đã ghép Telegram và đã ghép Zalo với bot Zalo của worker đó
+- **THEN** người quản lý chỉ nhận tin Telegram có nút, không nhận tin Zalo
+
+#### Scenario: Zalo không gửi được
+- **WHEN** Zalo từ chối tin yêu cầu duyệt gửi người quản lý chỉ ghép Zalo với bot của worker
+- **THEN** người quản lý nhận email thay thế và lời nhắc 24 giờ cũng đi qua email
+
+#### Scenario: Người duyệt ghép Zalo với bot khác
+- **WHEN** worker Chính thức có bot Zalo tạo `Approval` cần người quản lý chỉ ghép Zalo với bot Zalo của một worker khác
+- **THEN** người quản lý nhận email, không có tin Zalo
 
 ### Requirement: Xác nhận đồng ý trên Telegram
 Bấm `✅ Đồng ý` trên Telegram SHALL chỉ sửa chính tin đó thành "Chắc chắn đồng ý? Việc này không lấy lại được." với hai nút `Gửi` và `Thôi`, không gửi tin mới và không quyết gì. Chỉ lần bấm `Gửi` MUST quyết Đồng ý (kiểm quyền và lần bấm đầu thắng lúc đó); `Thôi` MUST trả tin về như cũ với ba nút. Bước xác nhận không lưu gì. `❌ Từ chối` vẫn quyết ngay một chạm.
