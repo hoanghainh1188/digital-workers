@@ -32,4 +32,4 @@
 
 - [x] 5.1 `apps/web/e2e/reviews.spec.ts` (seed qua API, mô hình giả): duyệt nhanh version TB; duyệt đầy đủ lên chính thức cao (tắt → đủ → duyệt, worker Chính thức); Admin B quét lại → Admin A thấy câu đã quét lại, ô đã đọc trống; từ chối thiếu / có lý do; Trưởng phòng chỉ xem, Nhân viên mở `Review` lên chính thức → "Không tìm thấy"; đoạn trích chứa `<b>x</b>` hiện nguyên văn; Admin bấm Lên chính thức worker có quyền ghi → link Mở kiểm duyệt; tab cảnh báo: Trưởng phòng đánh dấu đã xử lý, Nhân viên không có nút; số chờ ở thanh bên; 320 / 768 / 1024 / 1440 không tràn ngang; axe không có `serious` / `critical` trên danh sách, chi tiết rủi ro cao, hộp thoại từ chối, tab cảnh báo
 - [x] 5.2 Chạy `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:int`, `pnpm e2e`, `openspec validate --all --strict` — tất cả xanh
-- [ ] 5.3 Cập nhật `docs/ROADMAP.md` (11b ✅) khi archive
+- [x] 5.3 Cập nhật `docs/ROADMAP.md` (11b ✅) khi archive
