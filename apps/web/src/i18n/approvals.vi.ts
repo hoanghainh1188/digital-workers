@@ -91,9 +91,11 @@ export const approvalsVi = {
   'approvals.via.web': 'web',
   'approvals.via.telegram': 'Telegram',
   'approvals.via.web_chat': 'web chat',
+  'approvals.via.zalo': 'Zalo',
   'approvals.via.in.web': 'trên web',
   'approvals.via.in.telegram': 'trên Telegram',
   'approvals.via.in.web_chat': 'trong web chat',
+  'approvals.via.in.zalo': 'trên Zalo',
 
   'approvals.decide.hint': 'Bấm Đồng ý là {worker} làm ngay. Không lấy lại được.',
   'approvals.decide.reject': 'Từ chối',

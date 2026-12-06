@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMemoryMailer } from './mailer.ts';
 import {
   approvalRequestTemplate,
+  botTokenRevokedTemplate,
   inviteTemplate,
   permissionDeniedTemplate,
   probationEndedTemplate,
@@ -9,6 +10,7 @@ import {
   scheduleDisabledTemplate,
   scheduleFailedTemplate,
   verifyEmailTemplate,
+  zaloQuotaExhaustedTemplate,
 } from './templates/vi.ts';
 
 describe('verifyEmailTemplate', () => {
@@ -178,5 +180,27 @@ describe('permissionDeniedTemplate (change add-connector-google-sheets 6.1)', ()
       expect(part).toContain('không có quyền');
       expect(part).not.toContain('Đơn hàng');
     }
+  });
+});
+
+describe('Zalo bot e-mails (change add-channel-zalo-dm D10)', () => {
+  const input = { name: 'Lan', workerName: 'Minh <b>', url: 'https://app.example.vn/workers/w1' };
+
+  it('the revoked-token e-mail names Zalo, and Telegram stays the default', () => {
+    const zalo = botTokenRevokedTemplate({ ...input, channel: 'zalo' });
+    expect(zalo.subject).toBe('Bot Zalo của Minh <b> ngừng hoạt động — Digital Workers');
+    expect(zalo.text).toContain('Zalo Bot Creator');
+    expect(zalo.html).toContain('Minh &lt;b&gt;');
+    expect(botTokenRevokedTemplate(input).subject).toContain('Bot Telegram');
+  });
+
+  it('the quota e-mail says the bot stays connected until next month', () => {
+    const email = zaloQuotaExhaustedTemplate(input);
+    expect(email.subject).toBe(
+      'Bot Zalo của Minh <b> đã hết lượt gửi tin tháng này — Digital Workers',
+    );
+    expect(email.text).toContain('không cần gắn lại');
+    expect(email.text).toContain(input.url);
+    expect(email.html).not.toContain('<b>');
   });
 });

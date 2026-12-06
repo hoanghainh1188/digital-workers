@@ -11,6 +11,7 @@ import {
   type RuleInput,
 } from '@dw/core';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { type ChatAppKind, identityScope } from './chat-identity.ts';
 import type { Database } from './client.ts';
 import {
   approvalNotifications,
@@ -18,7 +19,7 @@ import {
   approvalRules,
   approvals,
 } from './schema/approvals.ts';
-import { channelIdentities, workerChannels } from './schema/channels.ts';
+import { channelIdentities, workerChannels, zaloConfirmFailures } from './schema/channels.ts';
 import { taskMessages, tasks } from './schema/tasks.ts';
 import { memberProfiles, members } from './schema/tenancy.ts';
 import { workers } from './schema/workers.ts';
@@ -267,22 +268,49 @@ export async function memberNames(
 
 // ── Where to reach approvers (design D8) ───────────────────────────────────
 
+/** The worker's active bot of `kind`, if any. */
+export async function activeBotChannel(
+  tx: CompanyTx,
+  workerId: string,
+  kind: ChatAppKind,
+): Promise<{ readonly id: string; readonly botExternalId: string } | null> {
+  const [row] = await tx
+    .select({ id: workerChannels.id, botExternalId: workerChannels.botExternalId })
+    .from(workerChannels)
+    .where(
+      and(
+        eq(workerChannels.workerId, workerId),
+        eq(workerChannels.kind, kind),
+        eq(workerChannels.status, 'active'),
+      ),
+    );
+  return row ?? null;
+}
+
 /** The worker's active Telegram bot, if any. */
 export async function activeTelegramChannel(
   tx: CompanyTx,
   workerId: string,
 ): Promise<{ readonly id: string } | null> {
-  const [row] = await tx
-    .select({ id: workerChannels.id })
-    .from(workerChannels)
+  const row = await activeBotChannel(tx, workerId, 'telegram');
+  return row ? { id: row.id } : null;
+}
+
+/** Member id → chat user id, for members who linked `kind` (Zalo: with this bot). */
+export async function chatUserIds(
+  tx: CompanyTx,
+  kind: ChatAppKind,
+  memberIds: readonly string[],
+  botExternalId?: string,
+): Promise<Map<string, string>> {
+  if (memberIds.length === 0) return new Map();
+  const rows = await tx
+    .select({ memberId: channelIdentities.memberId, userId: channelIdentities.externalUserId })
+    .from(channelIdentities)
     .where(
-      and(
-        eq(workerChannels.workerId, workerId),
-        eq(workerChannels.kind, 'telegram'),
-        eq(workerChannels.status, 'active'),
-      ),
+      and(identityScope(kind, botExternalId), inArray(channelIdentities.memberId, [...memberIds])),
     );
-  return row ?? null;
+  return new Map(rows.map((row) => [row.memberId, row.userId]));
 }
 
 /** Member id → Telegram user id, for members who linked Telegram in this company. */
@@ -290,17 +318,23 @@ export async function telegramUserIds(
   tx: CompanyTx,
   memberIds: readonly string[],
 ): Promise<Map<string, string>> {
-  if (memberIds.length === 0) return new Map();
-  const rows = await tx
-    .select({ memberId: channelIdentities.memberId, userId: channelIdentities.externalUserId })
+  return chatUserIds(tx, 'telegram', memberIds);
+}
+
+/** The member linked to a chat user of `kind` in this company (Zalo: with this bot). */
+export async function memberByChatUser(
+  tx: CompanyTx,
+  kind: ChatAppKind,
+  externalUserId: string,
+  botExternalId?: string,
+): Promise<string | null> {
+  const [row] = await tx
+    .select({ memberId: channelIdentities.memberId })
     .from(channelIdentities)
     .where(
-      and(
-        eq(channelIdentities.kind, 'telegram'),
-        inArray(channelIdentities.memberId, [...memberIds]),
-      ),
+      and(identityScope(kind, botExternalId), eq(channelIdentities.externalUserId, externalUserId)),
     );
-  return new Map(rows.map((row) => [row.memberId, row.userId]));
+  return row?.memberId ?? null;
 }
 
 /** The member linked to a Telegram user in this company (button clicks, design D11). */
@@ -308,16 +342,7 @@ export async function memberByTelegramUser(
   tx: CompanyTx,
   telegramUserId: string,
 ): Promise<string | null> {
-  const [row] = await tx
-    .select({ memberId: channelIdentities.memberId })
-    .from(channelIdentities)
-    .where(
-      and(
-        eq(channelIdentities.kind, 'telegram'),
-        eq(channelIdentities.externalUserId, telegramUserId),
-      ),
-    );
-  return row?.memberId ?? null;
+  return memberByChatUser(tx, 'telegram', telegramUserId);
 }
 
 export async function memberEmails(
@@ -675,6 +700,65 @@ export async function moveApproval(
     .where(and(eq(approvals.id, id), inArray(approvals.status, [...from])))
     .returning();
   return row ?? null;
+}
+
+// ── Zalo short codes (change add-channel-zalo-dm D7) ──────────────────────
+
+/**
+ * The Approval of this worker with this code: the pending one if there is one, else the
+ * latest (so a code decided elsewhere answers "đã được xử lý"). Codes are only unique among
+ * pending Approvals; the bot's own worker bounds the search (D7).
+ */
+export async function approvalByCode(
+  tx: CompanyTx,
+  workerId: string,
+  code: string,
+): Promise<ApprovalRow | null> {
+  const [row] = await tx
+    .select()
+    .from(approvals)
+    .where(and(eq(approvals.workerId, workerId), eq(approvals.code, code)))
+    .orderBy(sql`${approvals.status} = 'pending' desc`, desc(approvals.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Wrong confirm codes of a member on a bot in the last hour (counted in the DB, D7). Holds a
+ * per-(bot, member) lock until the transaction ends, so parallel tries cannot all read
+ * "under 10" before any of them is counted (like the link-code limit).
+ */
+export async function zaloConfirmFailuresLastHour(
+  tx: CompanyTx,
+  workerChannelId: string,
+  memberId: string,
+): Promise<number> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`${workerChannelId}:${memberId}`}, 21))`,
+  );
+  const [row] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(zaloConfirmFailures)
+    .where(
+      and(
+        eq(zaloConfirmFailures.workerChannelId, workerChannelId),
+        eq(zaloConfirmFailures.memberId, memberId),
+        sql`${zaloConfirmFailures.attemptedAt} > now() - interval '60 minutes'`,
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+export async function recordZaloConfirmFailure(
+  tx: CompanyTx,
+  workerChannelId: string,
+  memberId: string,
+): Promise<void> {
+  await tx.insert(zaloConfirmFailures).values({
+    companyId: sql`app.current_company_id()`,
+    workerChannelId,
+    memberId,
+  });
 }
 
 /** May `memberId` still decide one undecided group of a pending Approval? (D4, card buttons) */

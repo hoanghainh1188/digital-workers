@@ -8,8 +8,10 @@ import {
   members,
   recordAudit,
   withCompany,
+  workerChannels,
+  workers,
 } from '@dw/db';
-import { and, count, eq, gt, isNull, sql } from '@dw/db/drizzle';
+import { and, count, eq, gt, inArray, isNull, ne, sql } from '@dw/db/drizzle';
 import type { ChannelQueue } from '@dw/db/queue';
 
 /**
@@ -29,6 +31,8 @@ export interface LinkPreview {
   readonly displayName: string;
   readonly username: string | null;
   readonly expiresAt: string;
+  /** Zalo links are per bot (change add-channel-zalo-dm D9): whose bot this code came from. */
+  readonly workerName?: string;
 }
 
 export interface LinkedAccount {
@@ -37,6 +41,8 @@ export interface LinkedAccount {
   readonly displayName: string;
   readonly username: string | null;
   readonly linkedAt: string;
+  /** Zalo: the worker now using the bot, or null when the bot is not connected (D9). */
+  readonly workerName?: string | null;
 }
 
 export type LinkResult<T> =
@@ -90,6 +96,16 @@ async function findCode(tx: CompanyTx, typed: string) {
   return row ?? null;
 }
 
+/** The bot and worker behind a code (Zalo links belong to the bot, D9). */
+async function codeChannel(tx: CompanyTx, workerChannelId: string) {
+  const [row] = await tx
+    .select({ botExternalId: workerChannels.botExternalId, workerName: workers.name })
+    .from(workerChannels)
+    .innerJoin(workers, eq(workers.id, workerChannels.workerId))
+    .where(eq(workerChannels.id, workerChannelId));
+  return row ?? null;
+}
+
 async function wrong(tx: CompanyTx, actor: Actor) {
   await tx
     .insert(channelLinkAttempts)
@@ -109,13 +125,15 @@ export async function previewLink(
     }
     const row = await findCode(tx, typed);
     if (!row) return wrong(tx, actor);
+    const channel = row.kind === 'zalo' ? await codeChannel(tx, row.workerChannelId) : null;
     return {
       ok: true,
       value: {
         kind: row.kind,
         displayName: row.displayName,
-        username: row.username,
+        username: row.kind === 'zalo' ? null : row.username,
         expiresAt: row.expiresAt.toISOString(),
+        ...(channel ? { workerName: channel.workerName } : {}),
       },
     };
   });
@@ -132,24 +150,27 @@ export async function linkAccount(
     }
     const code = await findCode(tx, typed);
     if (!code) return wrong(tx, actor);
+    // Zalo: the link belongs to the code's bot; ids of other bots are other accounts (D9).
+    const botExternalId =
+      code.kind === 'zalo'
+        ? ((await codeChannel(tx, code.workerChannelId))?.botExternalId ?? null)
+        : null;
+    if (code.kind === 'zalo' && !botExternalId) return wrong(tx, actor);
+    const sameChannel = and(
+      eq(channelIdentities.kind, code.kind),
+      ...(botExternalId ? [eq(channelIdentities.botExternalId, botExternalId)] : []),
+    );
     const [owner] = await tx
       .select({ id: channelIdentities.id, memberId: channelIdentities.memberId })
       .from(channelIdentities)
-      .where(
-        and(
-          eq(channelIdentities.kind, code.kind),
-          eq(channelIdentities.externalUserId, code.externalUserId),
-        ),
-      );
+      .where(and(sameChannel, eq(channelIdentities.externalUserId, code.externalUserId)));
     if (owner && owner.memberId !== actor.memberId) {
       return { ok: false, status: 409, code: 'ACCOUNT_TAKEN' };
     }
-    // A new account replaces the member's old one on this channel (#149).
+    // A new account replaces the member's old one on this channel — Zalo: on this bot (#149).
     await tx
       .delete(channelIdentities)
-      .where(
-        and(eq(channelIdentities.memberId, actor.memberId), eq(channelIdentities.kind, code.kind)),
-      );
+      .where(and(eq(channelIdentities.memberId, actor.memberId), sameChannel));
     const [identity] = await tx
       .insert(channelIdentities)
       .values({
@@ -158,7 +179,8 @@ export async function linkAccount(
         kind: code.kind,
         externalUserId: code.externalUserId,
         displayName: code.displayName,
-        username: code.username,
+        username: code.kind === 'zalo' ? null : code.username,
+        botExternalId,
       })
       .returning();
     if (!identity) throw new Error('identity not stored');
@@ -215,7 +237,28 @@ export async function listLinks(
       .from(channelIdentities)
       .where(eq(channelIdentities.memberId, memberId))
       .orderBy(channelIdentities.linkedAt);
-    return rows.map(toAccount);
+    const bots = rows.flatMap((row) => (row.botExternalId ? [row.botExternalId] : []));
+    // The worker now using each Zalo bot; a disconnected bot keeps its links (D9).
+    const using =
+      bots.length === 0
+        ? []
+        : await tx
+            .select({ botExternalId: workerChannels.botExternalId, workerName: workers.name })
+            .from(workerChannels)
+            .innerJoin(workers, eq(workers.id, workerChannels.workerId))
+            .where(
+              and(
+                eq(workerChannels.kind, 'zalo'),
+                inArray(workerChannels.botExternalId, bots),
+                ne(workerChannels.status, 'disconnected'),
+              ),
+            );
+    const names = new Map(using.map((row) => [row.botExternalId, row.workerName]));
+    return rows.map((row) =>
+      row.kind === 'zalo'
+        ? { ...toAccount(row), workerName: names.get(row.botExternalId ?? '') ?? null }
+        : toAccount(row),
+    );
   });
 }
 

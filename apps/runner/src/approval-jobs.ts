@@ -15,11 +15,12 @@ import {
 } from '@dw/core';
 import {
   type ApprovalRow,
-  activeTelegramChannel,
+  activeBotChannel,
   approvalById,
   approvalCards,
   approvalsDue,
   type CompanyTx,
+  chatUserIds,
   claimNotice,
   claimOutcomeNotice,
   conversationById,
@@ -42,7 +43,6 @@ import {
   setConnectionStatus,
   settleScheduledTask,
   taskById,
-  telegramUserIds,
   updateNotice,
   withCompany,
   workerApprovalFacts,
@@ -56,6 +56,7 @@ import {
   summaryOf,
   telegramDecidedText,
   telegramRequestText,
+  zaloRequestText,
 } from './approval-view.ts';
 import { createRouter } from './routing.ts';
 import type { LoopLogger } from './runtime/loop.ts';
@@ -94,6 +95,8 @@ export interface ApprovalJobs {
   readonly sweep: () => Promise<void>;
 }
 
+type NoticeVia = 'telegram' | 'zalo' | 'email' | 'web_card';
+
 const STOP_FOR_WORKER = {
   suspended: 'worker_suspended',
   offboarded: 'worker_offboarded',
@@ -102,6 +105,7 @@ const STOP_FOR_WORKER = {
 export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
   const route = createRouter(deps);
   const telegram = deps.channels?.telegram;
+  const zalo = deps.channels?.zalo;
   const inCompany = <T>(companyId: string, fn: (tx: CompanyTx) => Promise<T>) =>
     withCompany(deps.database, companyId, fn);
   const log = (approvalId: string, error: unknown, message: string) =>
@@ -137,17 +141,22 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         }
       }
       const ids = [...recipients];
+      // Chat apps only for an active worker with an active bot (#146, design D8).
+      const active = facts.workerStatus === 'active';
+      const channel = active ? await activeBotChannel(tx, approval.workerId, 'telegram') : null;
+      const zaloChannel = active ? await activeBotChannel(tx, approval.workerId, 'zalo') : null;
       return {
         approval,
         facts,
         conversation,
         ids,
-        // Telegram only for an active worker with an active bot (#146, design D8).
-        channel:
-          facts.workerStatus === 'active'
-            ? await activeTelegramChannel(tx, approval.workerId)
-            : null,
-        telegramIds: await telegramUserIds(tx, ids),
+        channel,
+        zaloChannel,
+        telegramIds: await chatUserIds(tx, 'telegram', ids),
+        // Zalo links belong to one bot: only links with this worker's bot count (D8, D9).
+        zaloIds: zaloChannel
+          ? await chatUserIds(tx, 'zalo', ids, zaloChannel.botExternalId)
+          : new Map<string, string>(),
         emails: await memberEmails(tx, ids),
         previous: kind === 'remind' ? await noticesOf(tx, approval.id) : [],
       };
@@ -166,16 +175,20 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         plan.conversation?.kind === 'web' &&
         approval.assignerMemberId === memberId;
       const telegramUser = plan.telegramIds.get(memberId);
-      const via =
+      const zaloUser = plan.zaloIds.get(memberId);
+      // Telegram (buttons) → Zalo (short code) → email (D8); a reminder follows the first.
+      const via: NoticeVia =
         kind === 'remind' && first && first.via !== 'group'
           ? first.via
           : webCard
             ? 'web_card'
             : plan.channel && telegramUser && telegram?.sendApproval
               ? 'telegram'
-              : 'email';
+              : plan.zaloChannel && zaloUser && zalo?.sendApproval
+                ? 'zalo'
+                : 'email';
       try {
-        await tell(memberId, via, kind, { approval, facts, plan, telegramUser, url });
+        await tell(memberId, via, kind, { approval, facts, plan, telegramUser, zaloUser, url });
       } catch (error) {
         log(approval.id, error, 'approval notice failed');
         failed = error;
@@ -187,17 +200,19 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
 
   async function tell(
     memberId: string,
-    via: 'telegram' | 'email' | 'web_card',
+    via: NoticeVia,
     kind: 'notify' | 'remind',
     ctx: {
       approval: ApprovalRow;
       facts: { workerName: string };
       plan: {
         channel: { id: string } | null;
+        zaloChannel: { id: string } | null;
         conversation: { id: string } | null;
         emails: Record<string, string>;
       };
       telegramUser: string | undefined;
+      zaloUser: string | undefined;
       url: string;
     },
   ): Promise<void> {
@@ -208,8 +223,18 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         memberId,
         via,
         kind,
-        workerChannelId: via === 'telegram' ? (ctx.plan.channel?.id ?? null) : null,
-        externalChatId: via === 'telegram' ? (ctx.telegramUser ?? null) : null,
+        workerChannelId:
+          via === 'telegram'
+            ? (ctx.plan.channel?.id ?? null)
+            : via === 'zalo'
+              ? (ctx.plan.zaloChannel?.id ?? null)
+              : null,
+        externalChatId:
+          via === 'telegram'
+            ? (ctx.telegramUser ?? null)
+            : via === 'zalo'
+              ? (ctx.zaloUser ?? null)
+              : null,
       }),
     );
     // Already told (a retried job): never twice (design D8).
@@ -232,7 +257,7 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
 
   async function send(
     memberId: string,
-    via: 'telegram' | 'email' | 'web_card',
+    via: NoticeVia,
     kind: 'notify' | 'remind',
     ctx: Parameters<typeof tell>[3],
     noticeId: string,
@@ -291,6 +316,29 @@ export function createApprovalJobs(deps: ApprovalJobDeps): ApprovalJobs {
         return;
       }
       // 403 (never wrote to the bot, blocked it) or any failure: email instead (design D8).
+      await inCompany(approval.companyId, (tx) => updateNotice(tx, noticeId, { via: 'email' }));
+    }
+    if (via === 'zalo' && zalo?.sendApproval && ctx.plan.zaloChannel && ctx.zaloUser) {
+      const sent = await zalo.sendApproval(
+        {
+          companyId: approval.companyId,
+          chatExternalId: ctx.zaloUser,
+          workerChannelId: ctx.plan.zaloChannel.id,
+        },
+        {
+          approvalId: approval.id,
+          text: zaloRequestText(approval, ctx.facts.workerName, ctx.url, kind === 'remind'),
+          buttons: 'none',
+        },
+      );
+      if (sent.delivered) {
+        onLeft();
+        await inCompany(approval.companyId, (tx) =>
+          updateNotice(tx, noticeId, { externalMessageId: sent.externalId }),
+        );
+        return;
+      }
+      // 410 / 422 / quota / any failure: email instead, and the reminder follows (D8).
       await inCompany(approval.companyId, (tx) => updateNotice(tx, noticeId, { via: 'email' }));
     }
     const to = ctx.plan.emails[memberId];

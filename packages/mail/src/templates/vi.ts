@@ -230,24 +230,64 @@ export function chatGroupsPendingTemplate(input: {
   return { subject, text, html };
 }
 
-/** A bot's token stopped working (spec channel-telegram "Token bị thu hồi"). */
+/**
+ * A bot's token stopped working (spec channel-telegram "Token bị thu hồi", channel-zalo
+ * "Token Zalo bị thu hồi").
+ */
 export function botTokenRevokedTemplate(input: {
   name: string;
   workerName: string;
   url: string;
+  channel?: 'telegram' | 'zalo';
 }): RenderedEmail {
-  const subject = `Bot Telegram của ${input.workerName} ngừng hoạt động — Digital Workers`;
+  const app = input.channel === 'zalo' ? 'Zalo' : 'Telegram';
+  const hint =
+    input.channel === 'zalo'
+      ? 'có thể bot đã bị xoá hoặc token đã bị đặt lại trong Zalo Bot Creator'
+      : 'có thể token đã bị đổi trong BotFather';
+  const subject = `Bot ${app} của ${input.workerName} ngừng hoạt động — Digital Workers`;
+  const lead = (worker: string) =>
+    `${app} báo token bot của ${worker} không còn hợp lệ (${hint}). Nhân viên số không gửi được tin trên ${app} cho tới khi bạn gắn lại bot.`;
   const text = [
     `Chào ${input.name},`,
     '',
-    `Telegram báo token bot của ${input.workerName} không còn hợp lệ (có thể token đã bị đổi trong BotFather). Nhân viên số không gửi được tin trên Telegram cho tới khi bạn gắn lại bot.`,
+    lead(input.workerName),
     '',
     `Xem kênh chat của nhân viên số: ${input.url}`,
   ].join('\n');
   const html = page(
     [
       `<p>Chào ${escapeHtml(input.name)},</p>`,
-      `<p>Telegram báo token bot của <strong>${escapeHtml(input.workerName)}</strong> không còn hợp lệ (có thể token đã bị đổi trong BotFather). Nhân viên số không gửi được tin trên Telegram cho tới khi bạn gắn lại bot.</p>`,
+      `<p>${lead(`<strong>${escapeHtml(input.workerName)}</strong>`)}</p>`,
+      button(escapeHtml(input.url), 'Xem kênh chat'),
+    ].join('\n'),
+  );
+  return { subject, text, html };
+}
+
+/** Zalo refused a send with 429: the bot's messages for the month are used up (D10). */
+export function zaloQuotaExhaustedTemplate(input: {
+  name: string;
+  workerName: string;
+  url: string;
+}): RenderedEmail {
+  const subject = `Bot Zalo của ${input.workerName} đã hết lượt gửi tin tháng này — Digital Workers`;
+  const lead = (worker: string) =>
+    `Zalo báo bot của ${worker} đã hết lượt gửi tin của tháng này. Câu trả lời của nhân viên số trên Zalo sẽ không tới được người nhận cho tới đầu tháng sau; bot vẫn đang gắn, không cần gắn lại.`;
+  const tail = 'Trong thời gian này, hãy giao việc cho nhân viên số qua web chat.';
+  const text = [
+    `Chào ${input.name},`,
+    '',
+    lead(input.workerName),
+    tail,
+    '',
+    `Xem kênh chat của nhân viên số: ${input.url}`,
+  ].join('\n');
+  const html = page(
+    [
+      `<p>Chào ${escapeHtml(input.name)},</p>`,
+      `<p>${lead(`<strong>${escapeHtml(input.workerName)}</strong>`)}</p>`,
+      `<p>${tail}</p>`,
       button(escapeHtml(input.url), 'Xem kênh chat'),
     ].join('\n'),
   );

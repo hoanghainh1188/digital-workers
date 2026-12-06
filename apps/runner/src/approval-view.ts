@@ -5,10 +5,12 @@ import {
   approvalRequestMessage,
   approversPhrase,
   approverText,
+  formatDeadline,
   type GroupFacts,
   RULE_TEXT,
   resolveGroup,
   TELEGRAM_APPROVAL_TEXTS,
+  ZALO_APPROVAL_TEXTS,
 } from '@dw/core';
 import { type ApprovalRow, type CompanyTx, memberNames } from '@dw/db';
 
@@ -71,6 +73,25 @@ export function telegramRequestText(approval: ApprovalRow, workerName: string): 
     actionLabel: approvalAction(approval)?.label ?? approval.actionKey,
     summary: summaryOf(approval),
     expiresAt: approval.expiresAt,
+  });
+}
+
+/** The Zalo request (change add-channel-zalo-dm D7): answered with `1|2 <mã>`. */
+export function zaloRequestText(
+  approval: ApprovalRow,
+  workerName: string,
+  url: string,
+  reminder: boolean,
+): string {
+  return ZALO_APPROVAL_TEXTS.request({
+    code: approval.code,
+    workerName,
+    label: approvalAction(approval)?.label ?? approval.actionKey,
+    summary: summaryOf(approval),
+    deadline: formatDeadline(approval.expiresAt),
+    // A link Zalo shows as a link only when it is https (D7); the code works without it.
+    url: url.startsWith('https://') ? url : null,
+    reminder,
   });
 }
 

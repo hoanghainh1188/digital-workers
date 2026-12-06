@@ -61,5 +61,7 @@ export const envFields = {
   nodeEnv: z.enum(['development', 'test', 'production']).default('development'),
   /** Telegram Bot API root; tests point it at the fake Bot API (add-channel-telegram D13). */
   telegramApiRoot: z.url({ protocol: /^https?$/ }).default('https://api.telegram.org'),
+  /** Zalo Bot Platform (change add-channel-zalo-dm D1); tests point it at the fake Zalo. */
+  zaloApiBase: z.url({ protocol: /^https?$/ }).default('https://bot-api.zaloplatforms.com'),
   demoActions,
 } as const;

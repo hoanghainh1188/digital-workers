@@ -43,6 +43,7 @@ export {
   type TaskStatus,
   taskUserMessages,
 } from './chat.ts';
+export type { ChatAppKind } from './chat-identity.ts';
 export { createDatabase, type Database } from './client.ts';
 export * from './connectors.ts';
 export { migrationsFolder, runMigrations } from './migrate.ts';

@@ -4,6 +4,7 @@ import type { ChannelQueue } from '@dw/db/queue';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { createFailedLoginLimiter, type FailedLoginLimiter } from '../auth/index.ts';
+import { type BotProvider, zaloBotProvider } from '../channels/bot-providers.ts';
 import {
   type BotResult,
   checkBot,
@@ -11,10 +12,16 @@ import {
   disconnectBot,
   TELEGRAM_TOKEN,
   viewBot,
+  ZALO_TOKEN,
 } from '../channels/bots.ts';
 import { decideGroup, type GroupAction, listGroups } from '../channels/groups.ts';
 import { type LinkResult, linkAccount, listLinks, previewLink, unlink } from '../channels/links.ts';
 import { handleTelegramUpdate, type WebhookDeps, webhookChannel } from '../channels/webhook.ts';
+import {
+  handleZaloUpdate,
+  type ZaloWebhookDeps,
+  zaloWebhookChannel,
+} from '../channels/zalo-webhook.ts';
 import type { ZodTypeProvider } from '../plugins/zod.ts';
 import { type AuditWriter, companyContext, type Guards, sendError } from '../tenancy/index.ts';
 
@@ -33,6 +40,10 @@ export interface ChannelRouteDeps {
     readonly publicBaseUrl: string | undefined;
     readonly queue: ChannelQueue;
     readonly webhook: WebhookDeps;
+    /** Zalo webhook (change add-channel-zalo-dm); defaults to `webhook` without Zalo extras. */
+    readonly zaloWebhook?: ZaloWebhookDeps;
+    /** Zalo calls for connect / check / disconnect; tests point it at the fake Zalo. */
+    readonly zaloProvider?: BotProvider;
     /** Wrong-secret requests per (IP, channel): 30 / minute (0.2 #158). */
     readonly badSecretLimiter?: FailedLoginLimiter;
   };
@@ -46,6 +57,9 @@ const groupParams = z.object({
 });
 const connectBody = z.strictObject({
   token: z.string().trim().regex(TELEGRAM_TOKEN, 'not a Telegram bot token'),
+});
+const zaloConnectBody = z.strictObject({
+  token: z.string().trim().regex(ZALO_TOKEN, 'not a Zalo bot token'),
 });
 const webhookParams = z.object({ workerChannelId: z.string() });
 const codeBody = z.strictObject({ code: z.string().trim().min(1).max(20) });
@@ -165,6 +179,61 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
     },
   );
 
+  // ── Zalo bot (change add-channel-zalo-dm D6) ────────────────────────────────
+  const zalo = config.zaloProvider ?? zaloBotProvider();
+
+  routes.get(
+    '/api/workers/:id/channels/zalo',
+    { ...manage, schema: { params: workerParams } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      const { id } = request.params;
+      if (!isUuid(id)) return guards.notFound(request, reply, 'worker', id);
+      const result = await viewBot(botDeps, member, id, 'zalo');
+      return result.ok ? reply.send({ zalo: result.value }) : send(request, reply, id, result);
+    },
+  );
+
+  routes.put(
+    '/api/workers/:id/channels/zalo',
+    { ...manage, schema: { params: workerParams, body: zaloConnectBody } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      const { id } = request.params;
+      if (!isUuid(id)) return guards.notFound(request, reply, 'worker', id);
+      return send(
+        request,
+        reply,
+        id,
+        await connectBot(botDeps, member, id, request.body.token, zalo),
+        201,
+      );
+    },
+  );
+
+  routes.post(
+    '/api/workers/:id/channels/zalo/check',
+    { ...manage, schema: { params: workerParams } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      const { id } = request.params;
+      if (!isUuid(id)) return guards.notFound(request, reply, 'worker', id);
+      return send(request, reply, id, await checkBot(botDeps, member, id, zalo));
+    },
+  );
+
+  routes.delete(
+    '/api/workers/:id/channels/zalo',
+    { ...manage, schema: { params: workerParams } },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      const { id } = request.params;
+      if (!isUuid(id)) return guards.notFound(request, reply, 'worker', id);
+      const result = await disconnectBot(botDeps, member, id, zalo);
+      return result.ok ? reply.status(204).send() : send(request, reply, id, result);
+    },
+  );
+
   // ── Linked chat accounts (design D5, 0.2 #148, #149) ────────────────────────
   const linkDeps = { database: deps.database, channels: config.queue };
   const mine = { preHandler: guards.requirePermission('channel.link') };
@@ -270,6 +339,41 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
       request.log.debug(
         { workerChannelId, handled: 'handled' in result ? result.handled : null },
         'telegram update',
+      );
+      return reply.status(200).send({ ok: true });
+    },
+  );
+
+  routes.post(
+    '/webhooks/zalo/:workerChannelId',
+    { bodyLimit: 1_048_576, schema: { params: webhookParams } },
+    async (request, reply) => {
+      const { workerChannelId } = request.params;
+      const header = request.headers['x-bot-api-secret-token'];
+      const channel = isUuid(workerChannelId)
+        ? await zaloWebhookChannel(
+            config.webhook,
+            workerChannelId,
+            typeof header === 'string' ? header : undefined,
+          )
+        : null;
+      if (!channel) {
+        const key = `${request.ip}:${workerChannelId.slice(0, 64)}`;
+        if (limiter.isBlocked(key)) {
+          return sendError(reply, 429, 'TOO_MANY_REQUESTS', 'Too many requests');
+        }
+        limiter.recordFailure(key);
+        return sendError(reply, 401, 'UNAUTHENTICATED', 'Unauthorized');
+      }
+      // Errors propagate as 500 after the "send again" reply (D2); Zalo does not retry.
+      const result = await handleZaloUpdate(
+        config.zaloWebhook ?? config.webhook,
+        channel,
+        request.body,
+      );
+      request.log.debug(
+        { workerChannelId, handled: result.status === 200 ? result.handled : null },
+        'zalo update',
       );
       return reply.status(200).send({ ok: true });
     },

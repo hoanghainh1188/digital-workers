@@ -43,13 +43,17 @@ export const APPROVAL_STATUSES = [
 export const approvalStatus = pgEnum('approval_status', APPROVAL_STATUSES);
 export const approvalDecision = pgEnum('approval_decision', ['approved', 'rejected']);
 /** Where someone decided (spec approvals "Nhật ký duyệt"). */
-export const approvalVia = pgEnum('approval_via', ['web', 'telegram', 'web_chat']);
-/** How an approver was told (design D8). `group`: the plain notice in a Telegram group. */
+export const approvalVia = pgEnum('approval_via', ['web', 'telegram', 'web_chat', 'zalo']);
+/**
+ * How an approver was told (design D8). `group`: the plain notice in a Telegram group; `zalo`:
+ * a request from the worker's Zalo bot (change add-channel-zalo-dm D8).
+ */
 export const approvalNoticeVia = pgEnum('approval_notice_via', [
   'telegram',
   'email',
   'web_card',
   'group',
+  'zalo',
 ]);
 export const approvalNoticeKind = pgEnum('approval_notice_kind', ['notify', 'remind']);
 

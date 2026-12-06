@@ -1,5 +1,10 @@
 import { createServer } from 'node:http';
-import { createBudgetAlerter, createTelegramChannel, createWebChannel } from '@dw/channels';
+import {
+  createBudgetAlerter,
+  createTelegramChannel,
+  createWebChannel,
+  createZaloChannel,
+} from '@dw/channels';
 import { workerActions } from '@dw/connectors';
 import {
   createLogger,
@@ -76,9 +81,20 @@ const telegram = createTelegramChannel({
   logger,
   onTokenRevoked: (companyId, channelId) => onTokenRevoked(companyId, channelId),
 });
+// Zalo bots (change add-channel-zalo-dm D5, D10): 1:1 text; 401 and 429 e-mail Owner / Admin.
+let onZaloQuota: (companyId: string, channelId: string) => Promise<void> = async () => {};
+const zalo = createZaloChannel({
+  database,
+  secrets,
+  apiBase: config.ZALO_API_BASE,
+  logger,
+  onTokenRevoked: (companyId, channelId) => onTokenRevoked(companyId, channelId),
+  onQuotaExhausted: (companyId, channelId) => onZaloQuota(companyId, channelId),
+});
 const channelJobs = createChannelJobHandlers({
   database,
   telegram,
+  zalo,
   secrets,
   mailer,
   webOrigin: config.WEB_ORIGIN,
@@ -87,12 +103,13 @@ const channelJobs = createChannelJobHandlers({
   logger,
 });
 onTokenRevoked = channelJobs.tokenRevoked;
+onZaloQuota = channelJobs.zaloQuotaExhausted;
 const webChannel = createWebChannel(database);
 // Approvals (change add-approval-inbox): actions of the catalog, the demo one only on staging.
 const approvalJobs = createApprovalJobs({
   database,
   channel: webChannel,
-  channels: { telegram },
+  channels: { telegram, zalo },
   mailer,
   webOrigin: config.WEB_ORIGIN,
   queue: handle.approvals,
@@ -113,7 +130,7 @@ const handlers = createTaskHandlers({
   database,
   gateway,
   channel: webChannel,
-  channels: { telegram },
+  channels: { telegram, zalo },
   approvals: { actions: workerActions({ demo: config.DEMO_ACTIONS }), queue: handle.approvals },
   queue: handle.queue,
   model: config.WORKER_MODEL,

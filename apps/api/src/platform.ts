@@ -1,5 +1,10 @@
 import { grantTrial, type Notifier } from '@dw/billing';
-import { createBudgetAlerter, createTelegramChannel } from '@dw/channels';
+import {
+  createBudgetAlerter,
+  createTelegramChannel,
+  createZaloChannel,
+  deriveZaloConfirmKey,
+} from '@dw/channels';
 import {
   type CoalesceWindow,
   DEFAULT_COALESCE_WINDOW,
@@ -26,7 +31,9 @@ import {
   isPlatformAdminEmail,
   readSessionUser,
 } from './auth/index.ts';
+import { zaloBotProvider } from './channels/bot-providers.ts';
 import { createReplyThrottle } from './channels/webhook.ts';
+import { zaloApprovalCommand } from './channels/zalo-approval-command.ts';
 import { withApprovalCard } from './chat/approval-cards.ts';
 import { createChatHub } from './chat/hub.ts';
 import { type ApiConfig, googleCredentials } from './config.ts';
@@ -74,6 +81,8 @@ export type PlatformOptions = {
   readonly channels?: {
     readonly publicBaseUrl?: string;
     readonly telegramApiRoot?: string;
+    /** ZALO_API_BASE (change add-channel-zalo-dm D1). */
+    readonly zaloApiBase?: string;
     /** Gap between fixed replies to one unlinked person (default 30 s; tests use 0). */
     readonly linkReplyGapMs?: number;
   };
@@ -117,6 +126,27 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
   const verifyKey =
     options.verifyKey ??
     ((provider, apiKey): Promise<KeyCheck> => verifyProviderKey(provider, apiKey));
+
+  const zaloConfirmKey = deriveZaloConfirmKey(config.ENCRYPTION_KEY);
+  const channelWebhook = {
+    database,
+    window: DEFAULT_COALESCE_WINDOW,
+    queue: options.chatQueue,
+    channels: options.channelQueue,
+    linkKey: deriveLinkKey(config.ENCRYPTION_KEY),
+    linkReplies: createReplyThrottle(options.channels?.linkReplyGapMs ?? 30_000),
+    logger: options.logger,
+    now: options.now,
+    onBudgetExhausted,
+    onQueueError,
+    approvals: options.approvalQueue,
+    telegram: createTelegramChannel({
+      database,
+      secrets,
+      apiRoot: options.channels?.telegramApiRoot ?? 'https://api.telegram.org',
+      logger: options.logger,
+    }),
+  };
 
   return {
     auth,
@@ -175,25 +205,29 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
       apiRoot: options.channels?.telegramApiRoot ?? 'https://api.telegram.org',
       publicBaseUrl: options.channels?.publicBaseUrl,
       queue: options.channelQueue,
-      webhook: {
-        database,
-        window: DEFAULT_COALESCE_WINDOW,
-        queue: options.chatQueue,
-        channels: options.channelQueue,
-        linkKey: deriveLinkKey(config.ENCRYPTION_KEY),
-        linkReplies: createReplyThrottle(options.channels?.linkReplyGapMs ?? 30_000),
-        logger: options.logger,
-        now: options.now,
-        onBudgetExhausted,
-        onQueueError,
-        approvals: options.approvalQueue,
-        telegram: createTelegramChannel({
+      webhook: channelWebhook,
+      zaloWebhook: {
+        ...channelWebhook,
+        zalo: createZaloChannel({
           database,
           secrets,
-          apiRoot: options.channels?.telegramApiRoot ?? 'https://api.telegram.org',
+          apiBase: options.channels?.zaloApiBase,
           logger: options.logger,
         }),
+        zaloResendReplies: createReplyThrottle(60_000),
+        zaloCommand: (tx, channel, input) =>
+          zaloApprovalCommand(
+            {
+              approvals: options.approvalQueue,
+              confirmKey: zaloConfirmKey,
+              now: options.now ? () => (options.now?.() ?? new Date()).getTime() : undefined,
+            },
+            tx,
+            channel,
+            input,
+          ),
       },
+      zaloProvider: zaloBotProvider({ apiBase: options.channels?.zaloApiBase }),
     },
     resolveContext: async (headers) => {
       const user = await readSessionUser(auth, headers);

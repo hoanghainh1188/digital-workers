@@ -125,6 +125,12 @@ export const channelIdentities = pgTable(
     displayName: text('display_name').notNull(),
     username: text('username'),
     linkedAt: timestamp('linked_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Zalo only: the bot the account is linked with (`worker_channels.bot_external_id`). Zalo
+     * gives each bot its own user ids, so a Zalo link belongs to one bot, and survives the bot
+     * being disconnected and connected again (change add-channel-zalo-dm D9).
+     */
+    botExternalId: text('bot_external_id'),
   },
   (table) => [
     unique('channel_identities_company_id_id_unique').on(table.companyId, table.id),
@@ -133,12 +139,22 @@ export const channelIdentities = pgTable(
       columns: [table.companyId, table.memberId],
       foreignColumns: [members.companyId, members.id],
     }),
-    unique('channel_identities_external_unique').on(
-      table.companyId,
-      table.kind,
-      table.externalUserId,
+    check(
+      'channel_identities_zalo_bot_check',
+      sql`(${table.kind} = 'zalo') = (${table.botExternalId} IS NOT NULL)`,
     ),
-    unique('channel_identities_member_unique').on(table.companyId, table.kind, table.memberId),
+    uniqueIndex('channel_identities_external_uq')
+      .on(table.companyId, table.kind, table.externalUserId)
+      .where(sql`${table.kind} <> 'zalo'`),
+    uniqueIndex('channel_identities_member_uq')
+      .on(table.companyId, table.kind, table.memberId)
+      .where(sql`${table.kind} <> 'zalo'`),
+    uniqueIndex('channel_identities_zalo_external_uq')
+      .on(table.companyId, table.botExternalId, table.externalUserId)
+      .where(sql`${table.kind} = 'zalo'`),
+    uniqueIndex('channel_identities_zalo_member_uq')
+      .on(table.companyId, table.botExternalId, table.memberId)
+      .where(sql`${table.kind} = 'zalo'`),
   ],
 );
 
@@ -328,5 +344,64 @@ export const channelUpdateFailures = pgTable(
       foreignColumns: [workerChannels.companyId, workerChannels.id],
     }),
     check('channel_update_failures_positive', sql`${table.failures} > 0`),
+  ],
+);
+
+/**
+ * "Bot Zalo hết lượt gửi tin tháng này" e-mailed once per bot connection and month (VN time):
+ * a row is claimed with INSERT … ON CONFLICT DO NOTHING (change add-channel-zalo-dm D10).
+ */
+export const zaloQuotaNotices = pgTable(
+  'zalo_quota_notices',
+  {
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    workerChannelId: uuid('worker_channel_id').notNull(),
+    monthKey: text('month_key').notNull(),
+    createdAt,
+  },
+  (table) => [
+    primaryKey({
+      name: 'zalo_quota_notices_pk',
+      columns: [table.companyId, table.workerChannelId, table.monthKey],
+    }),
+    foreignKey({
+      name: 'zalo_quota_notices_company_channel_fk',
+      columns: [table.companyId, table.workerChannelId],
+      foreignColumns: [workerChannels.companyId, workerChannels.id],
+    }),
+  ],
+);
+
+/** Wrong approval confirm codes on Zalo: 10 per hour, member and bot (D7). Insert-only. */
+export const zaloConfirmFailures = pgTable(
+  'zalo_confirm_failures',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
+    workerChannelId: uuid('worker_channel_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    attemptedAt: timestamp('attempted_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'zalo_confirm_failures_company_channel_fk',
+      columns: [table.companyId, table.workerChannelId],
+      foreignColumns: [workerChannels.companyId, workerChannels.id],
+    }),
+    foreignKey({
+      name: 'zalo_confirm_failures_company_member_fk',
+      columns: [table.companyId, table.memberId],
+      foreignColumns: [members.companyId, members.id],
+    }),
+    index('zalo_confirm_failures_member_idx').on(
+      table.companyId,
+      table.workerChannelId,
+      table.memberId,
+      table.attemptedAt,
+    ),
   ],
 );

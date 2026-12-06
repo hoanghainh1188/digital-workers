@@ -10,11 +10,16 @@ export const CHANNEL_TEXTS = {
       : `Chào bạn, mình là ${input.workerName}. Bạn đã xin nhiều mã ghép trong giờ qua; hãy dùng mã gần nhất hoặc thử lại sau ít phút tại ${input.linkUrl}.`,
   linkInGroup: (botUsername: string) =>
     `Bạn chưa ghép tài khoản. Hãy nhắn riêng cho @${botUsername} để ghép.`,
-  linkConfirmed: (input: { memberName: string; maskedEmail: string }) =>
-    `Đã ghép tài khoản Telegram này với ${input.memberName} (${input.maskedEmail}). Không phải bạn? Hãy báo Admin của công ty.`,
+  linkConfirmed: (input: { memberName: string; maskedEmail: string; app?: 'Telegram' | 'Zalo' }) =>
+    `Đã ghép tài khoản ${input.app ?? 'Telegram'} này với ${input.memberName} (${input.maskedEmail}). Không phải bạn? Hãy báo Admin của công ty.`,
   groupNotRegistered: (workerName: string) =>
     `Nhóm này chưa được đăng ký cho ${workerName}. Admin của công ty cần đăng ký nhóm trên web.`,
   textOnly: () => 'Mình chưa đọc được file, ảnh hay tin thoại. Vui lòng gửi văn bản.',
+  /** Zalo drops the words sent with a link (change add-channel-zalo-dm D3). */
+  zaloLinkMessage: () =>
+    'Zalo không gửi kèm lời nhắn khi tin có link. Vui lòng gõ yêu cầu không kèm link, hoặc gửi qua web chat.',
+  /** Zalo does not resend a message the webhook failed on (D2): ask the person to. */
+  receiveFailed: () => 'Có lỗi khi nhận tin, vui lòng gửi lại.',
   sentPrivately: (memberName: string) => `Đã gửi riêng cho ${memberName}.`,
   sentPrivatelyInPart: (memberName: string) =>
     `Đã gửi riêng cho ${memberName} nhưng chưa gửi được hết. Vui lòng hỏi lại.`,

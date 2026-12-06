@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { type ChatAppKind, identityScope } from './chat-identity.ts';
 import type { Database } from './client.ts';
 import { channelIdentities, workerChannels } from './schema/channels.ts';
 import { chatConversations, taskMessages } from './schema/tasks.ts';
@@ -244,19 +245,23 @@ export async function directConversationFor(
     readonly workerId: string;
     readonly memberId: string;
     readonly workerChannelId: string;
+    /** Default Telegram. Zalo needs the bot: its links are per bot (D9). */
+    readonly kind?: ChatAppKind;
+    readonly botExternalId?: string;
   },
 ): Promise<string | null> {
+  const kind = input.kind ?? 'telegram';
   const [identity] = await tx
     .select({ externalUserId: channelIdentities.externalUserId })
     .from(channelIdentities)
     .where(
-      and(eq(channelIdentities.memberId, input.memberId), eq(channelIdentities.kind, 'telegram')),
+      and(eq(channelIdentities.memberId, input.memberId), identityScope(kind, input.botExternalId)),
     );
   if (!identity) return null;
   const open = and(
     eq(chatConversations.workerId, input.workerId),
     eq(chatConversations.memberId, input.memberId),
-    eq(chatConversations.kind, 'telegram'),
+    eq(chatConversations.kind, kind),
     eq(chatConversations.status, 'open'),
     isNull(chatConversations.chatGroupId),
   );
@@ -265,7 +270,7 @@ export async function directConversationFor(
     .from(chatConversations)
     .where(open);
   if (existing) {
-    // In a 1:1 chat with a Telegram user, the chat id is the user's id.
+    // In a 1:1 chat (Telegram and Zalo alike), the chat id is the user's id.
     await tx
       .update(chatConversations)
       .set({ workerChannelId: input.workerChannelId, externalChatId: identity.externalUserId })
@@ -278,7 +283,7 @@ export async function directConversationFor(
       companyId: input.companyId,
       workerId: input.workerId,
       memberId: input.memberId,
-      kind: 'telegram',
+      kind,
       workerChannelId: input.workerChannelId,
       externalChatId: identity.externalUserId,
     })

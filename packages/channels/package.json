@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
-    "./testing-telegram": "./src/testing-telegram.ts"
+    "./testing-telegram": "./src/testing-telegram.ts",
+    "./testing-zalo": "./src/testing-zalo.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
