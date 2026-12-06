@@ -89,7 +89,11 @@ Bot Zalo SHALL chỉ xử lý tin văn bản. Ảnh, sticker, tin thoại, file 
 - **THEN** webhook trả 200, không lưu tin, không `Task` và bot không trả lời
 
 ### Requirement: Người giao việc trên Zalo
-Tin 1:1 gửi bot Zalo SHALL chỉ tạo `Task` khi người gửi đã ghép tài khoản Zalo và có quyền giao việc cho worker như ở web chat. Người chưa ghép MUST nhận hướng dẫn ghép tài khoản như Telegram. Người đã ghép mà không có quyền MUST nhận câu "Bạn chưa được giao việc cho …", không có `Task`.
+Tin 1:1 gửi bot Zalo SHALL chỉ tạo `Task` khi người gửi đã ghép tài khoản Zalo và có quyền giao việc cho worker như ở web chat. Người chưa ghép MUST nhận hướng dẫn ghép tài khoản như Telegram. Người đã ghép mà không có quyền MUST nhận câu "Bạn chưa được giao việc cho …", không có `Task`. Mỗi tin 1:1 của người chưa ghép MUST được tính vào số tin người lạ của worker cho bộ theo dõi, kể cả khi bot không trả lời vì giới hạn 30 giây.
+
+#### Scenario: Người lạ được đếm
+- **WHEN** người chưa ghép Zalo nhắn bot Zalo của worker Chính thức 3 tin trong 10 giây
+- **THEN** số tin người lạ hôm nay của worker tăng 3, bot chỉ trả hướng dẫn ghép một lần
 
 #### Scenario: Trưởng phòng phòng mình
 - **WHEN** Trưởng phòng đã ghép Zalo nhắn bot Zalo của worker Chính thức phòng mình
@@ -143,11 +147,15 @@ Tin yêu cầu duyệt gửi qua Zalo SHALL có mã việc, tóm tắt, hạn, c
 - **THEN** người quản lý nhận tin riêng từ bot có mã việc, tóm tắt, hạn, hai cách trả lời và link hộp duyệt
 
 ### Requirement: Duyệt bằng mã ngắn trên Zalo
-Người đã ghép Zalo nhắn riêng bot `2 <mã>` SHALL từ chối ngay; `1 <mã>` MUST chỉ làm bot hỏi lại "Chắc chắn đồng ý? Việc này không lấy lại được." kèm mã xác nhận 3 số, và chỉ `1 <mã> <mã xác nhận>` đúng, còn hạn 5 phút mới đồng ý. Mã việc MUST chỉ tìm trong `Approval` đang chờ của worker sở hữu bot. Quyền duyệt MUST kiểm trong code lúc nhận lệnh; tin khớp mẫu lệnh MUST NOT tới mô hình.
+Người đã ghép Zalo nhắn riêng bot `2 <mã>` SHALL từ chối ngay, không bước xác nhận; `1 <mã>` MUST chỉ làm bot hỏi lại "Chắc chắn đồng ý? Việc này không lấy lại được." kèm mã xác nhận 3 số, và chỉ `1 <mã> <mã xác nhận>` đúng, còn hạn 5 phút mới đồng ý. Mã việc MUST chỉ tìm trong `Approval` đang chờ của worker sở hữu bot. Quyền duyệt MUST kiểm trong code lúc nhận lệnh; tin khớp mẫu lệnh MUST NOT tới mô hình. Câu kết quả MUST nêu mã và tóm tắt việc.
 
 #### Scenario: Đồng ý có xác nhận
 - **WHEN** người quản lý đã ghép Zalo nhắn `1 K7Q2` rồi nhắn đúng `1 K7Q2 <mã xác nhận>` bot vừa gửi
-- **THEN** `Approval` K7Q2 được duyệt, ghi nơi duyệt là Zalo, bot trả "Đã đồng ý · K7Q2"
+- **THEN** `Approval` K7Q2 được duyệt, ghi nơi duyệt là Zalo, bot trả "Đã đồng ý · K7Q2 — <worker> muốn <loại hành động>: <tóm tắt>"
+
+#### Scenario: Từ chối một lần gõ
+- **WHEN** người quản lý đã ghép Zalo nhắn `2 K7Q2`
+- **THEN** `Approval` K7Q2 bị từ chối ngay, ghi nơi duyệt là Zalo, bot trả "Đã từ chối · K7Q2 — <worker> muốn <loại hành động>: <tóm tắt>"
 
 #### Scenario: Chỉ nhắn một lần
 - **WHEN** người quản lý nhắn `1 K7Q2` và không nhắn gì thêm
@@ -168,3 +176,10 @@ Người đã ghép Zalo nhắn riêng bot `2 <mã>` SHALL từ chối ngay; `1 
 #### Scenario: Việc đã được xử lý
 - **WHEN** người duyệt nhắn `2 K7Q2` sau khi việc đã được đồng ý trên web
 - **THEN** bot trả "Việc này đã được xử lý" và `Approval` không đổi
+
+### Requirement: Giới hạn sai mã xác nhận trên Zalo
+Mỗi thành viên SHALL nhập sai mã xác nhận đồng ý tối đa 10 lần mỗi giờ trên mỗi bot Zalo; quá giới hạn, lệnh đồng ý có mã xác nhận MUST bị bỏ qua tới hết giờ đó. Giới hạn MUST giữ nguyên khi máy chủ khởi động lại hoặc chạy nhiều tiến trình.
+
+#### Scenario: Sai mã xác nhận quá nhiều
+- **WHEN** người quản lý nhắn sai mã xác nhận 10 lần trong một giờ, máy chủ khởi động lại, rồi nhắn mã xác nhận đúng
+- **THEN** `Approval` vẫn chờ, bot trả câu đã nhập sai quá nhiều lần và mã không được so
