@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   approvalCallbackData,
@@ -7,7 +6,8 @@ import {
 } from './approval-buttons.ts';
 
 describe('Telegram approval buttons (add-approval-inbox 5.1)', () => {
-  const id = randomUUID();
+  // A fixed id with no digits of the card's content: a random one could contain "285".
+  const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 
   it('callback data is at most 64 bytes and holds only the id and the choice', () => {
     for (const choice of ['a', 'c', 'x', 'r'] as const) {
