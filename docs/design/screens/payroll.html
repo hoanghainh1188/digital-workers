@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bảng lương nhân viên số — Digital Workers (thiết kế)</title>
+  <link rel="stylesheet" href="_shared.css">
+  <style>
+    .muted { color: var(--muted-foreground); }
+    .nav-link .count {
+      margin-left: auto; min-width: 1.25rem; height: 1.25rem; padding: 0 0.35rem; border-radius: 999px;
+      display: inline-grid; place-items: center; font-size: 0.6875rem; font-weight: 700;
+      background: var(--primary); color: var(--primary-foreground);
+    }
+
+    /* Page header & controls */
+    .page-head { align-items: flex-end; margin-bottom: 1rem; }
+    .head-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    .head-actions .select { width: auto; height: 2.5rem; font-size: var(--text-sm); padding-right: 2rem; font-weight: 500; }
+
+    /* Top tabs: Payroll vs Morning Report */
+    .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); overflow-x: auto; margin-bottom: 1.25rem; }
+    .tab {
+      display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.625rem 0.875rem;
+      border: 0; background: none; font-size: var(--text-sm); font-weight: 500; color: var(--muted-foreground);
+      white-space: nowrap; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px;
+    }
+    .tab[aria-selected='true'] { color: var(--foreground); border-bottom-color: var(--primary); font-weight: 600; }
+    .tab:hover { color: var(--foreground); }
+    .tab .dot-on { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--success); }
+
+    /* Budget alert banner */
+    .banner { margin-bottom: 1.25rem; }
+    .banner .callout { align-items: center; }
+    .banner .callout > div { flex: 1; }
+    .banner .callout a { font-weight: 600; }
+
+    /* KPI strip */
+    .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.875rem; margin-bottom: 1.25rem; }
+    .kpi { padding: 1.125rem 1.25rem; display: grid; gap: 0.375rem; align-content: start; }
+    .kpi .k-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: var(--text-xs); font-weight: 600; color: var(--muted-foreground); }
+    .kpi .k-val { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .kpi .k-sub { font-size: var(--text-xs); color: var(--muted-foreground); line-height: 1.45; }
+    .kpi .k-sub b { color: var(--foreground); font-weight: 600; }
+    .kpi.primary {
+      background: linear-gradient(155deg, oklch(98.5% 0.015 258), var(--background));
+      border-color: oklch(88% 0.04 258);
+    }
+    .kpi.primary .k-val { color: var(--primary-ink); }
+    .est-tag {
+      display: inline-flex; align-items: center; height: 1.25rem; padding: 0 0.45rem; border-radius: 999px;
+      font-size: 0.6875rem; font-weight: 600; background: var(--primary-soft); color: var(--primary-ink);
+    }
+    .delta-up { color: var(--warning-ink); font-weight: 600; }
+    .delta-ok { color: var(--success-ink); font-weight: 600; }
+
+    /* Table toolbar */
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 0.625rem; align-items: center;
+      padding: 0.875rem 1rem; border-bottom: 1px solid var(--border);
+    }
+    .seg {
+      display: inline-flex; padding: 0.2rem; border-radius: 8px;
+      background: var(--muted); border: 1px solid var(--border);
+    }
+    .seg button {
+      border: 0; background: transparent; padding: 0.35rem 0.75rem; border-radius: 6px;
+      font-size: var(--text-xs); font-weight: 600; color: var(--muted-foreground); cursor: pointer;
+    }
+    .seg button[aria-pressed='true'] {
+      background: var(--background); color: var(--foreground); box-shadow: var(--shadow-sm);
+    }
+    .toolbar .spacer { margin-left: auto; }
+    .toolbar .select { width: auto; height: 2.25rem; font-size: var(--text-xs); padding-right: 1.85rem; }
+    .scope-pill {
+      display: inline-flex; align-items: center; gap: 0.4rem; height: 2.125rem; padding: 0 0.75rem;
+      border-radius: 999px; background: var(--role-manager-soft); color: var(--role-manager-ink);
+      font-size: var(--text-xs); font-weight: 600;
+    }
+
+    /* Payroll data table */
+    table.data th.r, table.data td.r { text-align: right; white-space: nowrap; }
+    .worker-cell { display: flex; align-items: center; gap: 0.75rem; min-width: 14rem; }
+    .worker-cell .worker-avatar { width: 2.25rem; height: 2.25rem; font-size: 0.6875rem; }
+    .worker-cell .worker-avatar::after { width: 0.55rem; height: 0.55rem; }
+    .worker-cell b { display: block; font-weight: 600; line-height: 1.3; }
+    .worker-cell .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-top: 0.15rem; font-size: var(--text-xs); color: var(--muted-foreground); }
+
+    .budget-cell { min-width: 12.5rem; display: grid; gap: 0.3rem; }
+    .budget-top { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; font-variant-numeric: tabular-nums; }
+    .budget-top b { font-weight: 650; }
+    .budget-top small { color: var(--muted-foreground); font-size: var(--text-xs); }
+    .budget-meta { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: var(--text-xs); }
+    .pct-warn { color: var(--warning-ink); font-weight: 600; }
+    .pct-over { color: var(--destructive-ink); font-weight: 600; }
+
+    .metric-stack { font-variant-numeric: tabular-nums; }
+    .metric-stack b { display: block; font-weight: 600; }
+    .metric-stack small { display: block; font-size: var(--text-xs); color: var(--muted-foreground); }
+
+    tr.row-warn { background: oklch(99.2% 0.014 85); }
+    tr.row-over { background: oklch(99.1% 0.012 25); }
+    tr.row-off { opacity: 0.72; }
+    tfoot tr.total td {
+      padding: 0.875rem 1rem; background: var(--canvas); border-top: 1.5px solid var(--border-strong);
+      font-weight: 650; font-variant-numeric: tabular-nums;
+    }
+
+    .table-foot {
+      display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: center; justify-content: space-between;
+      padding: 0.75rem 1rem; border-top: 1px solid var(--border); background: var(--canvas);
+      font-size: var(--text-xs); color: var(--muted-foreground);
+      border-radius: 0 0 calc(var(--radius) + 4px) calc(var(--radius) + 4px);
+    }
+
+    /* Department share bar */
+    .dept-share { min-width: 11rem; display: grid; gap: 0.3rem; }
+    .dept-name b { display: block; font-weight: 600; }
+    .dept-name small { color: var(--muted-foreground); font-size: var(--text-xs); }
+
+    /* Empty state */
+    .empty { display: grid; justify-items: center; gap: 0.625rem; padding: 3.5rem 1.5rem; text-align: center; color: var(--muted-foreground); }
+    .empty .art { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 30%; background: var(--muted); color: var(--muted-foreground); }
+    .empty .art svg { width: 1.75rem; height: 1.75rem; }
+    .empty b { color: var(--foreground); font-size: var(--text-lg); }
+    .empty p { max-width: 44ch; font-size: var(--text-sm); }
+
+    /* Morning report tab layout */
+    .mr-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 1.25rem; align-items: start; }
+    .mr-card { padding: 1.25rem 1.5rem; display: grid; gap: 1.125rem; }
+    .mr-card h2 { font-size: var(--text-base); font-weight: 650; }
+    .mr-card .lead { font-size: var(--text-sm); color: var(--muted-foreground); margin-top: 0.2rem; }
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+      padding: 0.875rem 1rem; border-radius: var(--radius); background: var(--canvas); border: 1px solid var(--border);
+    }
+    .switch-row b { display: block; font-size: var(--text-sm); font-weight: 600; }
+    .switch-row small { color: var(--muted-foreground); font-size: var(--text-xs); }
+    .toggle {
+      position: relative; width: 2.75rem; height: 1.5rem; border-radius: 999px; flex: none;
+      background: var(--primary); border: 0; cursor: pointer;
+    }
+    .toggle::after {
+      content: ''; position: absolute; top: 3px; right: 3px; width: 1.125rem; height: 1.125rem;
+      border-radius: 50%; background: white; box-shadow: var(--shadow-sm);
+    }
+    .toggle.off { background: var(--border-strong); }
+    .toggle.off::after { right: auto; left: 3px; }
+    .form-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.875rem; }
+
+    .channel-box {
+      display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem;
+      border-radius: var(--radius); border: 1px solid var(--border); background: var(--background); font-size: var(--text-sm);
+    }
+    .channel-icon {
+      display: grid; place-items: center; width: 2.125rem; height: 2.125rem; border-radius: 8px;
+      background: var(--primary-soft); color: var(--primary-ink); flex: none;
+    }
+    .channel-icon svg { width: 1.125rem; height: 1.125rem; }
+    .channel-box b { display: block; font-weight: 600; }
+    .channel-box small { color: var(--muted-foreground); font-size: var(--text-xs); }
+    .channel-box .badge { margin-left: auto; }
+
+    .recipients { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+    .recipients li {
+      display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0.875rem;
+      border-bottom: 1px solid var(--border); font-size: var(--text-sm);
+    }
+    .recipients li:last-child { border-bottom: 0; }
+    .recipients .avatar { width: 1.875rem; height: 1.875rem; font-size: 0.6875rem; }
+    .recipients .who { flex: 1; min-width: 0; }
+    .recipients .who b { display: block; font-weight: 600; font-size: var(--text-sm); }
+    .recipients .who small { display: block; color: var(--muted-foreground); font-size: var(--text-xs); }
+
+    /* Chat preview frame (Telegram morning report) */
+    .chat-preview { overflow: hidden; }
+    .chat-top {
+      display: flex; align-items: center; gap: 0.75rem; padding: 0.875rem 1.125rem;
+      border-bottom: 1px solid var(--border); background: var(--background);
+    }
+    .chat-top b { display: block; font-size: var(--text-sm); font-weight: 650; }
+    .chat-top small { display: block; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .chat-canvas {
+      padding: 1.125rem; background: oklch(96.5% 0.012 250);
+      display: grid; gap: 0.625rem;
+    }
+    .msg-bubble {
+      background: var(--background); border: 1px solid var(--border); border-radius: 4px 14px 14px 14px;
+      padding: 0.9375rem 1.0625rem; font-size: 0.84375rem; line-height: 1.55;
+      box-shadow: var(--shadow-sm); display: grid; gap: 0.625rem;
+    }
+    .msg-bubble .m-title { font-weight: 700; font-size: var(--text-sm); }
+    .msg-bubble .m-sec { border-top: 1px dashed var(--border); padding-top: 0.5rem; display: grid; gap: 0.25rem; }
+    .msg-bubble .m-sec-h { font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-foreground); }
+    .msg-bubble ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.2rem; }
+    .msg-bubble .m-time { justify-self: end; font-size: 0.6875rem; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+    .tg-buttons { display: grid; gap: 0.375rem; }
+    .tg-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.375rem; }
+    .tg-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
+      height: 2.125rem; padding: 0 0.75rem; border-radius: 8px; border: 1px solid oklch(84% 0.04 258);
+      background: oklch(99% 0.008 258); color: var(--primary-ink); font-size: var(--text-xs); font-weight: 600;
+      cursor: pointer;
+    }
+    .tg-btn.ok { color: var(--success-ink); border-color: oklch(84% 0.06 155); background: oklch(98.5% 0.015 155); }
+    .tg-btn.no { color: var(--destructive-ink); border-color: oklch(86% 0.05 27); background: oklch(98.8% 0.012 27); }
+    .tg-btn:hover { filter: brightness(0.97); }
+
+    /* Estimate settings dialog */
+    .dialog.wide { width: min(44rem, 100%); }
+    .est-group { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+    .est-group-head {
+      display: flex; align-items: center; gap: 0.625rem; padding: 0.625rem 0.875rem;
+      background: var(--canvas); border-bottom: 1px solid var(--border); font-size: var(--text-sm);
+    }
+    .est-group-head .worker-avatar { width: 1.75rem; height: 1.75rem; font-size: 0.625rem; }
+    .est-group-head .worker-avatar::after { width: 0.45rem; height: 0.45rem; }
+    .est-group-head small { margin-left: auto; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .est-rows { list-style: none; margin: 0; padding: 0; }
+    .est-rows li {
+      display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0.875rem;
+      border-bottom: 1px solid var(--border); font-size: var(--text-sm);
+    }
+    .est-rows li:last-child { border-bottom: 0; }
+    .est-rows .skill-name { flex: 1; min-width: 0; }
+    .est-rows .skill-name small { display: block; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .min-input { display: inline-flex; align-items: center; gap: 0.375rem; }
+    .min-input .input { width: 4.75rem; height: 2.125rem; text-align: right; font-variant-numeric: tabular-nums; padding: 0 0.5rem; }
+    .min-input span { font-size: var(--text-xs); color: var(--muted-foreground); white-space: nowrap; }
+
+    .btn-sm { height: 2rem; padding: 0 0.75rem; font-size: var(--text-xs); }
+
+    @media (max-width: 1080px) {
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .mr-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 640px) {
+      .kpis { grid-template-columns: minmax(0, 1fr); }
+      .form-2 { grid-template-columns: minmax(0, 1fr); }
+      .col-hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Prototype state switcher (not part of the product UI) -->
+  <div class="proto-bar" role="region" aria-label="Điều khiển bản thiết kế">
+    <strong>Thiết kế · Bảng lương &amp; Báo cáo sáng</strong>
+    <fieldset>
+      <legend>Vai trò</legend>
+      <label><input type="radio" name="role" value="owner" checked><span>Owner (Đức)</span></label>
+      <label><input type="radio" name="role" value="admin"><span>Admin (Quốc Anh)</span></label>
+      <label><input type="radio" name="role" value="manager"><span>Trưởng phòng (Lan · Kinh doanh)</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Màn hình</legend>
+      <label><input type="radio" name="view" value="overview" checked><span>Theo nhân viên số</span></label>
+      <label><input type="radio" name="view" value="by-dept"><span>Theo phòng ban</span></label>
+      <label><input type="radio" name="view" value="estimate"><span>Nhập định mức giờ công</span></label>
+      <label><input type="radio" name="view" value="morning"><span>Báo cáo sáng</span></label>
+      <label><input type="radio" name="view" value="empty"><span>Tháng trống</span></label>
+    </fieldset>
+    <a href="credit.html">← Credit</a>
+    <a href="approval-inbox.html">Hộp duyệt →</a>
+  </div>
+
+  <div class="app">
+    <nav class="sidebar" aria-label="Điều hướng chính">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">DW</span> Digital Workers</div>
+      <div class="company-switch"><span class="avatar" aria-hidden="true">AP</span><div>Gốm An Phú<small>23 người · 6 nhân viên số</small></div></div>
+
+      <div class="nav-group">
+        <h2>Làm việc</h2>
+        <a class="nav-link" href="web-chat.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Trò chuyện</a>
+        <a class="nav-link" href="approval-inbox.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg>Hộp duyệt việc<span class="count" aria-label="2 việc chờ duyệt">2</span></a>
+        <a class="nav-link" href="review.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>Kiểm duyệt</a>
+        <a class="nav-link" href="org-chart.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-3h14v3"/></svg>Sơ đồ nhân sự số</a>
+        <a class="nav-link" href="skill-library.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/></svg>Thư viện kỹ năng</a>
+      </div>
+
+      <div class="nav-group secondary-nav">
+        <h2>Công ty</h2>
+        <a class="nav-link" href="departments.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/></svg>Phòng ban</a>
+        <a class="nav-link" href="users.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Người dùng</a>
+        <a class="nav-link" href="payroll.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6M7 17h4"/></svg>Bảng lương</a>
+        <a class="nav-link" href="credit.html" data-show="role:owner,admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.8 9A3 3 0 0 0 12 7.5c-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2a3 3 0 0 1-2.8-1.5M12 6v1.5M12 16.5V18"/></svg>Credit</a>
+      </div>
+
+      <div class="sidebar-footer">
+        <span class="avatar" aria-hidden="true" data-show="role:owner">TĐ</span><span data-show="role:owner">Trần Minh Đức<small>Owner</small></span>
+        <span class="avatar a3" aria-hidden="true" data-show="role:admin" hidden>QA</span><span data-show="role:admin" hidden>Lê Quốc Anh<small>Admin</small></span>
+        <span class="avatar a2" aria-hidden="true" data-show="role:manager" hidden>NL</span><span data-show="role:manager" hidden>Nguyễn Thị Lan<small>Trưởng phòng · Kinh doanh</small></span>
+      </div>
+    </nav>
+
+    <main class="main">
+      <header class="page-head">
+        <div>
+          <p class="eyebrow">Công ty</p>
+          <h1>Bảng lương nhân viên số</h1>
+          <p data-show="role:owner,admin">Chi phí, khối lượng công việc và giờ công tiết kiệm ước tính của toàn công ty theo tháng.</p>
+          <p data-show="role:manager" hidden>Chi phí, khối lượng công việc và giờ công tiết kiệm ước tính của nhân viên số thuộc <b>Phòng Kinh doanh</b>.</p>
+        </div>
+        <div class="head-actions" data-show="view:overview,by-dept,estimate,empty">
+          <label>
+            <span class="sr-only">Chọn tháng</span>
+            <select class="select">
+              <option selected>Tháng 12/2026</option>
+              <option>Tháng 11/2026</option>
+              <option>Tháng 10/2026</option>
+            </select>
+          </label>
+          <button class="btn btn-outline" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            Định mức giờ công
+          </button>
+        </div>
+      </header>
+
+      <!-- Top tabs -->
+      <div class="tabs" role="tablist" aria-label="Bảng lương và báo cáo">
+        <button class="tab" role="tab" type="button" aria-selected="true" data-show="view:overview,by-dept,estimate,empty">Bảng lương tháng</button>
+        <button class="tab" role="tab" type="button" aria-selected="false" data-show="view:morning" hidden>Bảng lương tháng</button>
+        <button class="tab" role="tab" type="button" aria-selected="false" data-show="view:overview,by-dept,estimate,empty">Báo cáo sáng <span class="dot-on" title="Đang bật"></span></button>
+        <button class="tab" role="tab" type="button" aria-selected="true" data-show="view:morning" hidden>Báo cáo sáng <span class="dot-on" title="Đang bật"></span></button>
+      </div>
+
+      <!-- ========================================================= PAYROLL VIEW -->
+      <div data-show="view:overview,by-dept,estimate,empty">
+        <!-- Budget warning banner (80% & 100%) -->
+        <div class="banner" data-show="view:overview,by-dept,estimate">
+          <div class="callout callout-warning" role="status">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></svg>
+            <div>
+              <b>2 nhân viên số cần chú ý ngân sách tháng 12:</b>
+              <b>Huy · Hỗ trợ đơn hàng</b> đã dùng hết 100% ngân sách (ngừng nhận việc mới);
+              <b>An · Chăm sóc đại lý</b> đã đạt 90% (vượt ngưỡng cảnh báo 80%).
+              Đã gửi thông báo cho người quản lý. <a href="worker-profile.html">Điều chỉnh ngân sách →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI summary strip -->
+        <section class="kpis" aria-label="Tổng hợp tháng 12/2026" data-show="view:overview,by-dept,estimate">
+          <!-- KPI 1: Total monthly cost -->
+          <div class="card kpi primary">
+            <div class="k-top">
+              <span>Tổng chi phí tháng 12</span>
+              <span class="delta-up">+12% so với T11</span>
+            </div>
+            <div class="k-val" data-show="role:owner,admin">1.542.300đ</div>
+            <div class="k-val" data-show="role:manager" hidden>1.381.300đ</div>
+            <div class="k-sub" data-show="role:owner,admin">Trên tổng ngân sách <b>3.500.000đ</b> (44%) · 5 nhân viên số</div>
+            <div class="k-sub" data-show="role:manager" hidden>Trên tổng ngân sách <b>1.900.000đ</b> (73%) · 3 nhân viên số</div>
+          </div>
+
+          <!-- KPI 2: Completed tasks -->
+          <div class="card kpi">
+            <div class="k-top">
+              <span>Việc hoàn thành</span>
+            </div>
+            <div class="k-val" data-show="role:owner,admin">418 việc</div>
+            <div class="k-val" data-show="role:manager" hidden>332 việc</div>
+            <div class="k-sub" data-show="role:owner,admin">Trung bình <b>3.690đ / việc</b> · 14 việc lỗi hoặc dừng</div>
+            <div class="k-sub" data-show="role:manager" hidden>Trung bình <b>4.160đ / việc</b> · 11 việc lỗi hoặc dừng</div>
+          </div>
+
+          <!-- KPI 3: Approval rate -->
+          <div class="card kpi">
+            <div class="k-top">
+              <span>Tỉ lệ phải duyệt</span>
+            </div>
+            <div class="k-val" data-show="role:owner,admin">19%</div>
+            <div class="k-val" data-show="role:manager" hidden>22%</div>
+            <div class="k-sub" data-show="role:owner,admin"><b>79 / 418 việc</b> cần người duyệt trước khi làm</div>
+            <div class="k-sub" data-show="role:manager" hidden><b>73 / 332 việc</b> cần người duyệt trước khi làm</div>
+          </div>
+
+          <!-- KPI 4: Estimated hours saved -->
+          <div class="card kpi">
+            <div class="k-top">
+              <span>Giờ công tiết kiệm</span>
+              <span class="est-tag">Ước tính</span>
+            </div>
+            <div class="k-val" data-show="role:owner,admin">~84,5 giờ</div>
+            <div class="k-val" data-show="role:manager" hidden>~65,0 giờ</div>
+            <div class="k-sub" data-show="role:owner,admin">≈ <b>10,6 ngày công</b> · tính từ định mức quản lý nhập</div>
+            <div class="k-sub" data-show="role:manager" hidden>≈ <b>8,1 ngày công</b> · tính từ định mức quản lý nhập</div>
+          </div>
+        </section>
+
+        <!-- Main payroll table card -->
+        <section class="card" aria-labelledby="payroll-table-title">
+          <div class="toolbar">
+            <!-- View switcher (Owner/Admin can switch Worker vs Department) -->
+            <div class="seg" role="group" aria-label="Kiểu xem" data-show="role:owner,admin">
+              <button type="button" aria-pressed="true" data-show="view:overview,estimate,empty">Theo nhân viên số</button>
+              <button type="button" aria-pressed="false" data-show="view:by-dept" hidden>Theo nhân viên số</button>
+              <button type="button" aria-pressed="false" data-show="view:overview,estimate,empty">Theo phòng ban</button>
+              <button type="button" aria-pressed="true" data-show="view:by-dept" hidden>Theo phòng ban</button>
+            </div>
+            <!-- Manager always sees own department scope pill -->
+            <span class="scope-pill" data-show="role:manager" hidden>
+              Phạm vi: Phòng Kinh doanh
+            </span>
+
+            <div class="spacer"></div>
+
+            <!-- Filters -->
+            <label data-show="role:owner,admin view:overview,estimate">
+              <span class="sr-only">Lọc theo phòng ban</span>
+              <select class="select">
+                <option selected>Tất cả phòng ban (3)</option>
+                <option>Phòng Kinh doanh</option>
+                <option>Phòng Kế toán</option>
+                <option>Phòng Nhân sự</option>
+              </select>
+            </label>
+            <label data-show="view:overview,estimate">
+              <span class="sr-only">Lọc theo ngân sách</span>
+              <select class="select">
+                <option selected>Mọi mức ngân sách</option>
+                <option>Cảnh báo ≥ 80% (2)</option>
+                <option>Đã hết ngân sách (1)</option>
+              </select>
+            </label>
+          </div>
+
+          <!-- ==================== WORKER VIEW TABLE ==================== -->
+          <div class="table-wrap" data-show="view:overview,estimate">
+            <table class="data" id="payroll-table-title">
+              <thead>
+                <tr>
+                  <th scope="col">Nhân viên số</th>
+                  <th scope="col">Chi phí / Ngân sách tháng</th>
+                  <th scope="col" class="r">Số việc</th>
+                  <th scope="col" class="r col-hide-sm">Tỉ lệ phải duyệt</th>
+                  <th scope="col" class="r">Giờ tiết kiệm <span class="muted" style="font-weight:500;text-transform:none">(ước tính)</span></th>
+                  <th scope="col" class="r"><span class="sr-only">Thao tác</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- Row 1: Kinh doanh - Over 100% budget -->
+                <tr class="row-over">
+                  <td>
+                    <div class="worker-cell">
+                      <span class="worker-avatar w4" aria-hidden="true">HĐ</span>
+                      <div>
+                        <b>Huy · Hỗ trợ đơn hàng</b>
+                        <span class="sub">
+                          <span>Phòng Kinh doanh</span>
+                          <span class="st st-active">Chính thức</span>
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="budget-cell">
+                      <div class="budget-top">
+                        <b>800.000đ</b>
+                        <small>/ 800.000đ</small>
+                      </div>
+                      <div class="meter over"><i style="width: 100%"></i></div>
+                      <div class="budget-meta">
+                        <span class="pct-over">100% · Đã hết ngân sách</span>
+                        <span class="muted">Ngừng nhận việc mới</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>164</b>
+                      <small>5 lỗi / dừng</small>
+                    </div>
+                  </td>
+                  <td class="r col-hide-sm">
+                    <div class="metric-stack">
+                      <b>15%</b>
+                      <small>25 / 164 việc</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>~27,3 giờ</b>
+                      <small>10 phút / việc</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <a class="btn btn-outline btn-sm" href="worker-profile.html">Hồ sơ</a>
+                  </td>
+                </tr>
+
+                <!-- Row 2: Kinh doanh - Warning >= 80% -->
+                <tr class="row-warn">
+                  <td>
+                    <div class="worker-cell">
+                      <span class="worker-avatar w2" aria-hidden="true">AĐ</span>
+                      <div>
+                        <b>An · Chăm sóc đại lý</b>
+                        <span class="sub">
+                          <span>Phòng Kinh doanh</span>
+                          <span class="st st-probation">Thử việc</span>
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="budget-cell">
+                      <div class="budget-top">
+                        <b>268.900đ</b>
+                        <small>/ 300.000đ</small>
+                      </div>
+                      <div class="meter warn"><i style="width: 90%"></i></div>
+                      <div class="budget-meta">
+                        <span class="pct-warn">90% · Cảnh báo 80%</span>
+                        <span class="muted">Còn 31.100đ</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>72</b>
+                      <small>4 lỗi / dừng</small>
+                    </div>
+                  </td>
+                  <td class="r col-hide-sm">
+                    <div class="metric-stack">
+                      <b>100%</b>
+                      <small>Thử việc (duyệt mọi việc)</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>~12,0 giờ</b>
+                      <small>10 phút / việc</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <a class="btn btn-outline btn-sm" href="worker-profile.html">Hồ sơ</a>
+                  </td>
+                </tr>
+
+                <!-- Row 3: Kinh doanh - Normal -->
+                <tr>
+                  <td>
+                    <div class="worker-cell">
+                      <span class="worker-avatar" aria-hidden="true">MB</span>
+                      <div>
+                        <b>Minh · Báo giá</b>
+                        <span class="sub">
+                          <span>Phòng Kinh doanh</span>
+                          <span class="st st-active">Chính thức</span>
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="budget-cell">
+                      <div class="budget-top">
+                        <b>312.400đ</b>
+                        <small>/ 800.000đ</small>
+                      </div>
+                      <div class="meter"><i style="width: 39%"></i></div>
+                      <div class="budget-meta">
+                        <span class="muted">39% ngân sách</span>
+                        <span class="muted">Còn 487.600đ</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>96</b>
+                      <small>2 lỗi / dừng</small>
+                    </div>
+                  </td>
+                  <td class="r col-hide-sm">
+                    <div class="metric-stack">
+                      <b>19%</b>
+                      <small>18 / 96 việc</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>~25,7 giờ</b>
+                      <small>Theo 2 kỹ năng</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <a class="btn btn-outline btn-sm" href="worker-profile.html">Hồ sơ</a>
+                  </td>
+                </tr>
+
+                <!-- Row 4: Ke toan (hidden from Manager Kinh doanh) -->
+                <tr data-show="role:owner,admin">
+                  <td>
+                    <div class="worker-cell">
+                      <span class="worker-avatar w3" aria-hidden="true">TC</span>
+                      <div>
+                        <b>Thu · Công nợ</b>
+                        <span class="sub">
+                          <span>Phòng Kế toán</span>
+                          <span class="st st-active">Chính thức</span>
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="budget-cell">
+                      <div class="budget-top">
+                        <b>104.700đ</b>
+                        <small>/ 800.000đ</small>
+                      </div>
+                      <div class="meter"><i style="width: 13%"></i></div>
+                      <div class="budget-meta">
+                        <span class="muted">13% ngân sách</span>
+                        <span class="muted">Còn 695.300đ</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>54</b>
+                      <small>2 lỗi / dừng</small>
+                    </div>
+                  </td>
+                  <td class="r col-hide-sm">
+                    <div class="metric-stack">
+                      <b>11%</b>
+                      <small>6 / 54 việc</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>~13,5 giờ</b>
+                      <small>15 phút / việc</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <a class="btn btn-outline btn-sm" href="worker-profile.html">Hồ sơ</a>
+                  </td>
+                </tr>
+
+                <!-- Row 5: Ke toan (hidden from Manager Kinh doanh) -->
+                <tr data-show="role:owner,admin">
+                  <td>
+                    <div class="worker-cell">
+                      <span class="worker-avatar w2" aria-hidden="true">VC</span>
+                      <div>
+                        <b>Vy · Tổng hợp chứng từ</b>
+                        <span class="sub">
+                          <span>Phòng Kế toán</span>
+                          <span class="st st-active">Chính thức</span>
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="budget-cell">
+                      <div class="budget-top">
+                        <b>56.300đ</b>
+                        <small>/ 800.000đ</small>
+                      </div>
+                      <div class="meter"><i style="width: 7%"></i></div>
+                      <div class="budget-meta">
+                        <span class="muted">7% ngân sách</span>
+                        <span class="muted">Còn 743.700đ</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>32</b>
+                      <small>1 lỗi / dừng</small>
+                    </div>
+                  </td>
+                  <td class="r col-hide-sm">
+                    <div class="metric-stack">
+                      <b>0%</b>
+                      <small>Chỉ đọc / tổng hợp</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <div class="metric-stack">
+                      <b>~6,0 giờ</b>
+                      <small>11 phút / việc</small>
+                    </div>
+                  </td>
+                  <td class="r">
+                    <a class="btn btn-outline btn-sm" href="worker-profile.html">Hồ sơ</a>
+                  </td>
+                </tr>
+
+                <!-- Row 6: Offboarded worker with zero/historical spend -->
+                <tr class="row-off" data-show="role:owner,admin">
+                  <td>
+                    <div class="worker-cell">
+                      <span class="worker-avatar off" aria-hidden="true">KT</span>
+                      <div>
+                        <b>Khang · Tuyển dụng</b>
+                        <span class="sub">
+                          <span>Phòng Nhân sự</span>
+                          <span class="st st-off">Nghỉ việc · 02/12</span>
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="budget-cell">
+                      <div class="budget-top">
+                        <b>0đ</b>
+                        <small>Không phát sinh trong T12</small>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="r"><div class="metric-stack"><b>0</b></div></td>
+                  <td class="r col-hide-sm"><div class="metric-stack"><b>—</b></div></td>
+                  <td class="r"><div class="metric-stack"><b>—</b></div></td>
+                  <td class="r">
+                    <a class="btn btn-ghost btn-sm" href="worker-profile.html">Hồ sơ</a>
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="total" data-show="role:owner,admin">
+                  <td>Tổng cộng (5 nhân viên số có phát sinh)</td>
+                  <td>1.542.300đ <small class="muted" style="font-weight:500">/ 3.500.000đ</small></td>
+                  <td class="r">418 việc</td>
+                  <td class="r col-hide-sm">19%</td>
+                  <td class="r">~84,5 giờ</td>
+                  <td></td>
+                </tr>
+                <tr class="total" data-show="role:manager" hidden>
+                  <td>Tổng Phòng Kinh doanh (3 nhân viên số)</td>
+                  <td>1.381.300đ <small class="muted" style="font-weight:500">/ 1.900.000đ</small></td>
+                  <td class="r">332 việc</td>
+                  <td class="r col-hide-sm">22%</td>
+                  <td class="r">~65,0 giờ</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <!-- ==================== DEPARTMENT VIEW TABLE (Owner / Admin) ==================== -->
+          <div class="table-wrap" data-show="view:by-dept role:owner,admin" hidden>
+            <table class="data">
+              <thead>
+                <tr>
+                  <th scope="col">Phòng ban</th>
+                  <th scope="col">Chi phí &amp; tỉ trọng</th>
+                  <th scope="col" class="r">Số việc</th>
+                  <th scope="col" class="r col-hide-sm">Tỉ lệ phải duyệt</th>
+                  <th scope="col" class="r">Giờ tiết kiệm <span class="muted" style="font-weight:500;text-transform:none">(ước tính)</span></th>
+                  <th scope="col" class="r">Cảnh báo</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <div class="dept-name">
+                      <b>Phòng Kinh doanh</b>
+                      <small>Trưởng phòng: Nguyễn Thị Lan · 3 nhân viên số</small>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="dept-share">
+                      <div class="budget-top"><b>1.381.300đ</b><small>90% tổng chi</small></div>
+                      <div class="meter warn"><i style="width: 73%"></i></div>
+                      <small class="muted">73% của 1.900.000đ ngân sách phòng</small>
+                    </div>
+                  </td>
+                  <td class="r"><div class="metric-stack"><b>332</b><small>11 lỗi / dừng</small></div></td>
+                  <td class="r col-hide-sm"><div class="metric-stack"><b>22%</b><small>73 / 332 việc</small></div></td>
+                  <td class="r"><div class="metric-stack"><b>~65,0 giờ</b><small>≈ 8,1 ngày công</small></div></td>
+                  <td class="r">
+                    <span class="badge badge-danger">1 hết ngân sách</span>
+                    <span class="badge badge-warning">1 ≥ 80%</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="dept-name">
+                      <b>Phòng Kế toán</b>
+                      <small>Trưởng phòng: Phạm Thị Mai · 2 nhân viên số</small>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="dept-share">
+                      <div class="budget-top"><b>161.000đ</b><small>10% tổng chi</small></div>
+                      <div class="meter"><i style="width: 10%"></i></div>
+                      <small class="muted">10% của 1.600.000đ ngân sách phòng</small>
+                    </div>
+                  </td>
+                  <td class="r"><div class="metric-stack"><b>86</b><small>3 lỗi / dừng</small></div></td>
+                  <td class="r col-hide-sm"><div class="metric-stack"><b>7%</b><small>6 / 86 việc</small></div></td>
+                  <td class="r"><div class="metric-stack"><b>~19,5 giờ</b><small>≈ 2,4 ngày công</small></div></td>
+                  <td class="r"><span class="badge badge-success">Ổn định</span></td>
+                </tr>
+                <tr class="row-off">
+                  <td>
+                    <div class="dept-name">
+                      <b>Phòng Nhân sự</b>
+                      <small>Chưa có nhân viên số đang hoạt động</small>
+                    </div>
+                  </td>
+                  <td><span class="muted">0đ</span></td>
+                  <td class="r"><span class="muted">0</span></td>
+                  <td class="r col-hide-sm"><span class="muted">—</span></td>
+                  <td class="r"><span class="muted">—</span></td>
+                  <td class="r"><span class="muted">—</span></td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="total">
+                  <td>Tổng toàn công ty</td>
+                  <td>1.542.300đ <small class="muted" style="font-weight:500">/ 3.500.000đ</small></td>
+                  <td class="r">418 việc</td>
+                  <td class="r col-hide-sm">19%</td>
+                  <td class="r">~84,5 giờ</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <!-- Manager fallback if proto-bar switches to by-dept -->
+          <div class="empty" data-show="view:by-dept role:manager" hidden>
+            <b>Chế độ xem theo phòng ban chỉ dành cho Owner / Admin</b>
+            <p>Trưởng phòng luôn xem bảng lương chi tiết từng nhân viên số trong phòng mình (Phòng Kinh doanh).</p>
+          </div>
+
+          <!-- ==================== EMPTY MONTH STATE ==================== -->
+          <div class="empty" data-show="view:empty" hidden>
+            <div class="art" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6"/></svg>
+            </div>
+            <b>Chưa có dữ liệu bảng lương trong tháng 10/2026</b>
+            <p>Khi nhân viên số bắt đầu nhận việc và phát sinh chi phí, bảng lương tháng sẽ tự động tổng hợp tại đây.</p>
+            <a class="btn btn-outline" href="org-chart.html">Xem sơ đồ nhân sự số</a>
+          </div>
+
+          <div class="table-foot" data-show="view:overview,by-dept,estimate">
+            <span>Chi phí tính bằng VNĐ (1 credit = 1đ, đã nhân hệ số giá 1,3×) và khớp tuyệt đối với sổ <code>CostEntry</code>.</span>
+            <span>Giờ công tiết kiệm chỉ là <b>ước tính</b> dựa trên định mức thời gian người quản lý khai báo.</span>
+          </div>
+        </section>
+      </div>
+
+      <!-- ========================================================= MORNING REPORT TAB -->
+      <section class="mr-grid" data-show="view:morning" hidden aria-label="Cấu hình và xem trước báo cáo sáng">
+        <!-- Left column: Settings -->
+        <div style="display: grid; gap: 1rem;">
+          <section class="card mr-card">
+            <div>
+              <h2>Nhận báo cáo sáng qua chat</h2>
+              <p class="lead" data-show="role:owner">Mỗi sáng, hệ thống tóm tắt việc đã làm hôm qua, chi phí, cảnh báo ngân sách và việc chờ duyệt gửi trực tiếp tới bạn.</p>
+              <p class="lead" data-show="role:admin" hidden>Admin xem được cấu hình báo cáo sáng của công ty. Báo cáo sáng gửi cho Owner và Trưởng phòng khi bật.</p>
+              <p class="lead" data-show="role:manager" hidden>Mỗi sáng, hệ thống gửi tóm tắt riêng cho <b>Phòng Kinh doanh</b> (không gồm dữ liệu phòng khác).</p>
+            </div>
+
+            <div class="switch-row" data-show="role:owner,manager">
+              <div>
+                <b>Bật báo cáo sáng cho tôi</b>
+                <small>Gửi 1 tin duy nhất mỗi sáng có dữ liệu hoặc có việc chờ duyệt.</small>
+              </div>
+              <button class="toggle" type="button" role="switch" aria-checked="true" aria-label="Bật báo cáo sáng"></button>
+            </div>
+
+            <div class="form-2">
+              <div class="field">
+                <label for="mr-time">Giờ gửi (giờ Việt Nam)</label>
+                <select id="mr-time" class="select">
+                  <option>07:30</option>
+                  <option selected>08:00 (mặc định)</option>
+                  <option>08:30</option>
+                  <option>09:00</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="mr-days">Ngày gửi</label>
+                <select id="mr-days" class="select">
+                  <option selected>Thứ 2 – Thứ 6</option>
+                  <option>Thứ 2 – Thứ 7</option>
+                  <option>Hàng ngày</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="field-label">Kênh nhận báo cáo</span>
+              <div class="channel-box">
+                <span class="channel-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                </span>
+                <div>
+                  <b>Telegram (ưu tiên · có nút duyệt ngay)</b>
+                  <small data-show="role:owner,admin">Đã ghép: @tranminhduc · Dự phòng qua email nếu chưa ghép</small>
+                  <small data-show="role:manager" hidden>Đã ghép: @nguyenthilan · Dự phòng qua email nếu chưa ghép</small>
+                </div>
+                <span class="badge badge-success">Đã kết nối</span>
+              </div>
+            </div>
+
+            <div class="callout callout-info" data-show="role:manager" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+              <span><b>Phạm vi dữ liệu:</b> Báo cáo sáng của bạn chỉ gồm nhân viên số, chi phí, cảnh báo và việc chờ duyệt thuộc <b>Phòng Kinh doanh</b>.</span>
+            </div>
+
+            <div style="display: flex; gap: 0.5rem; justify-content: flex-end;" data-show="role:owner,manager">
+              <button class="btn btn-outline" type="button">Gửi thử ngay cho tôi</button>
+              <button class="btn btn-primary" type="button">Lưu cài đặt</button>
+            </div>
+          </section>
+
+          <!-- Company recipients overview (Owner & Admin) -->
+          <section class="card mr-card" data-show="role:owner,admin">
+            <div>
+              <h2>Người nhận báo cáo sáng trong công ty</h2>
+              <p class="lead">Mỗi trưởng phòng chỉ nhận dữ liệu của phòng mình. Nếu chưa ghép Telegram / Zalo, hệ thống gửi bản tóm tắt qua email.</p>
+            </div>
+            <ul class="recipients">
+              <li>
+                <span class="avatar" aria-hidden="true">TĐ</span>
+                <div class="who">
+                  <b>Trần Minh Đức</b>
+                  <small>Owner · Toàn công ty · 08:00 (T2–T6) · Telegram</small>
+                </div>
+                <span class="badge badge-success">Đang bật</span>
+              </li>
+              <li>
+                <span class="avatar a2" aria-hidden="true">NL</span>
+                <div class="who">
+                  <b>Nguyễn Thị Lan</b>
+                  <small>Trưởng phòng Kinh doanh · 08:00 (T2–T6) · Telegram</small>
+                </div>
+                <span class="badge badge-success">Đang bật</span>
+              </li>
+              <li>
+                <span class="avatar a4" aria-hidden="true">PM</span>
+                <div class="who">
+                  <b>Phạm Thị Mai</b>
+                  <small>Trưởng phòng Kế toán · Chưa ghép chat (dùng email)</small>
+                </div>
+                <span class="badge badge-muted">Đang tắt</span>
+              </li>
+            </ul>
+          </section>
+        </div>
+
+        <!-- Right column: Live Telegram preview -->
+        <section class="card chat-preview" aria-label="Xem trước báo cáo sáng trên Telegram">
+          <div class="chat-top">
+            <span class="brand-mark" aria-hidden="true">DW</span>
+            <div>
+              <b>Xem trước tin nhắn Telegram</b>
+              <small data-show="role:owner,admin">Bản gửi cho Owner (toàn công ty) · lúc 08:00</small>
+              <small data-show="role:manager" hidden>Bản gửi cho Trưởng phòng Kinh doanh · lúc 08:00</small>
+            </div>
+          </div>
+
+          <div class="chat-canvas">
+            <div class="msg-bubble">
+              <div class="m-title" data-show="role:owner,admin">☀️ Báo cáo sáng · 07/12/2026 — Gốm An Phú</div>
+              <div class="m-title" data-show="role:manager" hidden>☀️ Báo cáo sáng · 07/12/2026 — Phòng Kinh doanh</div>
+
+              <!-- Summary yesterday -->
+              <div class="m-sec">
+                <div class="m-sec-h">Hôm qua (06/12)</div>
+                <div data-show="role:owner,admin">
+                  Tổng: <b>38 việc</b> · Chi phí: <b>141.200đ</b> · Tiết kiệm ~<b>7,6 giờ</b> (ước tính)
+                </div>
+                <div data-show="role:manager" hidden>
+                  Tổng phòng Kinh doanh: <b>29 việc</b> · Chi phí: <b>118.400đ</b> · Tiết kiệm ~<b>5,8 giờ</b> (ước tính)
+                </div>
+                <ul>
+                  <li><b>Huy · Hỗ trợ đơn hàng</b>: 15 việc · 62.000đ</li>
+                  <li><b>Minh · Báo giá</b>: 9 việc · 34.100đ</li>
+                  <li><b>An · Chăm sóc đại lý</b>: 5 việc · 22.300đ</li>
+                  <li data-show="role:owner,admin"><b>Thu · Công nợ</b> (Kế toán): 6 việc · 15.200đ</li>
+                  <li data-show="role:owner,admin"><b>Vy · Tổng hợp chứng từ</b> (Kế toán): 3 việc · 7.600đ</li>
+                </ul>
+              </div>
+
+              <!-- Warnings -->
+              <div class="m-sec">
+                <div class="m-sec-h">Cảnh báo</div>
+                <ul>
+                  <li>🔴 <b>Huy · Hỗ trợ đơn hàng</b> đã dùng <b>100% ngân sách T12</b> (800.000đ) — đã ngừng nhận việc mới.</li>
+                  <li>⚠️ <b>An · Chăm sóc đại lý</b> đã dùng <b>90% ngân sách T12</b> (268.900 / 300.000đ).</li>
+                </ul>
+              </div>
+
+              <!-- Pending approvals with inline buttons -->
+              <div class="m-sec">
+                <div class="m-sec-h">Việc chờ bạn duyệt (1)</div>
+                <div>
+                  <b>#A412 · Minh · Báo giá</b> muốn <b>Gửi email báo giá</b> tới <code>hongphat@daily.vn</code> (Tổng 68.500.000đ, hạn duyệt 14:30 hôm nay).
+                </div>
+              </div>
+
+              <div class="tg-buttons">
+                <div class="tg-row">
+                  <button class="tg-btn ok" type="button">✓ Đồng ý #A412</button>
+                  <button class="tg-btn no" type="button">✕ Từ chối #A412</button>
+                </div>
+                <button class="tg-btn" type="button">Mở hộp duyệt &amp; bảng lương trên web ↗</button>
+              </div>
+
+              <span class="m-time">08:00</span>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <!-- ========================================================= ESTIMATE DIALOG -->
+      <div class="scrim" data-show="view:estimate" hidden role="dialog" aria-modal="true" aria-labelledby="est-dialog-title">
+        <div class="dialog wide">
+          <div class="dialog-head">
+            <h2 id="est-dialog-title">Định mức thời gian tiết kiệm (ước tính)</h2>
+            <p>Nhập thời gian trung bình một nhân viên thật cần để làm xong 1 việc. Hệ thống nhân với số việc hoàn thành để tính <b>Giờ công tiết kiệm (ước tính)</b> trong bảng lương.</p>
+          </div>
+          <div class="dialog-body">
+            <!-- Worker 1 -->
+            <div class="est-group">
+              <div class="est-group-head">
+                <span class="worker-avatar" aria-hidden="true">MB</span>
+                <b>Minh · Báo giá</b>
+                <small>Phòng Kinh doanh</small>
+              </div>
+              <ul class="est-rows">
+                <li>
+                  <div class="skill-name">
+                    <b>Lập báo giá cho đại lý</b>
+                    <small>Kỹ năng · 62 việc trong T12</small>
+                  </div>
+                  <div class="min-input">
+                    <input class="input" type="number" min="0" max="480" value="20" aria-label="Phút cho Lập báo giá">
+                    <span>phút / việc</span>
+                  </div>
+                </li>
+                <li>
+                  <div class="skill-name">
+                    <b>Tra cứu tồn kho &amp; bảng giá</b>
+                    <small>Kỹ năng · 24 việc trong T12</small>
+                  </div>
+                  <div class="min-input">
+                    <input class="input" type="number" min="0" max="480" value="8" aria-label="Phút cho Tra cứu tồn kho">
+                    <span>phút / việc</span>
+                  </div>
+                </li>
+                <li>
+                  <div class="skill-name">
+                    <b>Việc khác (mặc định của worker)</b>
+                    <small>Dùng khi việc không gắn kỹ năng cụ thể · 10 việc trong T12</small>
+                  </div>
+                  <div class="min-input">
+                    <input class="input" type="number" min="0" max="480" value="10" aria-label="Phút mặc định của Minh">
+                    <span>phút / việc</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <!-- Worker 2 -->
+            <div class="est-group">
+              <div class="est-group-head">
+                <span class="worker-avatar w2" aria-hidden="true">AĐ</span>
+                <b>An · Chăm sóc đại lý</b>
+                <small>Phòng Kinh doanh</small>
+              </div>
+              <ul class="est-rows">
+                <li>
+                  <div class="skill-name">
+                    <b>Mức mặc định cho mọi việc</b>
+                    <small>72 việc trong T12</small>
+                  </div>
+                  <div class="min-input">
+                    <input class="input" type="number" min="0" max="480" value="10" aria-label="Phút mặc định của An">
+                    <span>phút / việc</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <!-- Worker 3 (Owner/Admin only) -->
+            <div class="est-group" data-show="role:owner,admin">
+              <div class="est-group-head">
+                <span class="worker-avatar w3" aria-hidden="true">TC</span>
+                <b>Thu · Công nợ</b>
+                <small>Phòng Kế toán</small>
+              </div>
+              <ul class="est-rows">
+                <li>
+                  <div class="skill-name">
+                    <b>Đối chiếu công nợ đại lý</b>
+                    <small>Kỹ năng · 54 việc trong T12</small>
+                  </div>
+                  <div class="min-input">
+                    <input class="input" type="number" min="0" max="480" value="15" aria-label="Phút cho Đối chiếu công nợ">
+                    <span>phút / việc</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <div class="callout callout-info">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+              <span>Đổi định mức sẽ cập nhật lại con số ước tính ngay trên bảng lương; không ảnh hưởng tới chi phí thật hay sổ <code>CostEntry</code>.</span>
+            </div>
+          </div>
+          <div class="dialog-foot">
+            <button class="btn btn-outline" type="button">Huỷ</button>
+            <button class="btn btn-primary" type="button">Lưu định mức</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================================= DESIGN NOTES -->
+      <details class="notes" open>
+        <summary>Ghi chú thiết kế cho change 13 · add-payroll-and-morning-report (#14)</summary>
+        <h3>Yêu cầu &amp; Quyền</h3>
+        <ul>
+          <li><b>FR-10-02</b> Bảng lương hiển thị chi phí theo worker / phòng ban / tháng, số việc hoàn thành, tỉ lệ phải duyệt, giờ công tiết kiệm (ước tính). Tổng chi phí phải khớp tuyệt đối <code>CostEntry</code> (đã nhân hệ số giá, hiển thị rõ VNĐ theo #025).</li>
+          <li><b>FR-10-03 / #018 / #129</b> Ngân sách tháng từng worker: thanh tiến độ chuyển vàng và hiện nhãn <b>Cảnh báo 80%</b> khi đạt ≥ 80% (gửi cảnh báo 1 lần / worker / tháng), chuyển đỏ <b>Đã hết ngân sách</b> ở 100% (ngừng nhận việc mới).</li>
+          <li><b>FR-10-04</b> Giờ công tiết kiệm luôn gắn nhãn <b>Ước tính</b> cả ở thẻ KPI, cột bảng và chú thích chân bảng.</li>
+          <li><b>Ma trận quyền</b>: Owner &amp; Admin xem cả công ty (có chế độ gom theo phòng ban và bộ lọc phòng ban); Trưởng phòng chỉ thấy phòng mình (ẩn bộ lọc phòng, ẩn tab Theo phòng ban, báo cáo sáng chỉ chứa dữ liệu phòng mình); Nhân viên không thấy mục Bảng lương trên thanh bên (API trả 403).</li>
+        </ul>
+        <h3>Đề xuất cho 3 câu hỏi cần chốt trong design.md (#14)</h3>
+        <ul>
+          <li><b>1. Cách gom số liệu:</b> Truy vấn trực tiếp trên <code>cost_entries</code> + <code>tasks</code> + <code>approvals</code> theo tháng (giờ VN) có index <code>(company_id, created_at)</code> — đảm bảo tổng chi phí khớp 100% <code>CostEntry</code> mà không lo lệch bảng tổng hợp ở quy mô SME MVP.</li>
+          <li><b>2. Nơi nhập "thời gian ước tính mỗi loại việc":</b> Nút <b>Định mức giờ công</b> ngay trên đầu màn Bảng lương mở hộp thoại nhập số phút/việc theo từng kỹ năng của worker + 1 mức mặc định cho "việc khác" của worker đó. Owner/Admin sửa cả công ty; Trưởng phòng chỉ sửa worker phòng mình.</li>
+          <li><b>3. Nội dung và giờ gửi báo cáo sáng:</b> Tab <b>Báo cáo sáng</b> ngay trong màn Bảng lương (giờ mặc định <code>08:00</code> giờ VN, T2–T6, chỉnh được theo từng người nhận). Ưu tiên gửi Telegram (có nút duyệt inline cho việc đang chờ), dự phòng email nếu chưa ghép chat. Owner nhận toàn công ty; Trưởng phòng chỉ nhận phòng mình. (Cần chốt thêm: Admin có nhận báo cáo sáng không hay chỉ Owner + Manager như FR-11-01?)</li>
+        </ul>
+      </details>
+    </main>
+  </div>
+
+  <script src="_proto.js"></script>
+  <script>
+    // Optional convenience for reviewers: let in-page tabs and controls switch the prototype bar.
+    (() => {
+      const setView = (value) => {
+        const radio = document.querySelector(`.proto-bar input[name="view"][value="${value}"]`);
+        if (radio) {
+          radio.checked = true;
+          radio.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      };
+      document.querySelectorAll('.tabs .tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setView(btn.textContent.includes('Báo cáo sáng') ? 'morning' : 'overview');
+        });
+      });
+      document.querySelectorAll('.seg button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setView(btn.textContent.includes('phòng ban') ? 'by-dept' : 'overview');
+        });
+      });
+      const openEst = document.querySelector('.head-actions .btn-outline');
+      if (openEst) openEst.addEventListener('click', () => setView('estimate'));
+      document.querySelectorAll('.scrim .dialog-foot .btn').forEach((btn) => {
+        btn.addEventListener('click', () => setView('overview'));
+      });
+    })();
+  </script>
+</body>
+</html>
