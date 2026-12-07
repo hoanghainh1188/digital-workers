@@ -1,4 +1,10 @@
-import { type ApprovalCard, type ParsedUpdate, parseApprovalCallback } from '@dw/channels';
+import {
+  type ApprovalCard,
+  type ParsedUpdate,
+  parseApprovalCallback,
+  type ReportButtonRow,
+  reportKeyboard,
+} from '@dw/channels';
 import { actionByKey, summarizePayload } from '@dw/connectors';
 import { APPROVAL_TEXTS, approvalRequestMessage, TELEGRAM_APPROVAL_TEXTS } from '@dw/core';
 import {
@@ -9,6 +15,7 @@ import {
   memberByTelegramUser,
   memberCanDecide,
   recordAudit,
+  reportWithApproval,
   workerApprovalFacts,
 } from '@dw/db';
 import type { ApprovalQueue } from '@dw/db/queue';
@@ -18,7 +25,9 @@ import type { ApprovalQueue } from '@dw/db/queue';
  * 0.2 #192). Decided inside the webhook's transaction; the Bot API calls (answer, edit) are
  * returned as an effect and made after commit. The person is found by their linked Telegram
  * account **in the bot's company**: an Approval of another company is simply not found, and
- * one of another worker's bot is refused like an unknown one.
+ * one of another worker's bot is refused like an unknown one — unless the press is on a
+ * morning report that this bot sent to this chat with that Approval on it (change
+ * add-payroll-and-morning-report D8). A report keeps its text: only its keyboard is edited.
  */
 
 export type CallbackUpdate = Extract<ParsedUpdate, { kind: 'callback' }>;
@@ -32,13 +41,24 @@ export interface CallbackEffect {
     readonly messageId: string;
     readonly card: ApprovalCard;
   } | null;
+  /** Replace only the buttons of a morning report (D8). */
+  readonly keyboard?: {
+    readonly chatId: string;
+    readonly messageId: string;
+    readonly keyboard: ReturnType<typeof reportKeyboard>;
+  };
+}
+
+/** The bot that received the press. */
+export interface PressedBot {
+  readonly workerId: string;
+  readonly workerChannelId: string;
 }
 
 export async function approvalCallback(
   tx: CompanyTx,
   update: CallbackUpdate,
-  /** The worker whose bot received the press. */
-  botWorkerId: string,
+  bot: PressedBot,
   queue: ApprovalQueue,
 ): Promise<{ readonly handled: string; readonly effect: CallbackEffect }> {
   const reply = (handled: string, answer: string, edit: CallbackEffect['edit'] = null) => ({
@@ -54,8 +74,14 @@ export async function approvalCallback(
   const here = { chatId: update.chat.id, messageId: update.messageId };
   const memberId = await memberByTelegramUser(tx, update.from.id);
   const found = await approvalById(tx, pressed.approvalId);
-  // Buttons are only ever sent by the bot of the Approval's worker.
-  const approval = found?.workerId === botWorkerId ? found : null;
+  const report = await reportWithApproval(tx, {
+    workerChannelId: bot.workerChannelId,
+    ...here,
+    approvalId: pressed.approvalId,
+  });
+  // Buttons are only ever sent by the bot of the Approval's worker, or on a morning report.
+  const approval = found && (report || found.workerId === bot.workerId) ? found : null;
+  if (pressed.choice === 'n' && !report) return reply('callback_unknown', '');
   if (!memberId || !approval) {
     await recordAudit(tx, {
       actorMemberId: memberId,
@@ -65,6 +91,19 @@ export async function approvalCallback(
       fields: ['via:telegram'],
     });
     return reply('callback_denied', APPROVAL_TEXTS.noRight);
+  }
+  if (report) {
+    const done = await reportPress(tx, { approval, memberId, choice: pressed.choice, queue });
+    const rows = await reportRows(tx, report.approvalIds, done.confirm ? approval.id : null);
+    return {
+      handled: done.handled,
+      effect: {
+        callbackId: update.callbackId,
+        answer: done.answer,
+        edit: null,
+        ...(done.edit ? { keyboard: { ...here, keyboard: reportKeyboard(rows) } } : {}),
+      },
+    };
   }
 
   if (pressed.choice === 'a' || pressed.choice === 'x') {
@@ -120,6 +159,108 @@ export async function approvalCallback(
     );
   }
   return reply('callback_denied', APPROVAL_TEXTS.noRight);
+}
+
+/** What a press on a morning report did; its keyboard is rebuilt from the Approvals after. */
+async function reportPress(
+  tx: CompanyTx,
+  input: {
+    readonly approval: ApprovalRow;
+    readonly memberId: string;
+    readonly choice: 'a' | 'c' | 'x' | 'r' | 'n';
+    readonly queue: ApprovalQueue;
+  },
+): Promise<{ handled: string; answer: string; edit: boolean; confirm: boolean }> {
+  const { approval, memberId, choice } = input;
+  if (choice === 'n') return { handled: 'callback_noop', answer: '', edit: false, confirm: false };
+  if (approval.status !== 'pending') {
+    return {
+      handled: 'callback_decided',
+      answer: APPROVAL_TEXTS.alreadyDecided,
+      edit: true,
+      confirm: false,
+    };
+  }
+  if (!(await memberCanDecide(tx, approval, memberId))) {
+    await recordAudit(tx, {
+      actorMemberId: memberId,
+      action: 'access.denied',
+      targetType: 'approval',
+      targetId: approval.id,
+      fields: ['via:telegram'],
+    });
+    return {
+      handled: 'callback_denied',
+      answer: APPROVAL_TEXTS.noRight,
+      edit: false,
+      confirm: false,
+    };
+  }
+  if (choice === 'a' || choice === 'x') {
+    const confirm = choice === 'a';
+    return {
+      handled: confirm ? 'callback_confirm' : 'callback_back',
+      answer: '',
+      edit: true,
+      confirm,
+    };
+  }
+  const outcome = await decideApproval(
+    tx,
+    {
+      approvalId: approval.id,
+      memberId,
+      decision: choice === 'c' ? 'approve' : 'reject',
+      via: 'telegram',
+    },
+    { queue: input.queue },
+  );
+  if (outcome.kind === 'recorded') {
+    return { handled: `callback_${outcome.status}`, answer: '', edit: true, confirm: false };
+  }
+  if (outcome.kind === 'already_decided') {
+    return {
+      handled: 'callback_decided',
+      answer: APPROVAL_TEXTS.alreadyDecided,
+      edit: true,
+      confirm: false,
+    };
+  }
+  return {
+    handled: 'callback_denied',
+    answer: APPROVAL_TEXTS.noRight,
+    edit: false,
+    confirm: false,
+  };
+}
+
+/** The report's rows as they stand now; `confirming` shows the Gửi / Thôi step (D8). */
+async function reportRows(
+  tx: CompanyTx,
+  approvalIds: readonly string[],
+  confirming: string | null,
+): Promise<ReportButtonRow[]> {
+  const rows: ReportButtonRow[] = [];
+  for (const id of approvalIds) {
+    const row = await approvalById(tx, id);
+    if (!row) continue;
+    rows.push({ approvalId: row.id, code: row.code, state: reportState(row, confirming) });
+  }
+  return rows;
+}
+
+function reportState(row: ApprovalRow, confirming: string | null): ReportButtonRow['state'] {
+  switch (row.status) {
+    case 'pending':
+      return row.id === confirming ? 'confirm' : 'decide';
+    case 'rejected':
+      return 'rejected';
+    case 'expired':
+    case 'cancelled':
+      return 'closed';
+    default:
+      return 'approved';
+  }
 }
 
 function decidedCard(approval: ApprovalRow): ApprovalCard {

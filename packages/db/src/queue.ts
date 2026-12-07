@@ -31,6 +31,8 @@ export const QUEUE_NAMES = {
   monitor: 'monitor',
   /** Every minute: sends the review emails written with each review's change (D13). */
   reviewNotify: 'review.notify',
+  /** At :00 and :30: morning reports that are due (change add-payroll-and-morning-report D5). */
+  morningReportTick: 'morning-report.tick',
 } as const;
 
 /**
@@ -112,6 +114,8 @@ export interface GrantQueue {
 export const maintenanceJobSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('retention') }),
   z.strictObject({ kind: z.literal('probation') }),
+  /** Morning report sends older than 400 days (change add-payroll-and-morning-report D11). */
+  z.strictObject({ kind: z.literal('morning_report_cleanup') }),
 ]);
 export type MaintenanceJob = z.infer<typeof maintenanceJobSchema>;
 
@@ -216,6 +220,8 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
   // missed run is caught by the next one and nothing is sent twice (D12, D13).
   await ensureQueue(boss, QUEUE_NAMES.monitor, { retryLimit: 0 });
   await ensureQueue(boss, QUEUE_NAMES.reviewNotify, { retryLimit: 0 });
+  // No retry: each report is claimed once per day; a missed tick is caught by the next one.
+  await ensureQueue(boss, QUEUE_NAMES.morningReportTick, { retryLimit: 0 });
 
   const queue: TaskQueue = {
     sendStart: async (job, afterMs, sendOptions) => {

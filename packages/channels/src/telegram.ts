@@ -58,7 +58,18 @@ export interface TelegramNotice {
   readonly chatId: string;
   readonly text: string;
   readonly replyToMessageId?: string;
+  /** Inline buttons (the morning report's approval rows, change 13 D8). */
+  readonly keyboard?: { readonly inline_keyboard: ReadonlyArray<ReadonlyArray<InlineButton>> };
 }
+
+/** grammY wants mutable arrays; our keyboards are built read-only. */
+const mutableKeyboard = (keyboard: NonNullable<TelegramNotice['keyboard']>) => ({
+  inline_keyboard: keyboard.inline_keyboard.map((row) => row.map((button) => ({ ...button }))),
+});
+
+type InlineButton =
+  | { readonly text: string; readonly callback_data: string }
+  | { readonly text: string; readonly url: string };
 
 export type SendFailure = { readonly kind: 'failed'; readonly error: string };
 export type SendOutcome = { readonly kind: 'delivered'; readonly messageId: string } | SendFailure;
@@ -72,6 +83,10 @@ export interface TelegramChannel extends ChannelAdapter {
   /** Sends messages already stored `pending` (fixed replies from the webhook, design D1a). */
   readonly deliverStored: (companyId: string, messageIds: readonly string[]) => Promise<boolean>;
   readonly sendNotice: (notice: TelegramNotice) => Promise<SendOutcome>;
+  /** Replaces only the buttons of a sent message (morning report rows, D8). Best effort. */
+  readonly editKeyboard: (
+    message: Omit<TelegramNotice, 'text' | 'replyToMessageId'> & { readonly messageId: string },
+  ) => Promise<boolean>;
   /** Bot API calls the api makes for Admin actions (getMe, setWebhook …) with a known token. */
   readonly apiFor: (token: string) => Api;
   readonly sendApproval: NonNullable<ChannelAdapter['sendApproval']>;
@@ -393,6 +408,7 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
                   },
                 }
               : {}),
+            ...(notice.keyboard ? { reply_markup: mutableKeyboard(notice.keyboard) } : {}),
             link_preview_options: { is_disabled: true },
           }),
         `${notice.workerChannelId}:${notice.chatId}`,
@@ -410,6 +426,29 @@ export function createTelegramChannel(options: TelegramChannelOptions): Telegram
         return { kind: 'failed', error: outcome.error };
       }
       return { kind: 'delivered', messageId: outcome.messageId };
+    },
+
+    editKeyboard: async (message) => {
+      const token = await activeToken(message.companyId, message.workerChannelId);
+      if (!token) return false;
+      try {
+        await apiFor(token).editMessageReplyMarkup(message.chatId, Number(message.messageId), {
+          reply_markup: message.keyboard
+            ? mutableKeyboard(message.keyboard)
+            : { inline_keyboard: [] },
+        });
+        return true;
+      } catch (error) {
+        options.logger.warn(
+          {
+            companyId: message.companyId,
+            workerChannelId: message.workerChannelId,
+            error: classify(error).code,
+          },
+          'telegram keyboard edit failed',
+        );
+        return false;
+      }
     },
   };
   return Object.freeze(adapter);

@@ -628,6 +628,7 @@ describe('approvals API (add-approval-inbox group 6)', () => {
       from: number,
       data: string,
       chatType: 'private' | 'group' = 'private',
+      messageId = 777,
     ) => {
       nextUpdate += 1;
       return app().inject({
@@ -641,7 +642,7 @@ describe('approvals API (add-approval-inbox group 6)', () => {
             from: { id: from, is_bot: false, first_name: 'Lan' },
             data,
             message: {
-              message_id: 777,
+              message_id: messageId,
               chat: { id: chatType === 'private' ? from : -1001, type: chatType },
               date: Math.floor(Date.now() / 1000),
             },
@@ -738,6 +739,135 @@ describe('approvals API (add-approval-inbox group 6)', () => {
       await press(b1, 8105, `ap:${approval.id}:r`);
       expect(await statusOf(a, approval.id)).toBe('rejected');
       expect(String(edits().at(-1)?.payload.text)).toBe(`Đã từ chối · ${approval.code}`);
+    });
+
+    describe('5.2 buttons on a morning report (change add-payroll-and-morning-report D8)', () => {
+      const OWNER_ADMIN: RequiredGroup = {
+        approver: { kind: 'owner_admin' },
+        reasons: [{ kind: 'probation' }],
+      };
+      const REPORT_MESSAGE = 900;
+      const keyboards = () => fake.callsOf('editMessageReplyMarkup');
+      const lastRows = () =>
+        (
+          (keyboards().at(-1)?.payload.reply_markup ?? { inline_keyboard: [] }) as {
+            inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
+          }
+        ).inline_keyboard;
+
+      /** Bot "Huy" sent `memberId` (Telegram `tg`) a report with Approvals of worker "Minh". */
+      async function report(memberId: string, tg: number, groups = [OWNER_ADMIN]) {
+        const huy = await bot(a, a.manager.memberId);
+        const minh = await worker(a, a.manager.memberId);
+        await link(a, memberId, tg);
+        const first = await pending(a, minh, a.member.memberId, groups);
+        const second = await pending(a, minh, a.member.memberId, groups);
+        await sqlIn(
+          harness,
+          a.companyId,
+          `insert into morning_report_sends (company_id, member_id, kind, status, report_date,
+             worker_channel_id, chat_id, message_id, approval_ids)
+           values ($1, $2, 'daily', 'sent_telegram', current_date - (random() * 1000)::int, $3, $4,
+             $5, $6::uuid[])`,
+          [
+            a.companyId,
+            memberId,
+            huy.channelId,
+            String(tg),
+            String(REPORT_MESSAGE),
+            [first.id, second.id],
+          ],
+        );
+        return { huy, first, second };
+      }
+
+      it("Owner: Đồng ý → Gửi on Minh's Approval from bot Huy's report; only that row changes", async () => {
+        const { huy, first, second } = await report(a.owner.memberId, 8201);
+        await press(huy, 8201, `ap:${first.id}:a`, 'private', REPORT_MESSAGE);
+        expect(await statusOf(a, first.id)).toBe('pending');
+        expect(fake.callsOf('editMessageText')).toEqual([]);
+        expect(lastRows()).toEqual([
+          [
+            { text: `Gửi ${first.code}`, callback_data: `ap:${first.id}:c` },
+            { text: 'Thôi', callback_data: `ap:${first.id}:x` },
+          ],
+          [
+            { text: `✅ Đồng ý ${second.code}`, callback_data: `ap:${second.id}:a` },
+            { text: `❌ Từ chối ${second.code}`, callback_data: `ap:${second.id}:r` },
+          ],
+        ]);
+        await press(huy, 8201, `ap:${first.id}:c`, 'private', REPORT_MESSAGE);
+        expect(await statusOf(a, first.id)).toBe('approved');
+        expect(lastRows()[0]).toEqual([
+          { text: `Đã đồng ý · ${first.code}`, callback_data: `ap:${first.id}:n` },
+        ]);
+        expect(lastRows()[1]?.[0]?.callback_data).toBe(`ap:${second.id}:a`);
+        expect(keyboards().at(-1)?.payload.message_id).toBe(REPORT_MESSAGE);
+        expect(fake.callsOf('editMessageText')).toEqual([]);
+        // The decided row does nothing.
+        const before = keyboards().length;
+        await press(huy, 8201, `ap:${first.id}:n`, 'private', REPORT_MESSAGE);
+        expect(keyboards()).toHaveLength(before);
+        expect(approvalQueue.jobs.filter((job) => job.kind === 'execute')).toHaveLength(1);
+      });
+
+      it('Từ chối on a report decides at once', async () => {
+        const { huy, second } = await report(a.owner.memberId, 8202);
+        await press(huy, 8202, `ap:${second.id}:r`, 'private', REPORT_MESSAGE);
+        expect(await statusOf(a, second.id)).toBe('rejected');
+        expect(lastRows()[1]).toEqual([
+          { text: `Đã từ chối · ${second.code}`, callback_data: `ap:${second.id}:n` },
+        ]);
+      });
+
+      it("another worker's Approval on a message that is not the report, in another chat, or on another message → no right", async () => {
+        const { huy, first } = await report(a.owner.memberId, 8203);
+        await link(a, a.admin.memberId, 8204);
+        for (const [from, message] of [
+          [8203, 777],
+          [8204, REPORT_MESSAGE],
+          [8203, REPORT_MESSAGE + 1],
+        ] as const) {
+          await press(huy, from, `ap:${first.id}:c`, 'private', message);
+          expect(answers().at(-1)).toBe('Bạn không có quyền duyệt việc này.');
+        }
+        expect(await statusOf(a, first.id)).toBe('pending');
+        const audit = await auditEventsOf(harness, a.companyId);
+        expect(audit.at(-1)).toMatchObject({ action: 'access.denied', target_id: first.id });
+        expect(keyboards()).toEqual([]);
+      });
+
+      it('someone who lost the right since the report → no right', async () => {
+        const { huy, first } = await report(a.admin.memberId, 8205);
+        await sqlIn(
+          harness,
+          a.companyId,
+          "update members set status = 'locked', locked_at = now() where id = $1",
+          [a.admin.memberId],
+        );
+        try {
+          await press(huy, 8205, `ap:${first.id}:c`, 'private', REPORT_MESSAGE);
+          expect(answers().at(-1)).toBe('Bạn không có quyền duyệt việc này.');
+          expect(await statusOf(a, first.id)).toBe('pending');
+        } finally {
+          await sqlIn(
+            harness,
+            a.companyId,
+            "update members set status = 'active', locked_at = null where id = $1",
+            [a.admin.memberId],
+          );
+        }
+      });
+
+      it('decided on the web → "Việc này đã được xử lý." and the row shows the real state', async () => {
+        const { huy, first } = await report(a.owner.memberId, 8206);
+        await call(app(), 'POST', `/api/approvals/${first.id}/approve`, a.owner.cookie, {});
+        approvalQueue.jobs.length = 0;
+        await press(huy, 8206, `ap:${first.id}:a`, 'private', REPORT_MESSAGE);
+        expect(answers().at(-1)).toBe('Việc này đã được xử lý.');
+        expect(lastRows()[0]?.[0]?.text).toBe(`Đã đồng ý · ${first.code}`);
+        expect(approvalQueue.jobs).toEqual([]);
+      });
     });
 
     it('a press delivered twice (same update id) is handled once', async () => {

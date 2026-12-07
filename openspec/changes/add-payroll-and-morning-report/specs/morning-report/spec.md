@@ -34,7 +34,7 @@ Mỗi người nhận SHALL chọn giờ gửi từ 06:00 đến 10:00 theo bư�
 - **THEN** báo cáo gửi lúc 08:00 giờ Việt Nam (01:00 UTC) các ngày Thứ 2 đến Thứ 6, không gửi Thứ 7, Chủ nhật
 
 ### Requirement: Kỳ báo cáo
-Báo cáo của ngày D SHALL bao gồm các ngày (giờ Việt Nam) từ sau ngày gửi theo lịch trước đó của người nhận đến hết ngày D − 1. Với Thứ 2 – Thứ 6, báo cáo Thứ 2 MUST gồm Thứ 6, Thứ 7 và Chủ nhật.
+Báo cáo của ngày D SHALL bao gồm các ngày (giờ Việt Nam) từ ngày gửi theo lịch trước đó của người nhận (báo cáo ngày đó chỉ tới hết hôm trước nó) đến hết ngày D − 1, để mỗi ngày thuộc đúng một báo cáo. Với Thứ 2 – Thứ 6, báo cáo Thứ 2 MUST gồm Thứ 6, Thứ 7 và Chủ nhật.
 
 #### Scenario: Ngày thường
 - **WHEN** báo cáo gửi Thứ 4 với lịch Thứ 2 – Thứ 6
@@ -43,6 +43,10 @@ Báo cáo của ngày D SHALL bao gồm các ngày (giờ Việt Nam) từ sau n
 #### Scenario: Sau cuối tuần
 - **WHEN** báo cáo gửi Thứ 2 với lịch Thứ 2 – Thứ 6
 - **THEN** báo cáo gồm số liệu Thứ 6, Thứ 7 và Chủ nhật, ghi rõ khoảng ngày
+
+#### Scenario: Lịch Thứ 2 – Thứ 7
+- **WHEN** báo cáo gửi Thứ 2 với lịch Thứ 2 – Thứ 7
+- **THEN** báo cáo gồm số liệu Thứ 7 và Chủ nhật
 
 ### Requirement: Gửi đúng một lần
 Mỗi người nhận SHALL nhận nhiều nhất một báo cáo mỗi ngày, kể cả khi job chạy hai lần hay hai runner cùng chạy. Job trễ quá 60 phút so với giờ gửi MUST bỏ báo cáo ngày đó, không gửi bù. Người nhận bị khoá, không còn là Owner / Admin / Trưởng phòng, hoặc tắt báo cáo MUST NOT nhận.
