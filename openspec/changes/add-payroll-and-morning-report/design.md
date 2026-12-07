@@ -42,7 +42,7 @@ Làm tròn: mỗi dòng worker = `floor(Σ micro / 1e6)`; tổng phạm vi = `fl
 Thêm chỉ mục `tasks (company_id, finished_at) WHERE finished_at IS NOT NULL`.
 
 - **Phương án khác: bảng tổng hợp theo ngày** (cập nhật khi ghi `CostEntry` / kết thúc `Task`). Nhanh hơn ở quy mô lớn, nhưng phải đồng bộ hai nơi, dễ lệch khi chạy lại / sửa tay, và test "khớp `CostEntry`" phải kiểm cả đường đồng bộ. Ở quy mô SME (≤ 200 người, vài chục worker, vài chục nghìn `CostEntry` / tháng) truy vấn có chỉ mục chạy dưới 100 ms. Chọn trực tiếp; nếu chậm thì thêm bảng tổng hợp sau mà không đổi API.
-- **Tháng tối đa 12 tháng trước**: log việc giữ 1 năm (#019).
+- **Tháng tối đa 11 tháng trước**: log việc chỉ giữ 1 năm (#019); tháng thứ 12 có thể đã mất một phần `Task` trong khi chi phí còn, làm sai số việc và tỉ lệ duyệt.
 
 ### D2. Định nghĩa con số
 
@@ -80,7 +80,7 @@ Runner, sau khi một `Task` sang trạng thái kết thúc **và** có chi phí
 
 API: `GET/PUT /api/me/morning-report`, `POST /api/me/morning-report/test`, `GET /api/morning-report/recipients` (Owner / Admin). Hành động mới `morning_report.receive` (Owner, Admin, Manager).
 
-**Kỳ báo cáo** tính từ lịch (không từ lần gửi thật): ngày D gồm `(ngày gửi theo lịch liền trước D, D)`. T2–T6 → Thứ 2 gồm T6, T7, CN; T2–T7 → Thứ 2 gồm CN; hằng ngày → hôm qua. Không cần lưu "lần gửi trước", và runner chết một ngày thì ngày đó mất (như #199) chứ không dồn.
+**Kỳ báo cáo** tính từ lịch (không từ lần gửi thật): ngày D gồm `(ngày gửi theo lịch liền trước D, D)`. T2–T6 → Thứ 2 gồm T6, T7, CN; T2–T7 → Thứ 2 gồm CN; hằng ngày → hôm qua. Không cần lưu "lần gửi trước", và runner chết một ngày thì ngày đó mất (như #199) chứ không dồn. Hệ quả: đổi lịch giữa tuần có thể làm mất hoặc lặp một ngày ở lần gửi kế tiếp (vd. Chủ nhật đổi T2–T6 → hằng ngày: báo cáo T2 chỉ gồm Chủ nhật, thiếu Thứ 7) — chấp nhận, hiếm và chỉ một lần.
 
 **Job** pg-boss `morning-report.tick` cron `0,30 * * * *` (giờ UTC, tính giờ VN trong code). Mỗi lần: với mỗi công ty, chọn người nhận có `send_minute ∈ (now − 60 phút, now]` theo giờ VN, đúng thứ, đang hợp lệ (còn hoạt động, đúng vai trò; Trưởng phòng còn là trưởng phòng) → `INSERT INTO morning_report_sends (company_id, member_id, report_date, kind='daily', status='claimed') ON CONFLICT DO NOTHING RETURNING` (chỉ mục duy nhất một phần `kind='daily'`). Chỉ tiến trình chèn được mới dựng và gửi → đúng một lần. Lần tick trễ hơn 60 phút không còn chọn được người đó → bỏ, không gửi bù.
 
@@ -157,12 +157,10 @@ Mọi truy vấn chạy qua helper đặt `app.company_id`; phạm vi Trưởng 
 - [Người nhận chưa từng nhắn bot đã chọn] → Telegram 403 → email; nút "Gửi thử" phát hiện sớm; UI 13b nhắc "nhắn /start cho bot trước".
 - [Bot nhận nút cho worker khác mở rộng bề mặt tấn công] → chỉ khi khớp cả bot, chat, tin và id việc đã ghi lúc gửi; quyền kiểm bằng `memberCanDecide` như cũ; test lần bấm giả mạo trên tin khác.
 - [Phòng hiện tại thay cho lịch sử] → Trưởng phòng mới thấy chi phí trước khi worker về phòng mình; chấp nhận ở MVP, ghi trong 0.2.
+- [Nút trên báo cáo cũ không tự cập nhật khi việc được quyết ở nơi khác (web, thẻ duyệt riêng)] → bấm vào thì nhận "Việc này đã được xử lý" và hàng nút được sửa thành trạng thái thật; không sửa tin chủ động để tránh lần gọi Telegram cho mỗi quyết định.
 - [Báo cáo dài vượt 4.096 ký tự] → giới hạn 10 worker, 5 việc, tóm tắt 200 ký tự; test với độ dài tối đa.
 
 ## Migration Plan
 
 Một migration chỉ thêm: `tasks.skill_id uuid NULL` + FK `(company_id, skill_id)` → `skills`; chỉ mục `tasks_company_finished_idx`; bốn bảng mới với RLS và quyền. Không đổi / xoá cột cũ → `scripts/deploy.sh --rollback` chạy được bản trước. Job `morning-report.tick` đăng ký khi runner khởi động; rollback chỉ cần bản cũ (không biết job này) — lịch pg-boss bị bỏ qua.
 
-## Open Questions
-
-- Có nên cho Owner / Admin **bật hộ** báo cáo cho Trưởng phòng không? Hiện chọn "mỗi người tự cài" (riêng tư kênh chat); đổi sau chỉ thêm API, không đổi spec khác.

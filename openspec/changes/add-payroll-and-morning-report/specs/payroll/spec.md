@@ -23,7 +23,7 @@ Owner và Admin SHALL xem bảng lương cả công ty. Trưởng phòng SHALL c
 - **THEN** API trả 404 và không có số liệu nào của công ty B
 
 ### Requirement: Tháng của bảng lương
-Bảng lương SHALL tính theo tháng dương lịch giờ Việt Nam (UTC+7), dạng `YYYY-MM`, từ tháng hiện tại về trước tối đa 12 tháng. Tháng tương lai hoặc quá 12 tháng MUST trả 400. Tháng không có số liệu trả danh sách rỗng với tổng bằng 0.
+Bảng lương SHALL tính theo tháng dương lịch giờ Việt Nam (UTC+7), dạng `YYYY-MM`, từ tháng hiện tại về trước tối đa 11 tháng (log việc chỉ giữ 1 năm, #019). Tháng tương lai hoặc quá 11 tháng MUST trả 400. Tháng không có số liệu trả danh sách rỗng với tổng bằng 0.
 
 #### Scenario: Ranh giới tháng
 - **WHEN** một `CostEntry` tạo lúc 23:30 ngày 30/11 giờ Việt Nam và một `Task` Xong lúc 00:10 ngày 01/12 giờ Việt Nam
@@ -32,6 +32,10 @@ Bảng lương SHALL tính theo tháng dương lịch giờ Việt Nam (UTC+7), 
 #### Scenario: Tháng tương lai
 - **WHEN** ngày 07/12/2026 API nhận tháng `2027-01`
 - **THEN** API trả 400
+
+#### Scenario: Quá 11 tháng
+- **WHEN** ngày 07/12/2026 API nhận tháng `2025-12`
+- **THEN** API trả 400, còn tháng `2026-01` thì được
 
 #### Scenario: Tháng trống
 - **WHEN** Owner mở tháng chưa có `CostEntry` hay `Task` nào
@@ -84,6 +88,10 @@ Bảng lương tháng SHALL có mọi worker của phạm vi có `CostEntry` ho�
 #### Scenario: Worker nghỉ việc còn chi phí
 - **WHEN** worker nghỉ việc ngày 02/12 sau khi có 40.000đ chi phí trong tháng 12
 - **THEN** bảng lương tháng 12 có dòng worker đó với 40.000đ và trạng thái Nghỉ việc
+
+#### Scenario: Worker nghỉ việc không phát sinh
+- **WHEN** worker nghỉ việc từ tháng 11 và không có `CostEntry` hay `Task` kết thúc trong tháng 12
+- **THEN** bảng lương tháng 12 không có dòng của worker đó
 
 #### Scenario: Worker đổi phòng
 - **WHEN** worker chuyển từ phòng Kinh doanh sang phòng Kế toán ngày 20/12

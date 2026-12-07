@@ -381,9 +381,9 @@
               <span>Giờ công tiết kiệm</span>
               <span class="est-tag">Ước tính</span>
             </div>
-            <div class="k-val" data-show="role:owner,admin">~84,5 giờ</div>
+            <div class="k-val" data-show="role:owner,admin">~78,5 giờ</div>
             <div class="k-val" data-show="role:manager" hidden>~65,0 giờ</div>
-            <div class="k-sub" data-show="role:owner,admin">≈ <b>10,6 ngày công</b> · tính từ định mức quản lý nhập</div>
+            <div class="k-sub" data-show="role:owner,admin">≈ <b>9,8 ngày công</b> · tính từ định mức quản lý nhập</div>
             <div class="k-sub" data-show="role:manager" hidden>≈ <b>8,1 ngày công</b> · tính từ định mức quản lý nhập</div>
           </div>
         </section>
@@ -606,13 +606,13 @@
                   <td>
                     <div class="budget-cell">
                       <div class="budget-top">
-                        <b>104.700đ</b>
+                        <b>96.300đ</b>
                         <small>/ 800.000đ</small>
                       </div>
-                      <div class="meter"><i style="width: 13%"></i></div>
+                      <div class="meter"><i style="width: 12%"></i></div>
                       <div class="budget-meta">
-                        <span class="muted">13% ngân sách</span>
-                        <span class="muted">Còn 695.300đ</span>
+                        <span class="muted">12% ngân sách</span>
+                        <span class="muted">Còn 703.700đ</span>
                       </div>
                     </div>
                   </td>
@@ -680,8 +680,8 @@
                   </td>
                   <td class="r">
                     <div class="metric-stack">
-                      <b>~6,0 giờ</b>
-                      <small>11 phút / việc</small>
+                      <b class="muted">—</b>
+                      <small><a href="#" data-goto="estimate">Chưa nhập định mức</a></small>
                     </div>
                   </td>
                   <td class="r">
@@ -689,43 +689,39 @@
                   </td>
                 </tr>
 
-                <!-- Row 6: Offboarded worker with zero/historical spend -->
+                <!-- Row 6: costs not tied to a worker (Owner / Admin only, 0.2 #263).
+                     Workers that left and have no spend this month get no row (spec payroll). -->
                 <tr class="row-off" data-show="role:owner,admin">
                   <td>
                     <div class="worker-cell">
-                      <span class="worker-avatar off" aria-hidden="true">KT</span>
+                      <span class="worker-avatar off" aria-hidden="true">∑</span>
                       <div>
-                        <b>Khang · Tuyển dụng</b>
-                        <span class="sub">
-                          <span>Phòng Nhân sự</span>
-                          <span class="st st-off">Nghỉ việc · 02/12</span>
-                        </span>
+                        <b>Chi phí chung</b>
+                        <span class="sub"><span>Không gắn nhân viên số (vd. kiểm duyệt)</span></span>
                       </div>
                     </div>
                   </td>
                   <td>
                     <div class="budget-cell">
                       <div class="budget-top">
-                        <b>0đ</b>
-                        <small>Không phát sinh trong T12</small>
+                        <b>8.400đ</b>
+                        <small>Ngoài ngân sách worker</small>
                       </div>
                     </div>
                   </td>
-                  <td class="r"><div class="metric-stack"><b>0</b></div></td>
-                  <td class="r col-hide-sm"><div class="metric-stack"><b>—</b></div></td>
-                  <td class="r"><div class="metric-stack"><b>—</b></div></td>
-                  <td class="r">
-                    <a class="btn btn-ghost btn-sm" href="worker-profile.html">Hồ sơ</a>
-                  </td>
+                  <td class="r"><div class="metric-stack"><b class="muted">—</b></div></td>
+                  <td class="r col-hide-sm"><div class="metric-stack"><b class="muted">—</b></div></td>
+                  <td class="r"><div class="metric-stack"><b class="muted">—</b></div></td>
+                  <td></td>
                 </tr>
               </tbody>
               <tfoot>
                 <tr class="total" data-show="role:owner,admin">
-                  <td>Tổng cộng (5 nhân viên số có phát sinh)</td>
+                  <td>Tổng cộng (5 nhân viên số + chi phí chung)</td>
                   <td>1.542.300đ <small class="muted" style="font-weight:500">/ 3.500.000đ</small></td>
                   <td class="r">418 việc</td>
                   <td class="r col-hide-sm">19%</td>
-                  <td class="r">~84,5 giờ</td>
+                  <td class="r">~78,5 giờ</td>
                   <td></td>
                 </tr>
                 <tr class="total" data-show="role:manager" hidden>
@@ -785,14 +781,14 @@
                   </td>
                   <td>
                     <div class="dept-share">
-                      <div class="budget-top"><b>161.000đ</b><small>10% tổng chi</small></div>
+                      <div class="budget-top"><b>152.600đ</b><small>10% tổng chi</small></div>
                       <div class="meter"><i style="width: 10%"></i></div>
                       <small class="muted">10% của 1.600.000đ ngân sách phòng</small>
                     </div>
                   </td>
                   <td class="r"><div class="metric-stack"><b>86</b><small>3 lỗi / dừng</small></div></td>
                   <td class="r col-hide-sm"><div class="metric-stack"><b>7%</b><small>6 / 86 việc</small></div></td>
-                  <td class="r"><div class="metric-stack"><b>~19,5 giờ</b><small>≈ 2,4 ngày công</small></div></td>
+                  <td class="r"><div class="metric-stack"><b>~13,5 giờ</b><small>≈ 1,7 ngày công</small></div></td>
                   <td class="r"><span class="badge badge-success">Ổn định</span></td>
                 </tr>
                 <tr class="row-off">
@@ -808,6 +804,19 @@
                   <td class="r"><span class="muted">—</span></td>
                   <td class="r"><span class="muted">—</span></td>
                 </tr>
+                <tr class="row-off">
+                  <td>
+                    <div class="dept-name">
+                      <b>Chi phí chung</b>
+                      <small>Không gắn nhân viên số</small>
+                    </div>
+                  </td>
+                  <td><div class="dept-share"><div class="budget-top"><b>8.400đ</b><small>1% tổng chi</small></div></div></td>
+                  <td class="r"><span class="muted">—</span></td>
+                  <td class="r col-hide-sm"><span class="muted">—</span></td>
+                  <td class="r"><span class="muted">—</span></td>
+                  <td class="r"><span class="muted">—</span></td>
+                </tr>
               </tbody>
               <tfoot>
                 <tr class="total">
@@ -815,7 +824,7 @@
                   <td>1.542.300đ <small class="muted" style="font-weight:500">/ 3.500.000đ</small></td>
                   <td class="r">418 việc</td>
                   <td class="r col-hide-sm">19%</td>
-                  <td class="r">~84,5 giờ</td>
+                  <td class="r">~78,5 giờ</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -839,7 +848,7 @@
           </div>
 
           <div class="table-foot" data-show="view:overview,by-dept,estimate">
-            <span>Chi phí tính bằng VNĐ (1 credit = 1đ, đã nhân hệ số giá 1,3×) và khớp tuyệt đối với sổ <code>CostEntry</code>.</span>
+            <span>Chi phí tính bằng VNĐ (1 credit = 1đ), đã nhân hệ số giá. Hệ số giá trong tháng: <b>1,3×</b> (từ 01/12) · <b>1,4×</b> (từ 15/12). Tổng khớp tuyệt đối với sổ <code>CostEntry</code>; tổng làm tròn một lần nên có thể lớn hơn cộng các dòng dưới 1đ mỗi dòng.</span>
             <span>Giờ công tiết kiệm chỉ là <b>ước tính</b> dựa trên định mức thời gian người quản lý khai báo.</span>
           </div>
         </section>
@@ -853,11 +862,11 @@
             <div>
               <h2>Nhận báo cáo sáng qua chat</h2>
               <p class="lead" data-show="role:owner">Mỗi sáng, hệ thống tóm tắt việc đã làm hôm qua, chi phí, cảnh báo ngân sách và việc chờ duyệt gửi trực tiếp tới bạn.</p>
-              <p class="lead" data-show="role:admin" hidden>Admin xem được cấu hình báo cáo sáng của công ty. Báo cáo sáng gửi cho Owner và Trưởng phòng khi bật.</p>
+              <p class="lead" data-show="role:admin" hidden>Admin tự bật báo cáo sáng cho mình (mặc định tắt) và nhận dữ liệu toàn công ty. Owner nhận mặc định; Trưởng phòng tự bật và chỉ nhận phòng mình.</p>
               <p class="lead" data-show="role:manager" hidden>Mỗi sáng, hệ thống gửi tóm tắt riêng cho <b>Phòng Kinh doanh</b> (không gồm dữ liệu phòng khác).</p>
             </div>
 
-            <div class="switch-row" data-show="role:owner,manager">
+            <div class="switch-row" data-show="role:owner,admin,manager">
               <div>
                 <b>Bật báo cáo sáng cho tôi</b>
                 <small>Gửi 1 tin duy nhất mỗi sáng có dữ liệu hoặc có việc chờ duyệt.</small>
@@ -869,10 +878,15 @@
               <div class="field">
                 <label for="mr-time">Giờ gửi (giờ Việt Nam)</label>
                 <select id="mr-time" class="select">
+                  <option>06:00</option>
+                  <option>06:30</option>
+                  <option>07:00</option>
                   <option>07:30</option>
                   <option selected>08:00 (mặc định)</option>
                   <option>08:30</option>
                   <option>09:00</option>
+                  <option>09:30</option>
+                  <option>10:00</option>
                 </select>
               </div>
               <div class="field">
@@ -892,12 +906,23 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
                 </span>
                 <div>
-                  <b>Telegram (ưu tiên · có nút duyệt ngay)</b>
-                  <small data-show="role:owner,admin">Đã ghép: @tranminhduc · Dự phòng qua email nếu chưa ghép</small>
-                  <small data-show="role:manager" hidden>Đã ghép: @nguyenthilan · Dự phòng qua email nếu chưa ghép</small>
+                  <b>Telegram (có nút duyệt ngay)</b>
+                  <small data-show="role:owner,admin">Đã ghép: @tranminhduc</small>
+                  <small data-show="role:manager" hidden>Đã ghép: @nguyenthilan</small>
                 </div>
-                <span class="badge badge-success">Đã kết nối</span>
+                <span class="badge badge-success">Đã ghép</span>
               </div>
+            </div>
+
+            <div class="field">
+              <label for="mr-bot">Bot gửi báo cáo</label>
+              <select id="mr-bot" class="select">
+                <option>Chưa chọn — gửi qua email</option>
+                <option selected>Huy · Hỗ trợ đơn hàng (@gomanphu_huy_bot)</option>
+                <option>Minh · Báo giá (@gomanphu_minh_bot)</option>
+                <option data-show="role:owner,admin">Thu · Công nợ (@gomanphu_thu_bot)</option>
+              </select>
+              <small class="muted">Chỉ bot Telegram của nhân viên số <b>Chính thức</b> trong phạm vi của bạn. Hãy nhắn <code>/start</code> cho bot trước, rồi bấm "Gửi thử". Chưa chọn bot, chưa ghép Telegram hoặc Telegram không gửi được → báo cáo đi qua <b>email</b> (việc chờ duyệt chỉ có mã, không nút). Báo cáo không gửi qua Zalo.</small>
             </div>
 
             <div class="callout callout-info" data-show="role:manager" hidden>
@@ -905,7 +930,7 @@
               <span><b>Phạm vi dữ liệu:</b> Báo cáo sáng của bạn chỉ gồm nhân viên số, chi phí, cảnh báo và việc chờ duyệt thuộc <b>Phòng Kinh doanh</b>.</span>
             </div>
 
-            <div style="display: flex; gap: 0.5rem; justify-content: flex-end;" data-show="role:owner,manager">
+            <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
               <button class="btn btn-outline" type="button">Gửi thử ngay cho tôi</button>
               <button class="btn btn-primary" type="button">Lưu cài đặt</button>
             </div>
@@ -915,14 +940,14 @@
           <section class="card mr-card" data-show="role:owner,admin">
             <div>
               <h2>Người nhận báo cáo sáng trong công ty</h2>
-              <p class="lead">Mỗi trưởng phòng chỉ nhận dữ liệu của phòng mình. Nếu chưa ghép Telegram / Zalo, hệ thống gửi bản tóm tắt qua email.</p>
+              <p class="lead">Mỗi người tự bật cho mình; trưởng phòng chỉ nhận dữ liệu của phòng mình. Chưa chọn bot Telegram hoặc Telegram không gửi được → hệ thống gửi qua email.</p>
             </div>
             <ul class="recipients">
               <li>
                 <span class="avatar" aria-hidden="true">TĐ</span>
                 <div class="who">
                   <b>Trần Minh Đức</b>
-                  <small>Owner · Toàn công ty · 08:00 (T2–T6) · Telegram</small>
+                  <small>Owner · Toàn công ty · 08:00 (T2–T6) · Telegram qua bot Huy</small>
                 </div>
                 <span class="badge badge-success">Đang bật</span>
               </li>
@@ -930,7 +955,7 @@
                 <span class="avatar a2" aria-hidden="true">NL</span>
                 <div class="who">
                   <b>Nguyễn Thị Lan</b>
-                  <small>Trưởng phòng Kinh doanh · 08:00 (T2–T6) · Telegram</small>
+                  <small>Trưởng phòng Kinh doanh · 08:00 (T2–T6) · Telegram qua bot Minh</small>
                 </div>
                 <span class="badge badge-success">Đang bật</span>
               </li>
@@ -938,7 +963,7 @@
                 <span class="avatar a4" aria-hidden="true">PM</span>
                 <div class="who">
                   <b>Phạm Thị Mai</b>
-                  <small>Trưởng phòng Kế toán · Chưa ghép chat (dùng email)</small>
+                  <small>Trưởng phòng Kế toán · Chưa ghép Telegram (sẽ dùng email)</small>
                 </div>
                 <span class="badge badge-muted">Đang tắt</span>
               </li>
@@ -964,9 +989,9 @@
 
               <!-- Summary yesterday -->
               <div class="m-sec">
-                <div class="m-sec-h">Hôm qua (06/12)</div>
+                <div class="m-sec-h">Từ 04/12 đến 06/12 (T6 – CN)</div>
                 <div data-show="role:owner,admin">
-                  Tổng: <b>38 việc</b> · Chi phí: <b>141.200đ</b> · Tiết kiệm ~<b>7,6 giờ</b> (ước tính)
+                  Tổng: <b>38 việc</b> · Chi phí: <b>141.200đ</b> · Tiết kiệm ~<b>7,1 giờ</b> (ước tính)
                 </div>
                 <div data-show="role:manager" hidden>
                   Tổng phòng Kinh doanh: <b>29 việc</b> · Chi phí: <b>118.400đ</b> · Tiết kiệm ~<b>5,8 giờ</b> (ước tính)
@@ -1124,11 +1149,11 @@
           <li><b>FR-10-04</b> Giờ công tiết kiệm luôn gắn nhãn <b>Ước tính</b> cả ở thẻ KPI, cột bảng và chú thích chân bảng.</li>
           <li><b>Ma trận quyền</b>: Owner &amp; Admin xem cả công ty (có chế độ gom theo phòng ban và bộ lọc phòng ban); Trưởng phòng chỉ thấy phòng mình (ẩn bộ lọc phòng, ẩn tab Theo phòng ban, báo cáo sáng chỉ chứa dữ liệu phòng mình); Nhân viên không thấy mục Bảng lương trên thanh bên (API trả 403).</li>
         </ul>
-        <h3>Đề xuất cho 3 câu hỏi cần chốt trong design.md (#14)</h3>
+        <h3>3 câu hỏi design.md — đã chốt (0.2 #261 – #272)</h3>
         <ul>
           <li><b>1. Cách gom số liệu:</b> Truy vấn trực tiếp trên <code>cost_entries</code> + <code>tasks</code> + <code>approvals</code> theo tháng (giờ VN) có index <code>(company_id, created_at)</code> — đảm bảo tổng chi phí khớp 100% <code>CostEntry</code> mà không lo lệch bảng tổng hợp ở quy mô SME MVP.</li>
           <li><b>2. Nơi nhập "thời gian ước tính mỗi loại việc":</b> Nút <b>Định mức giờ công</b> ngay trên đầu màn Bảng lương mở hộp thoại nhập số phút/việc theo từng kỹ năng của worker + 1 mức mặc định cho "việc khác" của worker đó. Owner/Admin sửa cả công ty; Trưởng phòng chỉ sửa worker phòng mình.</li>
-          <li><b>3. Nội dung và giờ gửi báo cáo sáng:</b> Tab <b>Báo cáo sáng</b> ngay trong màn Bảng lương (giờ mặc định <code>08:00</code> giờ VN, T2–T6, chỉnh được theo từng người nhận). Ưu tiên gửi Telegram (có nút duyệt inline cho việc đang chờ), dự phòng email nếu chưa ghép chat. Owner nhận toàn công ty; Trưởng phòng chỉ nhận phòng mình. (Cần chốt thêm: Admin có nhận báo cáo sáng không hay chỉ Owner + Manager như FR-11-01?)</li>
+          <li><b>3. Nội dung và giờ gửi báo cáo sáng:</b> Tab <b>Báo cáo sáng</b> ngay trong màn Bảng lương (giờ mặc định <code>08:00</code> giờ VN, T2–T6, chỉnh được theo từng người nhận). Ưu tiên gửi Telegram (có nút duyệt inline cho việc đang chờ), dự phòng email nếu chưa ghép chat. Owner nhận toàn công ty; Trưởng phòng chỉ nhận phòng mình. Admin tự bật được, nhận toàn công ty (0.2 #268). Gửi qua bot Telegram người nhận tự chọn, không qua Zalo (#271).</li>
         </ul>
       </details>
     </main>
@@ -1157,6 +1182,12 @@
       });
       const openEst = document.querySelector('.head-actions .btn-outline');
       if (openEst) openEst.addEventListener('click', () => setView('estimate'));
+      document.querySelectorAll('[data-goto="estimate"]').forEach((link) => {
+        link.addEventListener('click', (event) => {
+          event.preventDefault();
+          setView('estimate');
+        });
+      });
       document.querySelectorAll('.scrim .dialog-foot .btn').forEach((btn) => {
         btn.addEventListener('click', () => setView('overview'));
       });
