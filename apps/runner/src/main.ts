@@ -35,6 +35,7 @@ import { createChannelJobHandlers } from './channel-jobs.ts';
 import { runnerConfigSchema } from './config.ts';
 import { createGrantJobs } from './grant-jobs.ts';
 import { createMonitorJobs } from './monitor-jobs.ts';
+import { createMorningReportJobs } from './morning-report-jobs.ts';
 import { createScheduleJobs } from './schedule-jobs.ts';
 import { createTaskHandlers } from './tasks.ts';
 
@@ -249,9 +250,19 @@ await handle.boss.work(QUEUE_NAMES.reviewNotify, { batchSize: 1 }, async () => {
   await monitorJobs.notices();
 });
 await handle.boss.schedule(QUEUE_NAMES.reviewNotify, '* * * * *');
+// Created before the maintenance worker, which calls its cleanup. Morning reports (change add-payroll-and-morning-report D5): send times are on :00 / :30.
+const morningReportJobs = createMorningReportJobs({
+  database,
+  telegram,
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
+  logger,
+});
 await handle.boss.work(QUEUE_NAMES.maintenance, { batchSize: 1 }, async (jobs) => {
   for (const job of jobs) {
-    await scheduleJobs.maintenance(maintenanceJobSchema.parse(job.data), new Date());
+    const data = maintenanceJobSchema.parse(job.data);
+    if (data.kind === 'morning_report_cleanup') await morningReportJobs.cleanup();
+    else await scheduleJobs.maintenance(data, new Date());
   }
 });
 // pg-boss keeps one schedule per (queue, key): retention 03:30, probation 08:00, VN time.
@@ -274,6 +285,16 @@ await handle.boss.schedule(
     key: 'probation',
   },
 );
+await handle.boss.schedule(
+  QUEUE_NAMES.maintenance,
+  '45 3 * * *',
+  { kind: 'morning_report_cleanup' },
+  { ...vietnam, key: 'morning_report_cleanup' },
+);
+await handle.boss.work(QUEUE_NAMES.morningReportTick, { batchSize: 1 }, async () => {
+  await morningReportJobs.tick(new Date());
+});
+await handle.boss.schedule(QUEUE_NAMES.morningReportTick, '0,30 * * * *');
 queueStarted = true;
 
 onShutdown(

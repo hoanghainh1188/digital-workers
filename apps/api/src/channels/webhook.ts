@@ -68,7 +68,7 @@ export interface WebhookDeps {
   /** Approval buttons (change add-approval-inbox D11): decisions enqueue execute / sync. */
   readonly approvals: ApprovalQueue;
   /** Answers a button press and edits its message, after commit. */
-  readonly telegram?: Pick<TelegramChannel, 'answerCallback' | 'updateApproval'>;
+  readonly telegram?: Pick<TelegramChannel, 'answerCallback' | 'updateApproval' | 'editKeyboard'>;
 }
 
 /** Failed tries after which an update is dropped (0.2 #165). */
@@ -216,6 +216,15 @@ async function answerPress(
         effect.edit.card,
       );
     }
+    if (effect.keyboard) {
+      await deps.telegram.editKeyboard({
+        companyId: channel.companyId,
+        workerChannelId: channel.id,
+        chatId: effect.keyboard.chatId,
+        messageId: effect.keyboard.messageId,
+        keyboard: effect.keyboard.keyboard,
+      });
+    }
     await deps.telegram.answerCallback(
       channel.companyId,
       channel.id,
@@ -278,7 +287,12 @@ async function dispatch(
         ? groupMessage(deps, tx, channel, update)
         : directMessage(deps, tx, channel, update);
     case 'callback': {
-      const pressed = await approvalCallback(tx, update, channel.workerId, deps.approvals);
+      const pressed = await approvalCallback(
+        tx,
+        update,
+        { workerId: channel.workerId, workerChannelId: channel.id },
+        deps.approvals,
+      );
       return { handled: pressed.handled, budget: null, callback: pressed.effect };
     }
   }

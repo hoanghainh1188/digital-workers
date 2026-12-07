@@ -15,6 +15,10 @@ import { type OrgRouteDeps, registerDepartmentRoutes } from './routes/department
 import { type HealthDeps, registerHealthRoutes } from './routes/health.ts';
 import { type InvitationRouteDeps, registerInvitationRoutes } from './routes/invitations.ts';
 import { registerMemberRoutes } from './routes/members.ts';
+import {
+  type MorningReportRouteDeps,
+  registerMorningReportRoutes,
+} from './routes/morning-report.ts';
 import { registerPayrollRoutes } from './routes/payroll.ts';
 import { type PlatformRouteDeps, registerPlatformRoutes } from './routes/platform.ts';
 import { registerReviewRoutes } from './routes/reviews.ts';
@@ -32,7 +36,8 @@ export type PlatformDeps = TenancyRouteDeps &
   PlatformRouteDeps &
   Pick<ChannelRouteDeps, 'channelsConfig'> &
   Pick<ConnectorRouteDeps, 'connectorsConfig'> &
-  Pick<OrgRouteDeps, 'approvalsConfig'> & {
+  Pick<OrgRouteDeps, 'approvalsConfig'> &
+  Pick<MorningReportRouteDeps, 'morningReport'> & {
     readonly auth: Auth;
     readonly resolveContext: ContextResolver;
     /** Origins allowed to send state-changing requests (CSRF). */
@@ -76,6 +81,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerApprovalRoutes(app, deps.platform);
     registerScheduleRoutes(app, deps.platform);
     registerPayrollRoutes(app, deps.platform);
+    registerMorningReportRoutes(app, deps.platform);
     registerConnectorRoutes(app, deps.platform);
     const platform = deps.platform;
     void app.register(websocket, { options: { maxPayload: 4_096 } });

@@ -134,6 +134,13 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
     (kind: 'token_revoked' | 'zalo_quota_exhausted') =>
     (companyId: string, workerChannelId: string) =>
       options.channelQueue.send({ kind, companyId, workerChannelId }).catch(onQueueError);
+  const telegram = createTelegramChannel({
+    database,
+    secrets,
+    apiRoot: options.channels?.telegramApiRoot ?? 'https://api.telegram.org',
+    logger: options.logger,
+    onTokenRevoked: channelAlert('token_revoked'),
+  });
   const channelWebhook = {
     database,
     window: DEFAULT_COALESCE_WINDOW,
@@ -146,13 +153,7 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
     onBudgetExhausted,
     onQueueError,
     approvals: options.approvalQueue,
-    telegram: createTelegramChannel({
-      database,
-      secrets,
-      apiRoot: options.channels?.telegramApiRoot ?? 'https://api.telegram.org',
-      logger: options.logger,
-      onTokenRevoked: channelAlert('token_revoked'),
-    }),
+    telegram,
   };
 
   return {
@@ -196,6 +197,12 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
           options.logger.error({ error: describeError(error) }, 'chat push failed'),
       }),
       recheckMs: options.chatRecheckMs,
+    },
+    morningReport: {
+      telegram,
+      mailer: options.mailer,
+      webOrigin: config.WEB_ORIGIN,
+      logger: options.logger,
     },
     approvalsConfig: {
       queue: options.approvalQueue,
