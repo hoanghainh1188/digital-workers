@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { workTimeEstimates } from './schema/payroll.ts';
 import { skills, workerSkills } from './schema/skills.ts';
 import { type CompanyTx, recordAudit } from './tenancy.ts';
@@ -37,8 +37,26 @@ export type ReplaceEstimatesResult =
   | { readonly kind: 'skill_not_assigned'; readonly skillId: string };
 
 export async function workerEstimates(tx: CompanyTx, workerId: string): Promise<WorkerEstimates> {
+  const found = (await estimatesOfWorkers(tx, [workerId])).get(workerId);
+  return { defaultMinutes: found?.defaultMinutes ?? null, skills: found?.skills ?? [] };
+}
+
+/** A worker's estimates plus those kept for skills no longer assigned (still used by D3). */
+export interface WorkerEstimatesWithKept extends WorkerEstimates {
+  /** Stored estimates of skills taken off the worker, by title. */
+  readonly kept: readonly SkillEstimate[];
+}
+
+/** The estimates of several workers in two queries (the time-estimates list, review #99). */
+export async function estimatesOfWorkers(
+  tx: CompanyTx,
+  workerIds: readonly string[],
+): Promise<Map<string, WorkerEstimatesWithKept>> {
+  const result = new Map<string, WorkerEstimatesWithKept>();
+  if (workerIds.length === 0) return result;
   const assigned = await tx
     .select({
+      workerId: workerSkills.workerId,
       skillId: skills.id,
       name: skills.name,
       title: skills.title,
@@ -57,13 +75,48 @@ export async function workerEstimates(tx: CompanyTx, workerId: string): Promise<
         eq(workTimeEstimates.skillId, workerSkills.skillId),
       ),
     )
-    .where(eq(workerSkills.workerId, workerId))
+    .where(inArray(workerSkills.workerId, [...workerIds]))
     .orderBy(asc(skills.title), asc(skills.id));
-  const [fallback] = await tx
-    .select({ minutes: workTimeEstimates.minutes })
+  const stored = await tx
+    .select({
+      workerId: workTimeEstimates.workerId,
+      skillId: workTimeEstimates.skillId,
+      minutes: workTimeEstimates.minutes,
+      name: skills.name,
+      title: skills.title,
+    })
     .from(workTimeEstimates)
-    .where(and(eq(workTimeEstimates.workerId, workerId), isNull(workTimeEstimates.skillId)));
-  return { defaultMinutes: fallback?.minutes ?? null, skills: assigned };
+    .leftJoin(
+      skills,
+      and(
+        eq(skills.companyId, workTimeEstimates.companyId),
+        eq(skills.id, workTimeEstimates.skillId),
+      ),
+    )
+    .where(inArray(workTimeEstimates.workerId, [...workerIds]))
+    .orderBy(asc(skills.title), asc(skills.id));
+  for (const workerId of workerIds) {
+    const mine = assigned.filter((row) => row.workerId === workerId);
+    const onWorker = new Set(mine.map((row) => row.skillId));
+    const own = stored.filter((row) => row.workerId === workerId);
+    result.set(workerId, {
+      defaultMinutes: own.find((row) => row.skillId === null)?.minutes ?? null,
+      skills: mine.map(({ workerId: _, ...skill }) => skill),
+      kept: own.flatMap((row) =>
+        row.skillId !== null && !onWorker.has(row.skillId)
+          ? [
+              {
+                skillId: row.skillId,
+                name: row.name ?? '',
+                title: row.title ?? '',
+                minutes: row.minutes,
+              },
+            ]
+          : [],
+      ),
+    });
+  }
+  return result;
 }
 
 const show = (minutes: number | null | undefined) => (minutes == null ? '—' : String(minutes));

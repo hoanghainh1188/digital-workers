@@ -3,6 +3,7 @@ import { actorMay, can } from '@dw/core';
 import {
   type CompanyTx,
   departments,
+  estimatesOfWorkers,
   MAX_ESTIMATE_MINUTES,
   MIN_ESTIMATE_MINUTES,
   type PayrollScope,
@@ -10,7 +11,6 @@ import {
   payrollByDepartment,
   replaceWorkerEstimates,
   skillTaskCounts,
-  workerEstimates,
 } from '@dw/db';
 import { eq } from '@dw/db/drizzle';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -78,6 +78,10 @@ async function scopeFor(
   actor: FreshActor,
   departmentId: string | undefined,
 ): Promise<Outcome<PayrollScope>> {
+  // The role first, before any lookup: no 404 / 403 difference for a role that may not see.
+  const reach = can(actor.role, 'payroll.view');
+  const own = reach === 'own-department' ? actor.departmentId : null;
+  if (reach !== 'all' && !own) return denied('FORBIDDEN');
   if (departmentId !== undefined) {
     if (!isUuid(departmentId)) return notFound;
     const [found] = await tx
@@ -86,14 +90,8 @@ async function scopeFor(
       .where(eq(departments.id, departmentId));
     if (!found) return notFound;
   }
-  const reach = can(actor.role, 'payroll.view');
-  if (reach === 'all') {
-    return ok(departmentId ? { kind: 'department', departmentId } : { kind: 'company' });
-  }
-  if (reach === 'own-department' && actor.departmentId) {
-    return ok({ kind: 'department', departmentId: actor.departmentId });
-  }
-  return denied('FORBIDDEN');
+  if (own) return ok({ kind: 'department', departmentId: own });
+  return ok(departmentId ? { kind: 'department', departmentId } : { kind: 'company' });
 }
 
 const badMonth = fieldError('month', 'month_out_of_range');
@@ -165,27 +163,40 @@ export function registerPayrollRoutes(app: FastifyInstance, deps: PayrollRouteDe
           range,
           workers.map((row) => row.workerId),
         );
-        const list = [];
-        for (const row of workers) {
-          const estimates = await workerEstimates(tx, row.workerId);
+        const estimates = await estimatesOfWorkers(
+          tx,
+          workers.map((row) => row.workerId),
+        );
+        const list = workers.map((row) => {
           const mine = counts.filter((count) => count.workerId === row.workerId);
-          const known = new Set(estimates.skills.map((skill) => skill.skillId));
-          list.push({
+          const own = estimates.get(row.workerId);
+          const tasksOf = (skillId: string) =>
+            mine.find((count) => count.skillId === skillId)?.succeeded ?? 0;
+          const listed = new Set([
+            ...(own?.skills ?? []).map((skill) => skill.skillId),
+            ...(own?.kept ?? []).map((skill) => skill.skillId),
+          ]);
+          return {
             workerId: row.workerId,
             name: row.name,
             departmentId: row.departmentId,
             canEdit: actorMay(actor, 'payroll.estimates.edit', row.departmentId),
-            defaultMinutes: estimates.defaultMinutes,
-            // Tasks without a skill, or with one no longer assigned, use the default.
+            defaultMinutes: own?.defaultMinutes ?? null,
+            // As the payroll sums them (D3): Tasks without a skill, or of a skill taken off the
+            // worker with no estimate kept, use the default.
             otherTasks: mine
-              .filter((count) => count.skillId === null || !known.has(count.skillId))
+              .filter((count) => count.skillId === null || !listed.has(count.skillId))
               .reduce((sum, count) => sum + count.succeeded, 0),
-            skills: estimates.skills.map((skill) => ({
+            skills: (own?.skills ?? []).map((skill) => ({
               ...skill,
-              tasks: mine.find((count) => count.skillId === skill.skillId)?.succeeded ?? 0,
+              tasks: tasksOf(skill.skillId),
             })),
-          });
-        }
+            // Skills taken off the worker whose kept estimate still counts this month's Tasks.
+            keptSkills: (own?.kept ?? [])
+              .map((skill) => ({ ...skill, tasks: tasksOf(skill.skillId) }))
+              .filter((skill) => skill.tasks > 0),
+          };
+        });
         return ok({ month: request.query.month, workers: list });
       }),
   );

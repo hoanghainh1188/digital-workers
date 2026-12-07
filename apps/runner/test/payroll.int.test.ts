@@ -1,7 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { createBudgetWarner } from '@dw/channels';
-import { type Database, recordTaskSkill, tasks, withCompany, workers } from '@dw/db';
+import { workerActions } from '@dw/connectors';
+import {
+  type Database,
+  insertApprovalRule,
+  recordTaskSkill,
+  tasks,
+  withCompany,
+  workers,
+} from '@dw/db';
 import { eq } from '@dw/db/drizzle';
+import { createRecordingApprovalQueue } from '@dw/db/queue';
 import {
   addMember,
   addSkill,
@@ -124,7 +133,7 @@ describe('payroll in the runner', () => {
     }
 
     /** A runtime whose 80% emails land in `emails`; `shift` moves the runner's clock. */
-    function runtime(clock: { shift: number }) {
+    function runtime(clock: { shift: number }, extra: Parameters<typeof makeRuntime>[1] = {}) {
       const rt0 = makeRuntime(app);
       const onBudgetWarning = createBudgetWarner({
         mailer: rt0.mailer,
@@ -132,7 +141,7 @@ describe('payroll in the runner', () => {
         logger: rt0.log.logger,
       });
       const rt = makeRuntime(app, {
-        extra: { onBudgetWarning, now: () => Date.now() + clock.shift },
+        extra: { ...extra?.extra, onBudgetWarning, now: () => Date.now() + clock.shift },
       });
       return { rt, emails: rt0.emails, log: rt0.log };
     }
@@ -217,6 +226,58 @@ describe('payroll in the runner', () => {
       expect(inB).toEqual([]);
       expect(JSON.stringify(emails)).not.toContain('Của B');
       expect(bWorker).toBeTruthy();
+    });
+
+    it('a Task that stops for an Approval → the email at that stop (review #99)', async () => {
+      const { rt, emails } = runtime(
+        { shift: 0 },
+        {
+          extra: {
+            approvals: {
+              actions: workerActions({ demo: true }),
+              queue: createRecordingApprovalQueue(),
+            },
+          },
+        },
+      );
+      const workerId = await managed(tenant, 'Thu Chờ Duyệt', 10_000);
+      await withCompany(app, tenant.companyId, (tx) =>
+        insertApprovalRule(tx, {
+          workerId,
+          input: {
+            actionKey: 'demo.send',
+            condition: { kind: 'external_recipient' },
+            approver: { kind: 'manager' },
+          },
+          mandatory: true,
+          createdByMemberId: tenant.ownerMemberId,
+        }),
+      );
+      // This step costs only ~6đ: start just under 80%.
+      await spend(tenant, workerId, 7_999);
+      rt.fake.script.push({
+        inputTokens: 10,
+        outputTokens: 10,
+        toolCalls: [
+          {
+            toolName: 'demo_send',
+            input: {
+              to: 'minhphat.dl@gmail.com',
+              subject: 'Báo giá',
+              body: SECRET,
+              amountVnd: 285_000,
+            },
+          },
+        ],
+      });
+      const { result } = await rt.say(tenant.companyId, workerId, tenant.ownerMemberId, 'Gửi');
+      await rt.drain();
+      if (result.kind !== 'stored' || !result.taskId) throw new Error('not accepted');
+      // A rejection or expiry later ends the Task outside the runner: no second chance.
+      expect((await taskOf(app, tenant.companyId, result.taskId)).status).toBe('waiting_approval');
+      expect(emails).toHaveLength(1);
+      expect(emails[0]?.subject).toContain('Thu Chờ Duyệt');
+      expect(JSON.stringify(emails[0])).not.toContain('Hoà Bình');
     });
 
     it('no manager → no email, a log line without the name', async () => {

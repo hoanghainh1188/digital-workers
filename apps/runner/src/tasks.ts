@@ -446,6 +446,17 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     replyTo: string | undefined,
   ): Promise<void> {
     deps.logger.info({ companyId: task.companyId, taskId: task.id }, 'task waiting for approval');
+    // An approved action runs no model, so the Task's cost is final here: the 80% check runs
+    // now, as a rejected / expired / executed Approval ends the Task outside the runner (D4).
+    try {
+      await warn(
+        await withCompany(deps.database, task.companyId, (tx) =>
+          noteBudgetWarning(tx, task.companyId, task.id, new Date(now())),
+        ),
+      );
+    } catch (error) {
+      deps.logger.error({ taskId: task.id, error: describe(error) }, 'budget warning not checked');
+    }
     try {
       const names = await withCompany(deps.database, task.companyId, async (tx) => {
         const facts = await workerApprovalFacts(tx, task.workerId);

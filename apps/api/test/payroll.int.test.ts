@@ -154,6 +154,13 @@ describe('payroll API', () => {
       ).toBe(true);
     });
 
+    it('a Member asking with any department filter → 403, before any lookup', async () => {
+      for (const id of [b.departmentId, a.accountingId, 'not-a-uuid']) {
+        const res = await get(a.member.cookie, `/api/payroll?month=2026-12&departmentId=${id}`);
+        expect(res.statusCode).toBe(403);
+      }
+    });
+
     it("company B's department as a filter → 404, nothing of B", async () => {
       const res = await get(
         a.owner.cookie,
@@ -245,6 +252,49 @@ describe('payroll API', () => {
         [salesWorker],
       );
       expect(row?.minutes).toBe(10);
+    });
+
+    it("a skill taken off with its estimate kept: its Tasks count at that estimate, not as 'other'", async () => {
+      const gone = await approvedSkill(t.app, a.owner.cookie);
+      await assign(t.app, a.owner.cookie, salesWorker, gone.id);
+      const before = (
+        await get(a.manager.cookie, '/api/payroll/time-estimates?month=2026-12')
+      ).json();
+      const kept = before.workers[0].skills.map(
+        (skill: { skillId: string; minutes: number | null }) => ({
+          skillId: skill.skillId,
+          minutes: skill.skillId === gone.id ? 20 : skill.minutes,
+        }),
+      );
+      expect(
+        (await put(a.manager.cookie, salesWorker, { defaultMinutes: 10, skills: kept })).statusCode,
+      ).toBe(200);
+      await sqlIn(
+        harness,
+        a.companyId,
+        `insert into tasks (company_id, worker_id, source, status, finished_at, skill_id)
+         values ($1, $2, 'schedule', 'succeeded', $3, $4)`,
+        [a.companyId, salesWorker, DEC_5, gone.id],
+      );
+      const removed = await call(
+        t.app,
+        'DELETE',
+        `/api/workers/${salesWorker}/skills/${gone.id}`,
+        a.owner.cookie,
+      );
+      expect(removed.statusCode).toBeLessThan(300);
+
+      const list = (
+        await get(a.manager.cookie, '/api/payroll/time-estimates?month=2026-12')
+      ).json();
+      const huy = list.workers[0];
+      expect(huy.otherTasks).toBe(3);
+      expect(huy.skills.map((skill: { skillId: string }) => skill.skillId)).not.toContain(gone.id);
+      expect(huy.keptSkills).toEqual([
+        expect.objectContaining({ skillId: gone.id, minutes: 20, tasks: 1 }),
+      ]);
+      const payroll = (await get(a.manager.cookie, '/api/payroll?month=2026-12')).json();
+      expect(payroll.workers[0].estimatedMinutes).toBe(3 * 10 + 20);
     });
 
     it('a skill not assigned to the worker → 400', async () => {
