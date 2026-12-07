@@ -29,5 +29,6 @@ export {
   scheduleFailedTemplate,
   verifyEmailTemplate,
   workerBudgetExhaustedTemplate,
+  workerBudgetWarningTemplate,
   zaloQuotaExhaustedTemplate,
 } from './templates/vi.ts';

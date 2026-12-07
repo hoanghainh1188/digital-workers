@@ -8,7 +8,12 @@ import { z } from 'zod';
 export const MAX_SKILL_FILE_BYTES = 32 * 1024;
 const SKILL_MD = 'SKILL.md';
 
-export type ToolOutput = { readonly ok: boolean; readonly text: string };
+export type ToolOutput = {
+  readonly ok: boolean;
+  readonly text: string;
+  /** `load_skill` only: the skill loaded, the Task's kind of work (change 13 D3). */
+  readonly skillId?: string;
+};
 
 const loadInput = z.strictObject({ name: z.string().min(1).max(64) });
 const readInput = z.strictObject({
@@ -104,7 +109,7 @@ export async function runSkillTool(
         ? 'Không có file đính kèm.'
         : attachments.map((file) => `- ${file.path} (${file.size} byte)`).join('\n');
     // SKILL.md was approved by an Owner / Admin: instructions, not outside data (D8.2).
-    return { ok: true, text: `${body.text}\n\n## File đính kèm\n${list}` };
+    return { ok: true, text: `${body.text}\n\n## File đính kèm\n${list}`, skillId: skill.skillId };
   }
   if (toolName === 'read_skill_file') {
     const parsed = readInput.safeParse(input);

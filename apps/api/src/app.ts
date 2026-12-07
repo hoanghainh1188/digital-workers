@@ -15,6 +15,7 @@ import { type OrgRouteDeps, registerDepartmentRoutes } from './routes/department
 import { type HealthDeps, registerHealthRoutes } from './routes/health.ts';
 import { type InvitationRouteDeps, registerInvitationRoutes } from './routes/invitations.ts';
 import { registerMemberRoutes } from './routes/members.ts';
+import { registerPayrollRoutes } from './routes/payroll.ts';
 import { type PlatformRouteDeps, registerPlatformRoutes } from './routes/platform.ts';
 import { registerReviewRoutes } from './routes/reviews.ts';
 import { registerScheduleRoutes } from './routes/schedules.ts';
@@ -74,6 +75,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerChannelRoutes(app, deps.platform);
     registerApprovalRoutes(app, deps.platform);
     registerScheduleRoutes(app, deps.platform);
+    registerPayrollRoutes(app, deps.platform);
     registerConnectorRoutes(app, deps.platform);
     const platform = deps.platform;
     void app.register(websocket, { options: { maxPayload: 4_096 } });

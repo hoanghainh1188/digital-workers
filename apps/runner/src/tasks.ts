@@ -1,5 +1,12 @@
 import type { Provider } from '@dw/billing';
-import { type ChannelAdapter, type ChannelKind, type IntakeWorker, readIntake } from '@dw/channels';
+import {
+  type BudgetWarning,
+  type ChannelAdapter,
+  type ChannelKind,
+  type IntakeWorker,
+  noteBudgetWarning,
+  readIntake,
+} from '@dw/channels';
 import { actionByKey } from '@dw/connectors';
 import {
   type ActionDefinition,
@@ -72,6 +79,8 @@ export interface TaskHandlerDeps {
   readonly window: CoalesceWindow;
   readonly logger: LoopLogger;
   readonly onBudgetExhausted?: (companyId: string, worker: IntakeWorker) => Promise<void>;
+  /** "80% ngân sách" email, after the commit that ended a Task (add-payroll-and-morning-report D4). */
+  readonly onBudgetWarning?: (warning: BudgetWarning) => Promise<void>;
   /** Heartbeat while a model call is in flight (design D9). Default 15 s. */
   readonly heartbeatMs?: number;
   /** Reaper thresholds (design D9, 0.2 #132, #137). */
@@ -215,6 +224,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       );
       // Set when the step that went over a grant ended the Task (D8); false: already ended.
       let deniedEnded = false;
+      const denied: { warning: BudgetWarning | null } = { warning: null };
       const result = await runLoop(
         {
           database: deps.database,
@@ -265,7 +275,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
                       setConnectionStatus(tx, connectionId, 'needs_check'),
                     ),
                   onDenied: async (tx: CompanyTx, denial: Denial) => {
-                    deniedEnded = await deny(tx, task, denial);
+                    deniedEnded = await deny(tx, task, denial, denied);
                   },
                 },
               }
@@ -278,6 +288,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       const scheduleLabel =
         context.taskMessages.find((message) => message.scheduleLabel)?.scheduleLabel ?? null;
       if (result.kind === 'denied') {
+        await warn(denied.warning);
         if (deniedEnded) {
           deps.logger.info(
             { companyId: task.companyId, taskId: task.id, status: 'failed' },
@@ -360,12 +371,14 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       visibility: 'group',
     },
   ): Promise<void> {
+    let warning: BudgetWarning | null = null;
     const ended = await withCompany(deps.database, task.companyId, async (tx) => {
       if (task.conversationId) await lockConversation(tx, task.conversationId);
       const done = await finishTask(tx, task.id, status, reason);
-      if (done) await settle(tx, task, status);
+      if (done) warning = await settle(tx, task, status);
       return done;
     });
+    await warn(warning);
     if (!ended) {
       deps.logger.warn(
         { companyId: task.companyId, taskId: task.id },
@@ -433,6 +446,17 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     replyTo: string | undefined,
   ): Promise<void> {
     deps.logger.info({ companyId: task.companyId, taskId: task.id }, 'task waiting for approval');
+    // An approved action runs no model, so the Task's cost is final here: the 80% check runs
+    // now, as a rejected / expired / executed Approval ends the Task outside the runner (D4).
+    try {
+      await warn(
+        await withCompany(deps.database, task.companyId, (tx) =>
+          noteBudgetWarning(tx, task.companyId, task.id, new Date(now())),
+        ),
+      );
+    } catch (error) {
+      deps.logger.error({ taskId: task.id, error: describe(error) }, 'budget warning not checked');
+    }
     try {
       const names = await withCompany(deps.database, task.companyId, async (tx) => {
         const facts = await workerApprovalFacts(tx, task.workerId);
@@ -540,12 +564,27 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     tx: Parameters<typeof settleScheduledTask>[0],
     task: TaskRow,
     status: 'succeeded' | 'failed' | 'stopped',
-  ): Promise<void> {
-    if (task.source !== 'schedule') return;
-    const notice = await settleScheduledTask(tx, task.id, status);
-    if (notice) {
-      await deps.schedules?.notify({ companyId: task.companyId, ...notice }, { tx });
+  ): Promise<BudgetWarning | null> {
+    if (task.source === 'schedule') {
+      const notice = await settleScheduledTask(tx, task.id, status);
+      if (notice) {
+        await deps.schedules?.notify({ companyId: task.companyId, ...notice }, { tx });
+      }
     }
+    return noteBudgetWarning(tx, task.companyId, task.id, new Date(now()));
+  }
+
+  /** Sends a warning recorded by `settle` once its transaction committed (design D4). */
+  async function warn(warning: BudgetWarning | null): Promise<void> {
+    if (!warning || !deps.onBudgetWarning) return;
+    await deps
+      .onBudgetWarning(warning)
+      .catch((error: unknown) =>
+        deps.logger.error(
+          { companyId: warning.companyId, workerId: warning.workerId, error: describe(error) },
+          'budget warning not sent',
+        ),
+      );
   }
 
   /**
@@ -554,7 +593,12 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
    * the denial row and the manager's `grant.notify` — or, for a scheduled Task, the schedule's
    * own failure notice instead. False when the Task had already ended.
    */
-  async function deny(tx: CompanyTx, task: TaskRow, denial: Denial): Promise<boolean> {
+  async function deny(
+    tx: CompanyTx,
+    task: TaskRow,
+    denial: Denial,
+    out: { warning: BudgetWarning | null },
+  ): Promise<boolean> {
     if (task.conversationId) await lockConversation(tx, task.conversationId);
     if (!(await finishTask(tx, task.id, 'failed', 'permission_denied'))) return false;
     await recordAudit(tx, {
@@ -569,7 +613,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
     if (!scheduled) {
       await deps.connectors?.grants.notify({ companyId: task.companyId, taskId: task.id }, { tx });
     }
-    await settle(tx, task, 'failed');
+    out.warning = await settle(tx, task, 'failed');
     return true;
   }
 
@@ -609,7 +653,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
 
   async function markLost(companyId: string, taskId: string): Promise<void> {
     const lostAfter = deps.lostAfterSeconds ?? 60;
-    const task = await withCompany(deps.database, companyId, async (tx) => {
+    const lost = await withCompany(deps.database, companyId, async (tx) => {
       const row = await taskById(tx, taskId);
       if (!row?.conversationId || row.status !== 'running' || !row.heartbeatAt) return null;
       await lockConversation(tx, row.conversationId);
@@ -617,10 +661,11 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
       if (at.getTime() - row.heartbeatAt.getTime() < lostAfter * 1000) return null;
       // Never run again: the model may have been paid already (0.2 #132).
       if (!(await finishTask(tx, taskId, 'failed', 'runner_lost'))) return null;
-      await settle(tx, row, 'failed');
-      return row;
+      return { row, warning: await settle(tx, row, 'failed') };
     });
-    if (!task) return;
+    if (!lost) return;
+    const task = lost.row;
+    await warn(lost.warning);
     deps.logger.warn({ companyId, taskId }, 'task lost: runner stopped reporting');
     const where = await route(task);
     await where.adapter.send(where.target, {

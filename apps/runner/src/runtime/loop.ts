@@ -15,6 +15,7 @@ import {
   type Database,
   type EffectiveSkill,
   recordStep,
+  recordTaskSkill,
   withCompany,
 } from '@dw/db';
 import type { ModelMessage, ToolSet } from '@dw/llm';
@@ -349,6 +350,8 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
           const output = known.has(call.toolName)
             ? await runSkillTool(tx, input.skills, call.toolName, call.input)
             : await runSkillTool(tx, input.skills, '', call.input);
+          // The first skill loaded is the Task's kind of work (change 13 D3), once.
+          if (output.ok && output.skillId) await recordTaskSkill(tx, input.taskId, output.skillId);
           // Only data actually returned counts; the label comes from code, by tool.
           if (output.ok && known.has(call.toolName)) {
             read.push(TOOL_VISIBILITY[call.toolName as keyof typeof TOOL_VISIBILITY]);

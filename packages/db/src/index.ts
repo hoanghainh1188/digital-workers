@@ -48,6 +48,7 @@ export { createDatabase, type Database } from './client.ts';
 export * from './connectors.ts';
 export { migrationsFolder, runMigrations } from './migrate.ts';
 export * from './monitor.ts';
+export * from './payroll.ts';
 export { ping } from './ping.ts';
 export * from './review-notices.ts';
 export * from './reviews.ts';
@@ -71,6 +72,7 @@ export {
   joinOrCreateTask,
   nextRunnable,
   recordStep,
+  recordTaskSkill,
   type TaskIntake,
   type TaskNeedingAttention,
   type TaskRow,
@@ -92,6 +94,7 @@ export {
   recordAudit,
   withCompany,
 } from './tenancy.ts';
+export * from './time-estimates.ts';
 export {
   onWorkerActivated,
   onWorkerOffboarded,

@@ -61,6 +61,10 @@ export const PERMISSIONS = {
   'credit.topup': { owner: 'all', admin: false, manager: false, member: false },
   'credit.view': ownerAdmin,
   'payroll.view': ownDept,
+  // Edit the time estimates of workers in scope (change 13, 0.2 #266).
+  'payroll.estimates.edit': ownDept,
+  // Turn on one's own morning report; a Manager's covers their department (0.2 #268).
+  'morning_report.receive': ownDept,
 } as const satisfies Record<string, Row>;
 
 export type Action = keyof typeof PERMISSIONS;

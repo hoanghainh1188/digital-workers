@@ -357,6 +357,8 @@ Hiện không có đề xuất chờ chốt.
 | Ghép / gỡ tài khoản chat của mình (#149) | ✓ | ✓ | ✓ | ✓ |
 | Nạp credit, xem sao kê | ✓ | ✓ (xem) | — | — |
 | Xem bảng lương | ✓ (cả công ty) | ✓ (cả công ty) | ✓ (phòng mình) | — |
+| Sửa định mức giờ công (#266) | ✓ | ✓ | ✓ (phòng mình) | — |
+| Nhận báo cáo sáng (#268) | ✓ | ✓ | ✓ (phòng mình) | — |
 
 ---
 

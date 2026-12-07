@@ -73,6 +73,7 @@ Runner, sau khi một `Task` sang trạng thái kết thúc **và** có chi phí
 
 - Vượt thẳng từ < 80% lên ≥ 100% trong một `Task`: vẫn gửi email 80% (nói rõ % thật); email hết ngân sách đi theo #129 khi có tin tiếp theo. Hai email khác nhau, chấp nhận.
 - Người nhận: chỉ người quản lý worker (#018 "báo người quản lý"); Owner thấy qua bảng lương và báo cáo sáng.
+- `Task` dừng chờ `Approval`: kiểm tra 80% ngay lúc dừng, vì thực hiện hành động đã duyệt không gọi mô hình nên chi phí của `Task` đã chốt; từ chối / hết hạn / thực hiện sau đó kết thúc `Task` ngoài runner (review PR #99).
 
 ### D5. Báo cáo sáng — người nhận, giờ, kỳ (câu hỏi 3, phần giờ)
 
