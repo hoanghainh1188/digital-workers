@@ -70,6 +70,8 @@ const ROW_ACTIONS: Record<string, ReadonlyArray<readonly [Action, CellReader]>> 
     ['credit.view', plain],
   ],
   'Xem bảng lương': [['payroll.view', plain]],
+  'Sửa định mức giờ công (#266)': [['payroll.estimates.edit', plain]],
+  'Nhận báo cáo sáng (#268)': [['morning_report.receive', plain]],
 };
 // Decided per worker by its approval rules, not by role.
 const NOT_ROLE_BASED = new Set(['Duyệt việc của worker']);

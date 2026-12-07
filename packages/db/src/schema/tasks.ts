@@ -16,6 +16,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { chatGroups, workerChannels } from './channels.ts';
+import { skills } from './skills.ts';
 import { companies, members } from './tenancy.ts';
 import { workers } from './workers.ts';
 
@@ -173,10 +174,24 @@ export const tasks = pgTable(
     startedAt: timestamp('started_at', { withTimezone: true }),
     heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
+    /**
+     * The first skill the worker loaded with `load_skill` in this Task: its "kind of work"
+     * for the payroll's time estimates (change add-payroll-and-morning-report D3).
+     */
+    skillId: uuid('skill_id'),
     createdAt,
   },
   (table) => [
     unique('tasks_company_id_id_unique').on(table.companyId, table.id),
+    foreignKey({
+      name: 'tasks_company_skill_fk',
+      columns: [table.companyId, table.skillId],
+      foreignColumns: [skills.companyId, skills.id],
+    }),
+    // Payroll counts Tasks by the month they ended in (change 13 D1).
+    index('tasks_company_finished_idx')
+      .on(table.companyId, table.finishedAt)
+      .where(sql`${table.finishedAt} IS NOT NULL`),
     foreignKey({
       name: 'tasks_company_worker_fk',
       columns: [table.companyId, table.workerId],

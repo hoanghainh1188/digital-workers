@@ -7,6 +7,11 @@ export {
 } from './approval-buttons.ts';
 export { type AlertLogger, createBudgetAlerter } from './budget-alert.ts';
 export {
+  type BudgetWarning,
+  createBudgetWarner,
+  noteBudgetWarning,
+} from './budget-warning.ts';
+export {
   afterCommit,
   type IntakeState,
   type IntakeWorker,

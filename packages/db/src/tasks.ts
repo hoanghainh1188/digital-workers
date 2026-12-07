@@ -1,5 +1,5 @@
 import { type CoalesceWindow, canJoinWindow, windowClosesIn } from '@dw/core';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from './client.ts';
 import { type StopReason, tasks } from './schema/tasks.ts';
 import type { CompanyTx } from './tenancy.ts';
@@ -197,6 +197,28 @@ export async function recordStep(
     .where(and(eq(tasks.id, taskId), eq(tasks.status, 'running')))
     .returning({ id: tasks.id });
   return rows.length > 0;
+}
+
+/**
+ * Records the Task's kind of work: the first skill `load_skill` returned (change
+ * add-payroll-and-morning-report D3). Later loads never overwrite it. A skill the
+ * company cannot see (RLS) is ignored, so the step never fails on it.
+ */
+export async function recordTaskSkill(
+  tx: CompanyTx,
+  taskId: string,
+  skillId: string,
+): Promise<void> {
+  await tx
+    .update(tasks)
+    .set({ skillId })
+    .where(
+      and(
+        eq(tasks.id, taskId),
+        isNull(tasks.skillId),
+        sql`exists (select 1 from skills s where s.id = ${skillId})`,
+      ),
+    );
 }
 
 export async function heartbeat(tx: CompanyTx, taskId: string): Promise<void> {

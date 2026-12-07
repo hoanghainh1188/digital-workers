@@ -134,6 +134,13 @@
       "when": 1796567520729,
       "tag": "0018_zalo_dm",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796658023572,
+      "tag": "0019_payroll_morning_report",
+      "breakpoints": true
     }
   ]
 }

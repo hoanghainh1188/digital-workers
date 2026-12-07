@@ -195,6 +195,39 @@ export function workerBudgetExhaustedTemplate(input: {
   return { subject, text, html };
 }
 
+/**
+ * "Nhân viên số đã dùng 80% ngân sách tháng" to the worker's manager, once a month
+ * (change add-payroll-and-morning-report D4). Only name, spend, budget, % and the link:
+ * never what the worker was asked or answered.
+ */
+export function workerBudgetWarningTemplate(input: {
+  name: string;
+  workerName: string;
+  spendVnd: number;
+  budgetVnd: number;
+  percent: number;
+  url: string;
+}): RenderedEmail {
+  const subject = `${input.workerName} đã dùng ${input.percent}% ngân sách tháng này — Digital Workers`;
+  const spend = formatVnd(input.spendVnd);
+  const budget = formatVnd(input.budgetVnd);
+  const text = [
+    `Chào ${input.name},`,
+    '',
+    `${input.workerName} đã dùng ${spend} trên ngân sách ${budget} tháng này (${input.percent}%). Khi dùng hết, nhân viên số sẽ không nhận việc mới cho tới tháng sau, hoặc tới khi ngân sách được tăng.`,
+    '',
+    `Xem hồ sơ nhân viên số: ${input.url}`,
+  ].join('\n');
+  const html = page(
+    [
+      `<p>Chào ${escapeHtml(input.name)},</p>`,
+      `<p><strong>${escapeHtml(input.workerName)}</strong> đã dùng <strong>${spend}</strong> trên ngân sách <strong>${budget}</strong> tháng này (<strong>${input.percent}%</strong>). Khi dùng hết, nhân viên số sẽ không nhận việc mới cho tới tháng sau, hoặc tới khi ngân sách được tăng.</p>`,
+      button(escapeHtml(input.url), 'Xem hồ sơ'),
+    ].join('\n'),
+  );
+  return { subject, text, html };
+}
+
 /** Groups a worker's bot was added to that need Owner / Admin (add-channel-telegram, #157). */
 export function chatGroupsPendingTemplate(input: {
   name: string;

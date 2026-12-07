@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import {
   createBudgetAlerter,
+  createBudgetWarner,
   createTelegramChannel,
   createWebChannel,
   createZaloChannel,
@@ -126,6 +127,7 @@ const onBudgetExhausted = createBudgetAlerter({
   webOrigin: config.WEB_ORIGIN,
   logger,
 });
+const onBudgetWarning = createBudgetWarner({ mailer, webOrigin: config.WEB_ORIGIN, logger });
 const handlers = createTaskHandlers({
   database,
   gateway,
@@ -142,6 +144,7 @@ const handlers = createTaskHandlers({
   window: DEFAULT_COALESCE_WINDOW,
   logger,
   onBudgetExhausted,
+  onBudgetWarning,
   schedules: handle.schedules,
   connectors: {
     open: secrets.open,

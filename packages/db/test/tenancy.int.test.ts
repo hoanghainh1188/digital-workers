@@ -194,6 +194,10 @@ describe('tenant isolation in the database (dw_app)', () => {
         'member_for_user',
         // Companies with official workers, apps/runner only (change add-review-and-scanner D12).
         'monitor_companies',
+        // Morning report: companies with recipients, and the 400-day clean-up of sends of the
+        // current company — apps/runner only (change add-payroll-and-morning-report D5, D11).
+        'morning_report_cleanup',
+        'morning_report_companies',
         // Platform admin totals (change add-llm-gateway-and-credit, design D10).
         'platform_company_summaries',
         // Probation reminder ids, nightly retention, due schedule ids — apps/runner only
@@ -222,6 +226,8 @@ describe('tenant isolation in the database (dw_app)', () => {
         'retention_cleanup',
         'review_notice_companies',
         'schedules_due',
+        'morning_report_cleanup',
+        'morning_report_companies',
       ]) {
         const definer = rows.find((row) => row.proname === name);
         expect(definer?.prosecdef).toBe(true);
