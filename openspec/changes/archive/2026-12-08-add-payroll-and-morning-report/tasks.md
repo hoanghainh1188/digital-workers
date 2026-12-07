@@ -34,7 +34,7 @@ Change này chỉ có API + job; màn hình là change 13b `add-payroll-ui`. M�
 ## 6. Kiểm tra cuối và tài liệu
 
 - [x] 6.1 `docs/architecture.md`: thêm job `morning-report.tick`, luồng nút duyệt từ báo cáo sáng, bảng lương truy vấn trực tiếp. Xong khi tài liệu nêu đủ ba mục và link tới design này.
-- [ ] 6.2 Chạy `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:int`, `openspec validate --all --strict`. Xong khi tất cả xanh.
+- [x] 6.2 Chạy `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:int`, `openspec validate --all --strict`. Xong khi tất cả xanh.
 - [ ] 6.3 Demo trên máy (dev, Telegram thật, một worker Chính thức): đặt báo cáo sáng của Owner sớm hơn hiện tại ≤ 30 phút, chờ tick, nhận tin có nút; bấm Đồng ý → Gửi một việc của worker khác từ báo cáo; gọi `GET /api/payroll` khớp tổng `CostEntry` bằng SQL tay. Xong khi ghi kết quả (không token) vào mô tả PR apply.
 
 ## Workflow follow-up
