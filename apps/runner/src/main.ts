@@ -250,6 +250,14 @@ await handle.boss.work(QUEUE_NAMES.reviewNotify, { batchSize: 1 }, async () => {
   await monitorJobs.notices();
 });
 await handle.boss.schedule(QUEUE_NAMES.reviewNotify, '* * * * *');
+// Created before the maintenance worker, which calls its cleanup. Morning reports (change add-payroll-and-morning-report D5): send times are on :00 / :30.
+const morningReportJobs = createMorningReportJobs({
+  database,
+  telegram,
+  mailer,
+  webOrigin: config.WEB_ORIGIN,
+  logger,
+});
 await handle.boss.work(QUEUE_NAMES.maintenance, { batchSize: 1 }, async (jobs) => {
   for (const job of jobs) {
     const data = maintenanceJobSchema.parse(job.data);
@@ -283,14 +291,6 @@ await handle.boss.schedule(
   { kind: 'morning_report_cleanup' },
   { ...vietnam, key: 'morning_report_cleanup' },
 );
-// Morning reports (change add-payroll-and-morning-report D5): send times are on :00 / :30.
-const morningReportJobs = createMorningReportJobs({
-  database,
-  telegram,
-  mailer,
-  webOrigin: config.WEB_ORIGIN,
-  logger,
-});
 await handle.boss.work(QUEUE_NAMES.morningReportTick, { batchSize: 1 }, async () => {
   await morningReportJobs.tick(new Date());
 });

@@ -820,6 +820,15 @@ describe('approvals API (add-approval-inbox group 6)', () => {
         ]);
       });
 
+      it('another group still has to approve → the press is acknowledged and the row keeps its buttons', async () => {
+        const { huy, first } = await report(a.owner.memberId, 8207, [OWNER_ADMIN, MANAGER]);
+        await press(huy, 8207, `ap:${first.id}:c`, 'private', REPORT_MESSAGE);
+        expect(await statusOf(a, first.id)).toBe('pending');
+        expect(answers().at(-1)).toBe(`Bạn đã đồng ý · ${first.code}. Đang chờ người duyệt khác.`);
+        expect(lastRows()[0]?.[0]?.callback_data).toBe(`ap:${first.id}:a`);
+        expect(approvalQueue.jobs.filter((job) => job.kind === 'execute')).toEqual([]);
+      });
+
       it("another worker's Approval on a message that is not the report, in another chat, or on another message → no right", async () => {
         const { huy, first } = await report(a.owner.memberId, 8203);
         await link(a, a.admin.memberId, 8204);

@@ -94,14 +94,16 @@ export async function approvalCallback(
   }
   if (report) {
     const done = await reportPress(tx, { approval, memberId, choice: pressed.choice, queue });
-    const rows = await reportRows(tx, report.approvalIds, done.confirm ? approval.id : null);
+    const keyboard = done.edit
+      ? reportKeyboard(await reportRows(tx, report.approvalIds, done.confirm ? approval.id : null))
+      : null;
     return {
       handled: done.handled,
       effect: {
         callbackId: update.callbackId,
         answer: done.answer,
         edit: null,
-        ...(done.edit ? { keyboard: { ...here, keyboard: reportKeyboard(rows) } } : {}),
+        ...(keyboard ? { keyboard: { ...here, keyboard } } : {}),
       },
     };
   }
@@ -216,7 +218,10 @@ async function reportPress(
     { queue: input.queue },
   );
   if (outcome.kind === 'recorded') {
-    return { handled: `callback_${outcome.status}`, answer: '', edit: true, confirm: false };
+    // Another group still has to approve: the row keeps its buttons, so say the press counted.
+    const answer =
+      outcome.status === 'pending' ? TELEGRAM_APPROVAL_TEXTS.decided.partial(approval.code) : '';
+    return { handled: `callback_${outcome.status}`, answer, edit: true, confirm: false };
   }
   if (outcome.kind === 'already_decided') {
     return {
