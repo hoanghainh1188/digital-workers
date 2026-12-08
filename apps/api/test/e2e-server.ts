@@ -24,6 +24,9 @@
  *
  * Review UI (change add-review-ui, task 5.1): POST /__e2e/worker-alerts writes one alert the
  * way the runner's monitor does, so the worker tab has a card without hours of traffic.
+ *
+ * Payroll UI (change add-payroll-ui, task 5.1): POST /__e2e/payroll writes finished Tasks and
+ * cost the way the runner does, so a month has numbers without hundreds of chat turns.
  */
 import type { AddressInfo } from 'node:net';
 import { createWebChannel } from '@dw/channels';
@@ -267,6 +270,59 @@ app.post('/__e2e/worker-alerts', async (request, reply) => {
     }),
   );
   return { id: row?.id ?? null };
+});
+
+/** Finished Tasks and one cost row at `at` (task 5.1); `workerId: null` is overhead. */
+app.post('/__e2e/payroll', async (request, reply) => {
+  const body = (request.body ?? {}) as {
+    companyId?: string;
+    workerId?: string | null;
+    at?: string;
+    chargeVnd?: number;
+    succeeded?: number;
+    failed?: number;
+  };
+  const at = new Date(body.at ?? '');
+  if (!body.companyId || Number.isNaN(at.getTime())) {
+    return reply.status(400).send({ error: 'companyId and at are required' });
+  }
+  const client = await database.pool.connect();
+  try {
+    await client.query('begin');
+    await client.query("select set_config('app.company_id', $1, true)", [body.companyId]);
+    if (body.chargeVnd) {
+      await client.query(
+        `insert into cost_entries (company_id, worker_id, provider, model, price_id, input_tokens,
+           output_tokens, cache_read_tokens, cache_write_tokens, vnd_per_usd, multiplier_permille,
+           real_cost_microvnd, charge_microvnd, created_at)
+         select $1, $2, provider, model, id, 1, 1, 0, 0, 25400, 1300, 0,
+                $3::bigint * 1000000, $4
+           from model_prices limit 1`,
+        [body.companyId, body.workerId ?? null, body.chargeVnd, at],
+      );
+    }
+    if (body.workerId && body.succeeded) {
+      await client.query(
+        `insert into tasks (company_id, worker_id, source, status, finished_at)
+         select $1, $2, 'schedule', 'succeeded', $4 from generate_series(1, $3)`,
+        [body.companyId, body.workerId, body.succeeded, at],
+      );
+    }
+    if (body.workerId && body.failed) {
+      await client.query(
+        `insert into tasks (company_id, worker_id, source, status, stop_reason, finished_at)
+         select $1, $2, 'schedule', 'failed', 'error', $4 from generate_series(1, $3)`,
+        [body.companyId, body.workerId, body.failed, at],
+      );
+    }
+    await client.query('commit');
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  } finally {
+    client.release();
+  }
+  return { ok: true };
 });
 
 /** The runner's minute tick at a test-chosen time (task 7.1). */

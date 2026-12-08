@@ -1,0 +1,51 @@
+/* Bảng lương page (change add-payroll-ui, docs/design/screens/payroll.html). */
+
+.payroll-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 1.375rem;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  appearance: none;
+  transition: background var(--duration-fast) ease;
+}
+
+.payroll-switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1.375rem - 4px);
+  height: calc(1.375rem - 4px);
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px oklch(0% 0 0 / 0.2);
+  content: "";
+  transition: transform var(--duration-fast) var(--ease-out-expo);
+}
+
+.payroll-switch:checked {
+  background: var(--primary);
+}
+
+.payroll-switch:checked::after {
+  transform: translateX(1.125rem);
+}
+
+.payroll-switch:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.payroll-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payroll-switch,
+  .payroll-switch::after {
+    transition: none;
+  }
+}

@@ -1,4 +1,11 @@
-import { deliverMorningReport, type MorningReportDeps } from '@dw/channels';
+import {
+  buildMorningReport,
+  deliverMorningReport,
+  isEmptyReport,
+  type MorningReportDeps,
+  reportUrl,
+  telegramReportText,
+} from '@dw/channels';
 import { actionByKey, summarizePayload } from '@dw/connectors';
 import {
   type CompanyTx,
@@ -107,6 +114,33 @@ export function registerMorningReportRoutes(
         }
         return view(tx, actor);
       }),
+  );
+
+  // Preview (change add-payroll-ui D6): this period's report text as the Telegram message reads,
+  // read only — nothing sent, no morning_report_sends row, no test-send quota, no model call.
+  routes.get('/api/me/morning-report/preview', receive, async (request, reply) =>
+    run(request, reply, { type: 'action', id: 'morning_report.preview' }, async (tx, actor) => {
+      const recipient = await reportMember(tx, actor.memberId);
+      if (!recipient) return denied('FORBIDDEN');
+      const now = deps.now?.() ?? new Date();
+      const period = currentPeriod(now, recipient.settings.days);
+      const report = await buildMorningReport(tx, {
+        member: recipient,
+        period,
+        now,
+        describe: describeApproval,
+      });
+      const empty = !report || isEmptyReport(report);
+      return ok({
+        period: { from: period.firstDay, to: period.lastDay },
+        empty,
+        text:
+          report && !empty
+            ? telegramReportText(report, reportUrl(deps.morningReport.webOrigin))
+            : null,
+        approvals: report && !empty ? report.approvals.map((row) => ({ code: row.code })) : [],
+      });
+    }),
   );
 
   // Test send (D9): this period's real data, "(gửi thử)", no buttons; 3 per hour per member.

@@ -1,4 +1,4 @@
-import { ROLES } from '@dw/core/permissions';
+import { can, ROLES } from '@dw/core/permissions';
 import { REVIEW_KINDS } from '@dw/core/review';
 import { RISK_LEVELS, SKILL_STATUSES } from '@dw/core/skills';
 import { WORKER_STATUSES } from '@dw/core/workers';
@@ -30,6 +30,7 @@ import { HomePage } from '@/pages/home';
 import { InvitePage } from '@/pages/invite';
 import { LoginPage } from '@/pages/login';
 import { OnboardingPage } from '@/pages/onboarding';
+import { PayrollPage } from '@/pages/payroll';
 import { PlatformCompaniesPage } from '@/pages/platform-companies';
 import { PlatformKeysPage } from '@/pages/platform-keys';
 import { PlatformPricingPage } from '@/pages/platform-pricing';
@@ -341,6 +342,36 @@ const usersRoute = createRoute({
   },
 });
 
+/**
+ * Bảng lương (change add-payroll-ui D1): month, tab, view and filters live in the URL; a bad
+ * value falls back to the default. Nhân viên get "Không tìm thấy trang", with no payroll call.
+ */
+const payrollSearch = z.object({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .optional()
+    .catch(undefined),
+  tab: z.enum(['payroll', 'report']).optional().catch(undefined),
+  view: z.enum(['workers', 'departments']).optional().catch(undefined),
+  department: z.uuid().optional().catch(undefined),
+  budget: z.enum(['all', 'warning', 'exhausted']).optional().catch(undefined),
+});
+
+const payrollRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/payroll',
+  validateSearch: payrollSearch,
+  beforeLoad: requireCompany,
+  component: function PayrollRoute() {
+    const search = payrollRoute.useSearch();
+    const { data: me } = useQuery(meQuery);
+    const role = me?.member?.role;
+    if (role && can(role, 'payroll.view') === false) return <NotFoundPage />;
+    return <InApp render={(signedIn) => <PayrollPage me={signedIn} search={search} />} />;
+  },
+});
+
 /** History filters live in the URL (spec credit-ledger "Lịch sử credit"). */
 const creditRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -487,6 +518,7 @@ const routeTree = rootRoute.addChildren([
   skillEditRoute,
   usersRoute,
   creditRoute,
+  payrollRoute,
   connectorsRoute,
   twoFactorRoute,
   platformSetupRoute,

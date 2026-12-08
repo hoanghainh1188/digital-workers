@@ -11,6 +11,7 @@ import {
   LogOut,
   MessageSquare,
   Plug,
+  ReceiptText,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -131,6 +132,17 @@ export function AppShell({
             <Link to="/users" className={navLinkClass} activeProps={{ className: navActiveClass }}>
               <Users aria-hidden="true" className="size-4.25 shrink-0" />
               <span className="max-[560px]:sr-only">{t('shell.nav.people')}</span>
+            </Link>
+          )}
+          {/* Bảng lương: Owner, Admin and Trưởng phòng (payroll.view, add-payroll-ui D8). */}
+          {can(me.member.role, 'payroll.view') === false ? null : (
+            <Link
+              to="/payroll"
+              className={navLinkClass}
+              activeProps={{ className: navActiveClass }}
+            >
+              <ReceiptText aria-hidden="true" className="size-4.25 shrink-0" />
+              <span className="max-[560px]:sr-only">{t('shell.nav.payroll')}</span>
             </Link>
           )}
           {/* Credit: Owner and Admin only (credit.view); others never see the item. */}
