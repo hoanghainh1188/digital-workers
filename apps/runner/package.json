@@ -17,6 +17,7 @@
     "@dw/db": "workspace:*",
     "@dw/llm": "workspace:*",
     "@dw/mail": "workspace:*",
+    "@dw/skills": "workspace:*",
     "grammy": "^1.48.0",
     "zod": "^4"
   },

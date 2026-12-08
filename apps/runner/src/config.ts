@@ -1,11 +1,7 @@
 import { demoActionsGuard, envFields } from '@dw/core';
 import { z } from 'zod';
 
-const positiveInt = (fallback: number, max: number) =>
-  z.preprocess(
-    (value) => (value === undefined || value === '' ? String(fallback) : value),
-    z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(max)),
-  );
+const positiveInt = envFields.positiveInt;
 
 /** `provider:model`, e.g. `anthropic:claude-sonnet-5-5` (0.2 #131). */
 const workerModel = z
@@ -40,6 +36,7 @@ export const runnerConfigSchema = z
     TASK_MAX_STEPS: positiveInt(12, 100),
     TASK_MAX_SECONDS: positiveInt(180, 3600),
     TASK_MAX_CHARGE_VND: positiveInt(8000, 10_000_000),
+    ...envFields.skillBuilderLimits,
     /** /health/ready for the container healthcheck. */
     HEALTH_PORT: envFields.port(3001),
     /** Test action "Gửi tin thử ra ngoài", staging only (change add-approval-inbox D1). */

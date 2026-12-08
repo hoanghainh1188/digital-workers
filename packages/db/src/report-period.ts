@@ -13,6 +13,11 @@ import type { MorningReportDays } from './schema/payroll.ts';
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The Vietnam calendar day of an instant, `YYYY-MM-DD`. */
+export function vietnamDay(at: Date): string {
+  return new Date(at.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 /** A tick more than this late after the send time sends nothing that day (spec "Gửi đúng một lần"). */
 export const REPORT_LATE_MINUTES = 60;
 

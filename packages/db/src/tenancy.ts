@@ -66,6 +66,8 @@ export type AuditEventInput = {
   readonly targetId?: string | null;
   /** Names of changed fields only — never values (spec audit-log). */
   readonly fields?: readonly string[] | null;
+  /** Non-sensitive figures only (amounts, counts, codes): never content or secrets. */
+  readonly details?: Readonly<Record<string, number | string>> | null;
 };
 
 /** Appends an AuditEvent for the transaction's company (taken from `app.company_id`). */
@@ -77,6 +79,7 @@ export async function recordAudit(tx: CompanyTx, event: AuditEventInput): Promis
     targetType: event.targetType,
     targetId: event.targetId ?? null,
     fields: event.fields ? [...event.fields] : null,
+    details: event.details ? { ...event.details } : null,
   });
 }
 

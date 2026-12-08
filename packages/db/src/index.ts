@@ -58,6 +58,7 @@ export * from './review-notices.ts';
 export * from './reviews.ts';
 export * from './schedules.ts';
 export * from './schema/index.ts';
+export * from './skill-builder.ts';
 export {
   type EffectiveSkill,
   effectiveSkills,

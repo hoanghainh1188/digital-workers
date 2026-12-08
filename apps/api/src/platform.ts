@@ -13,7 +13,7 @@ import {
 } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { type Database, memberForUser, messageById, recordAudit, withCompany } from '@dw/db';
-import type { ApprovalQueue, ChannelQueue, TaskQueue } from '@dw/db/queue';
+import type { ApprovalQueue, ChannelQueue, SkillBuilderQueue, TaskQueue } from '@dw/db/queue';
 import {
   createProviderKeyStore,
   type KeyCheck,
@@ -42,6 +42,7 @@ import { emailNotifier } from './credit/notifier.ts';
 import { createLastSeenTracker } from './org/members.ts';
 import { createPlatformGuard } from './platform/guard.ts';
 import type { RequestLimit } from './plugins/request-guards.ts';
+import { DEFAULT_SKILL_BUILDER_LIMITS, type SkillBuilderLimits } from './skill-builder/service.ts';
 import { type AuditWriter, companyCreator, createGuards } from './tenancy/index.ts';
 
 export type PlatformOptions = {
@@ -75,6 +76,12 @@ export type PlatformOptions = {
   readonly channelQueue: ChannelQueue;
   /** Approval jobs: pg-boss in production, a recording queue in tests (add-approval-inbox). */
   readonly approvalQueue: ApprovalQueue;
+  /** Skill builder jobs (change add-skill-builder-vi D4): pg-boss, or a recording queue. */
+  readonly skillBuilderQueue: SkillBuilderQueue;
+  /** SKILL_BUILDER_MAX_* (D7). Default: 20.000đ per session, 10 trials, 100.000đ a day. */
+  readonly skillBuilderLimits?: SkillBuilderLimits;
+  /** Skill builder commands per member. Default: 30 per minute (D11). */
+  readonly skillBuilderCommandLimit?: RequestLimit;
   /** DEMO_ACTIONS (staging only): the test action is listed in approval rules. */
   readonly demoActions?: boolean;
   /** PUBLIC_BASE_URL and TELEGRAM_API_ROOT (design D3, D13). */
@@ -203,6 +210,12 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
       mailer: options.mailer,
       webOrigin: config.WEB_ORIGIN,
       logger: options.logger,
+    },
+    skillBuilder: {
+      queue: options.skillBuilderQueue,
+      limits: options.skillBuilderLimits ?? DEFAULT_SKILL_BUILDER_LIMITS,
+      commandLimit: options.skillBuilderCommandLimit ?? { max: 30, windowMs: 60_000 },
+      now: options.now,
     },
     approvalsConfig: {
       queue: options.approvalQueue,

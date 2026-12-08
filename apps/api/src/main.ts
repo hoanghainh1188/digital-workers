@@ -31,6 +31,12 @@ const platform = createPlatform({
   chatQueue: queue.queue,
   channelQueue: queue.channels,
   approvalQueue: queue.approvals,
+  skillBuilderQueue: queue.skillBuilder,
+  skillBuilderLimits: {
+    maxVnd: config.SKILL_BUILDER_MAX_VND,
+    maxTrials: config.SKILL_BUILDER_MAX_TRIALS,
+    maxVndPerDay: config.SKILL_BUILDER_MAX_VND_PER_DAY,
+  },
   demoActions: config.DEMO_ACTIONS,
   channels: {
     publicBaseUrl: config.PUBLIC_BASE_URL,
@@ -42,6 +48,7 @@ const platform = createPlatform({
 const listener = startChatListener({
   connectionString: config.DATABASE_URL,
   onEvent: (event) => platform.chat.hub.dispatch(event),
+  onBuilderEvent: (event) => platform.chat.hub.dispatchBuilder(event),
   logger,
 });
 const databaseReady = databaseReadiness(database.pool, logger);

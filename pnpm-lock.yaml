@@ -105,6 +105,9 @@ importers:
       '@dw/mail':
         specifier: workspace:*
         version: link:../../packages/mail
+      '@dw/skills':
+        specifier: workspace:*
+        version: link:../../packages/skills
       grammy:
         specifier: ^1.48.0
         version: 1.48.0

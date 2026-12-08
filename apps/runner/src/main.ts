@@ -25,6 +25,7 @@ import {
   maintenanceJobSchema,
   QUEUE_NAMES,
   scheduleNotifyJobSchema,
+  skillBuilderJobSchema,
   startQueue,
   taskJobSchema,
 } from '@dw/db/queue';
@@ -37,6 +38,9 @@ import { createGrantJobs } from './grant-jobs.ts';
 import { createMonitorJobs } from './monitor-jobs.ts';
 import { createMorningReportJobs } from './morning-report-jobs.ts';
 import { createScheduleJobs } from './schedule-jobs.ts';
+import { createSweepJob } from './skill-builder/sweep.ts';
+import { createTrialJob } from './skill-builder/trial.ts';
+import { createTurnJob } from './skill-builder/turn.ts';
 import { createTaskHandlers } from './tasks.ts';
 
 const config = loadConfigOrExit(runnerConfigSchema);
@@ -295,6 +299,44 @@ await handle.boss.work(QUEUE_NAMES.morningReportTick, { batchSize: 1 }, async ()
   await morningReportJobs.tick(new Date());
 });
 await handle.boss.schedule(QUEUE_NAMES.morningReportTick, '0,30 * * * *');
+// Skill builder (change add-skill-builder-vi D4, D5, D7): turns and trial runs, one job per
+// session at a time (busy token); idle sessions end every 10 minutes.
+const skillBuilderDeps = {
+  database,
+  gateway,
+  workerModel: config.WORKER_MODEL,
+  limits: {
+    maxVnd: config.SKILL_BUILDER_MAX_VND,
+    maxTrials: config.SKILL_BUILDER_MAX_TRIALS,
+    maxVndPerDay: config.SKILL_BUILDER_MAX_VND_PER_DAY,
+  },
+  logger,
+};
+const runTurn = createTurnJob(skillBuilderDeps);
+const runTrial = createTrialJob({
+  ...skillBuilderDeps,
+  taskLimits: {
+    maxSteps: config.TASK_MAX_STEPS,
+    maxMs: maxSeconds * 1000,
+    maxChargeVnd: config.TASK_MAX_CHARGE_VND,
+  },
+});
+const sweepSkillBuilder = createSweepJob({ database, logger });
+await handle.boss.work(
+  QUEUE_NAMES.skillBuilder,
+  { localConcurrency: 4, batchSize: 1, pollingIntervalSeconds: 0.5 },
+  async (jobs) => {
+    for (const job of jobs) {
+      const data = skillBuilderJobSchema.parse(job.data);
+      if (data.kind === 'turn') await runTurn(data);
+      else await runTrial(data);
+    }
+  },
+);
+await handle.boss.work(QUEUE_NAMES.skillBuilderSweep, { batchSize: 1 }, async () => {
+  await sweepSkillBuilder();
+});
+await handle.boss.schedule(QUEUE_NAMES.skillBuilderSweep, '*/10 * * * *');
 queueStarted = true;
 
 onShutdown(

@@ -52,6 +52,7 @@ import {
   type ApprovalQueue,
   createRecordingChannelQueue,
   createRecordingGrantQueue,
+  createRecordingSkillBuilderQueue,
   type ScheduleNotifyJob,
   type ScheduleQueue,
   type TaskJob,
@@ -230,6 +231,7 @@ const platform = createPlatform({
   chatQueue,
   chatWindow: WINDOW,
   channelQueue: createRecordingChannelQueue(),
+  skillBuilderQueue: createRecordingSkillBuilderQueue(),
   approvalQueue,
   demoActions: config.DEMO_ACTIONS,
   connectors: { connect: connectAny },
@@ -237,6 +239,7 @@ const platform = createPlatform({
 const listener = startChatListener({
   connectionString: config.DATABASE_URL,
   onEvent: (event) => platform.chat.hub.dispatch(event),
+  onBuilderEvent: (event) => platform.chat.hub.dispatchBuilder(event),
   logger,
 });
 const app = buildApp({

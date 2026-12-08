@@ -17,6 +17,25 @@ function port(fallback: number) {
   );
 }
 
+/** Whole number 1–`max`, digits only; blank or unset means `fallback` (0.2 #123). */
+function positiveInt(fallback: number, max: number) {
+  return z.preprocess(
+    (value) => (value === undefined || value === '' ? String(fallback) : value),
+    z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(max)),
+  );
+}
+
+/**
+ * Skill builder caps (change add-skill-builder-vi D7): per session in VND, trial runs per
+ * session, and per member per Vietnam day in VND. The api checks them before queuing a turn,
+ * the runner again before each model call.
+ */
+const skillBuilderLimits = {
+  SKILL_BUILDER_MAX_VND: positiveInt(20_000, 10_000_000),
+  SKILL_BUILDER_MAX_TRIALS: positiveInt(10, 100),
+  SKILL_BUILDER_MAX_VND_PER_DAY: positiveInt(100_000, 100_000_000),
+} as const;
+
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /**
@@ -56,6 +75,8 @@ export const envFields = {
   encryptionKey,
   databaseUrl: z.url({ protocol: /^postgres(ql)?$/ }),
   port,
+  positiveInt,
+  skillBuilderLimits,
   host: z.string().min(1),
   logLevel: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   nodeEnv: z.enum(['development', 'test', 'production']).default('development'),

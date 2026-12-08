@@ -12,7 +12,7 @@ export type Outcome<T> =
   | { readonly ok: false; readonly kind: 'not_found' }
   /** Missing permission (design D2): 403 + `access.denied`. */
   | { readonly ok: false; readonly kind: 'denied'; readonly code: string }
-  /** A data rule (400 / 409 / 410 / 413 / 422 / 429) with its own code; no `access.denied`. */
+  /** A data rule (400 / 402 / 409 / 410 / 413 / 422 / 429) with its own code; no `access.denied`. */
   | {
       readonly ok: false;
       readonly kind: 'rejected';
@@ -21,7 +21,7 @@ export type Outcome<T> =
       readonly details?: unknown;
     };
 
-export type RejectedStatus = 400 | 409 | 410 | 413 | 422 | 429 | 502;
+export type RejectedStatus = 400 | 402 | 409 | 410 | 413 | 422 | 429 | 502;
 
 export const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 export const notFound: Outcome<never> = { ok: false, kind: 'not_found' };
