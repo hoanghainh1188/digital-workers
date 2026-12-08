@@ -44,7 +44,7 @@ last_updated: 2026-11-28
 | 11b | — | `add-review-ui` | 11, `review.html` (#228) | Kiểm duyệt, cảnh báo trên hồ sơ worker (0.2 #240 – #245) | ✅ |
 | 12 | #13 | `add-channel-zalo-dm` | 6 | (dùng lại màn kết nối kênh) | ✅ |
 | 13 | #14 | `add-payroll-and-morning-report` | 4, 7 | — (API + job, 0.2 #261) | ✅ |
-| 13b | — | `add-payroll-ui` | 13, `payroll.html` (#261) | Bảng lương, báo cáo sáng, định mức giờ công | ⏳ |
+| 13b | — | `add-payroll-ui` | 13, `payroll.html` (#261) | Bảng lương, báo cáo sáng, định mức giờ công | ✅ |
 | 14 | #15 | `add-skill-builder-vi` | 3, 5 | Trình tạo skill | ⏳ |
 | 15 | #16 | `add-skill-scripts` | 5, 11 | Kiểm duyệt (xem script, chạy thử) | ⏳ |
 | 16 | #17 | `add-credit-topup` | 4 | Nạp credit, sao kê, quản trị platform | ⏳ |
