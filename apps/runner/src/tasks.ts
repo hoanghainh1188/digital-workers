@@ -56,6 +56,7 @@ import { type ConnectorRuntime, connectorToolSet, type Denial } from './runtime/
 import { loadTaskContext } from './runtime/context.ts';
 import { type LoopLogger, runLoop } from './runtime/loop.ts';
 import { toModelMessages } from './runtime/messages.ts';
+import { taskSink } from './runtime/sink.ts';
 import { groupToolSet, skillToolSet } from './runtime/skill-tools.ts';
 import { repeatTyping } from './runtime/typing.ts';
 
@@ -247,7 +248,6 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
             context.taskMessages,
             group ? { requesterMemberId: task.requestedByMemberId } : undefined,
           ),
-          skills: context.skills,
           tools: {
             ...(group ? groupToolSet() : skillToolSet()),
             ...actionToolSet(deps.approvals?.actions ?? []),
@@ -255,31 +255,38 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           },
           group,
           startedAtMs,
-          actions: deps.approvals?.actions ?? [],
-          ...(deps.approvals
-            ? {
-                actionContext: {
-                  assignerMemberId: task.requestedByMemberId,
-                  queue: deps.approvals.queue,
-                },
-              }
-            : {}),
-          ...(deps.connectors
-            ? {
-                connectors: {
-                  open: deps.connectors.open,
-                  connect: deps.connectors.connect,
-                  workerName: context.profile.workerName,
-                  onAuthFailed: (connectionId: string) =>
-                    withCompany(deps.database, task.companyId, (tx) =>
-                      setConnectionStatus(tx, connectionId, 'needs_check'),
-                    ),
-                  onDenied: async (tx: CompanyTx, denial: Denial) => {
-                    deniedEnded = await deny(tx, task, denial, denied);
+          sink: taskSink({
+            workerId: task.workerId,
+            taskId: task.id,
+            skills: context.skills,
+            ...(deps.approvals
+              ? {
+                  actions: {
+                    definitions: deps.approvals.actions,
+                    context: {
+                      assignerMemberId: task.requestedByMemberId,
+                      queue: deps.approvals.queue,
+                    },
                   },
-                },
-              }
-            : {}),
+                }
+              : {}),
+            ...(deps.connectors
+              ? {
+                  connectors: {
+                    open: deps.connectors.open,
+                    connect: deps.connectors.connect,
+                    workerName: context.profile.workerName,
+                    onAuthFailed: (connectionId: string) =>
+                      withCompany(deps.database, task.companyId, (tx) =>
+                        setConnectionStatus(tx, connectionId, 'needs_check'),
+                      ),
+                    onDenied: async (tx: CompanyTx, denial: Denial) => {
+                      deniedEnded = await deny(tx, task, denial, denied);
+                    },
+                  },
+                }
+              : {}),
+          }),
         },
       );
       stopTyping();

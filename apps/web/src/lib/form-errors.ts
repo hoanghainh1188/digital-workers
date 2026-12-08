@@ -39,7 +39,18 @@ export function apiErrorMessage(error: unknown): string {
   const retry = `${key}.retry`;
   const at = retryAfter(error.info);
   if (at && isMessageKey(retry)) return tf(retry, { time: retryTime.format(at) });
+  const counted = `${key}.count`;
+  const missing = missingSections(error.info);
+  if (missing && isMessageKey(counted)) return tf(counted, missing);
   return isMessageKey(key) ? t(key) : t('app.error.generic');
+}
+
+/** `details` of a 422 `missing_sections`: how many `[CẦN BỔ SUNG` remain and where. */
+function missingSections(info: unknown): { count: number; sections: string } | null {
+  if (typeof info !== 'object' || info === null) return null;
+  const { count, sections } = info as { count?: unknown; sections?: unknown };
+  if (typeof count !== 'number' || !Array.isArray(sections)) return null;
+  return { count, sections: sections.filter((item) => typeof item === 'string').join(', ') };
 }
 
 const retryTime = new Intl.DateTimeFormat('vi-VN', {

@@ -83,7 +83,8 @@ export type PlatformAuditInput = {
     | 'multiplier.changed'
     | 'company_multiplier.set'
     | 'company_multiplier.cleared'
-    | 'provider_key.replaced';
+    | 'provider_key.replaced'
+    | 'skill_builder_model.changed';
   readonly targetType: string;
   readonly targetId?: string | null;
   readonly companyId?: string | null;

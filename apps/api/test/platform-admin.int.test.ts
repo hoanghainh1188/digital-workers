@@ -609,3 +609,80 @@ describe('platform audit log (task 8.5)', () => {
     );
   });
 });
+
+describe('skill-builder assistant model (change add-skill-builder-vi 2.2, spec platform-admin)', () => {
+  const url = '/api/platform/settings/skill-builder-model';
+  const setting = async () =>
+    (
+      await h.database.pool.query(
+        'select skill_builder_provider, skill_builder_model from platform_settings',
+      )
+    ).rows;
+  const modelEvents = async () =>
+    (await platformEvents()).filter((event) => event.action === 'skill_builder_model.changed');
+
+  it('nothing chosen yet → null (the worker model is used)', async () => {
+    const res = await get(t.app, url, admin.cookie);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ model: null });
+  });
+
+  it('a priced model is saved with one platform audit row; clearing goes back to null', async () => {
+    const priced = await call(t.app, 'POST', '/api/platform/model-prices', admin.cookie, {
+      provider: 'anthropic',
+      model: 'claude-haiku-5-5',
+      inputUsdMicrosPerMtok: 1_000_000,
+      outputUsdMicrosPerMtok: 5_000_000,
+      cacheReadUsdMicrosPerMtok: 100_000,
+      cacheWriteUsdMicrosPerMtok: null,
+    });
+    expect(priced.statusCode).toBe(201);
+    const before = (await modelEvents()).length;
+    const model = { provider: 'anthropic', model: 'claude-haiku-5-5' };
+    const res = await call(t.app, 'PUT', url, admin.cookie, { model });
+    expect(res.statusCode).toBe(200);
+    expect((await get(t.app, url, admin.cookie)).json()).toEqual({ model });
+    expect(await setting()).toEqual([
+      { skill_builder_provider: 'anthropic', skill_builder_model: 'claude-haiku-5-5' },
+    ]);
+    const events = await modelEvents();
+    expect(events).toHaveLength(before + 1);
+    expect(events.at(-1)).toMatchObject({ target_id: 'skill_builder_model' });
+
+    expect((await call(t.app, 'PUT', url, admin.cookie, { model: null })).statusCode).toBe(200);
+    expect((await get(t.app, url, admin.cookie)).json()).toEqual({ model: null });
+    await call(t.app, 'PUT', url, admin.cookie, { model });
+  });
+
+  it('a model without a price → 400 and the setting is unchanged', async () => {
+    const before = await setting();
+    const res = await call(t.app, 'PUT', url, admin.cookie, {
+      model: { provider: 'openai', model: 'chua-co-gia' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe('MODEL_NOT_PRICED');
+    expect(await setting()).toEqual(before);
+  });
+
+  it('a company Owner → 404 with access.not_found, setting unchanged; signed out → 404', async () => {
+    const before = await setting();
+    const res = await call(t.app, 'PUT', url, org.owner.cookie, { model: null });
+    expect(res.statusCode).toBe(404);
+    expect((await auditEventsOf(h, org.companyId)).at(-1)).toMatchObject({
+      action: 'access.not_found',
+      target_type: 'platform',
+    });
+    expect((await call(t.app, 'GET', url, org.owner.cookie)).statusCode).toBe(404);
+    expect((await get(t.app, url)).statusCode).toBe(404);
+    expect(await setting()).toEqual(before);
+  });
+
+  it('the row cannot be deleted or duplicated by the app role', async () => {
+    await expect(h.database.pool.query('delete from platform_settings')).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(
+      h.database.pool.query('insert into platform_settings (id) values (1)'),
+    ).rejects.toThrow(/permission denied/);
+  });
+});

@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/app/page-header';
 import { PlatformError, platformCard } from '@/components/platform/platform-shell';
 import { AddPriceDialog } from '@/components/platform/price-dialog';
 import { DefaultMultiplierDialog, FxRateDialog } from '@/components/platform/rate-dialogs';
+import { SkillBuilderModelCard } from '@/components/platform/skill-builder-model';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/field';
@@ -65,6 +66,7 @@ export function PlatformPricingPage() {
             })}
             onChange={() => setDialog('multiplier')}
           />
+          <SkillBuilderModelCard prices={book.data.prices} />
         </section>
       ) : null}
       <section aria-labelledby="pr-title" className={`${platformCard} overflow-hidden`}>

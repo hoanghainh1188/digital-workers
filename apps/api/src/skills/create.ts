@@ -29,6 +29,7 @@ export const SKILL_ERRORS = {
   noDraft: 'NO_DRAFT',
   scriptRiskHigh: 'SCRIPT_RISK_HIGH',
   skillMdPath: 'SKILL_MD_PATH',
+  missingSections: 'missing_sections',
 } as const;
 
 export const nameTaken = (): Outcome<never> =>

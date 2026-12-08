@@ -3,6 +3,7 @@ import {
   dispatchBalanceEvents,
   effectiveDefaultMultiplier,
   effectiveFxRate,
+  effectivePrice,
   IdempotencyConflictError,
   InsufficientBalanceError,
   MAX_ADJUSTMENT_VND,
@@ -17,7 +18,9 @@ import {
   isUniqueViolation,
   modelPrices,
   priceMultipliers,
+  readSkillBuilderModel,
   withCompany,
+  writeSkillBuilderModel,
 } from '@dw/db';
 import { asc, desc } from '@dw/db/drizzle';
 import type { KeyCheck, ProviderKeyStore } from '@dw/llm';
@@ -68,6 +71,11 @@ const priceBody = z.strictObject({
   cacheWriteUsdMicrosPerMtok: microUsd.nullable(),
   /** Omitted = now. Never in the past (spec model-pricing). */
   effectiveFrom: z.iso.datetime({ offset: true }).optional(),
+});
+
+/** Assistant model of the skill builder (change add-skill-builder-vi D8); null = WORKER_MODEL. */
+const skillBuilderModelView = z.strictObject({
+  model: z.strictObject({ provider, model: z.string().trim().min(1).max(100) }).nullable(),
 });
 
 const companyView = z.strictObject({
@@ -440,6 +448,45 @@ export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformRoute
         updatedAt: iso(saved?.updatedAt ?? null),
         lastOkAt: iso(saved?.lastOkAt ?? null),
       };
+    },
+  );
+
+  routes.get(
+    '/api/platform/settings/skill-builder-model',
+    { onRequest, schema: { response: { 200: skillBuilderModelView } } },
+    async () => {
+      const model = await readSkillBuilderModel(database.db);
+      return { model: model ? { provider: model.provider, model: model.id } : null };
+    },
+  );
+
+  routes.put(
+    '/api/platform/settings/skill-builder-model',
+    {
+      onRequest,
+      schema: { body: skillBuilderModelView, response: { 200: skillBuilderModelView } },
+    },
+    async (request, reply) => {
+      const admin = platformAdmin(request);
+      const chosen = request.body.model;
+      if (chosen && !(await effectivePrice(database.db, chosen.provider, chosen.model, now()))) {
+        return sendError(reply, 400, 'MODEL_NOT_PRICED', 'The model has no price in effect');
+      }
+      await database.db.transaction(async (tx) => {
+        await writeSkillBuilderModel(
+          tx,
+          chosen ? { provider: chosen.provider, id: chosen.model } : null,
+          admin.userId,
+        );
+        await recordPlatformAudit(tx, {
+          actorUserId: admin.userId,
+          action: 'skill_builder_model.changed',
+          targetType: 'platform_setting',
+          targetId: 'skill_builder_model',
+          fields: ['skill_builder_provider', 'skill_builder_model'],
+        });
+      });
+      return { model: chosen };
     },
   );
 }

@@ -52,6 +52,7 @@ export * from './morning-report.ts';
 export * from './morning-report-sends.ts';
 export * from './payroll.ts';
 export { ping } from './ping.ts';
+export * from './platform-settings.ts';
 export * from './report-period.ts';
 export * from './review-notices.ts';
 export * from './reviews.ts';

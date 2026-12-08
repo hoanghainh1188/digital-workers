@@ -133,6 +133,28 @@ export const platformAuditEvents = pgTable(
   (table) => [index('platform_audit_events_created_idx').on(table.createdAt)],
 );
 
+/**
+ * Platform settings: exactly one row (`id = 1`), seeded by the migration and only updated
+ * (change add-skill-builder-vi D8). NULL model = the worker model `WORKER_MODEL`.
+ */
+export const platformSettings = pgTable(
+  'platform_settings',
+  {
+    id: integer('id').primaryKey().default(1),
+    skillBuilderProvider: text('skill_builder_provider'),
+    skillBuilderModel: text('skill_builder_model'),
+    updatedBy: uuid('updated_by'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('platform_settings_single_row', sql`${table.id} = 1`),
+    check(
+      'platform_settings_skill_builder_model',
+      sql`(${table.skillBuilderProvider} IS NULL AND ${table.skillBuilderModel} IS NULL) OR (${table.skillBuilderProvider} IN ('anthropic', 'openai') AND char_length(${table.skillBuilderModel}) BETWEEN 1 AND 100)`,
+    ),
+  ],
+);
+
 // ── Business tables: company_id + RLS ENABLE + FORCE ───────────────────────
 
 /** One per company (spec credit-ledger). Changed only together with a credit_transactions row. */

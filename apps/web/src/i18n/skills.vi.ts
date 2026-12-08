@@ -256,6 +256,10 @@ export const skillsVi = {
   'error.VERSION_NOT_APPROVED': 'Chỉ quay lại được version đã từng được duyệt.',
   'error.NO_DRAFT': 'Chưa có bản nháp để gửi duyệt.',
   'error.SCRIPT_RISK_HIGH': 'Kỹ năng có script luôn ở mức rủi ro cao.',
+  'error.missing_sections':
+    'SKILL.md còn chỗ cần bổ sung. Điền hết các dòng [CẦN BỔ SUNG] rồi gửi duyệt.',
+  'error.missing_sections.count':
+    'Còn {count} chỗ cần bổ sung ({sections}). Điền hết các dòng [CẦN BỔ SUNG] rồi gửi duyệt.',
   'error.SKILL_MD_PATH': 'Sửa SKILL.md trong ô soạn thảo, không qua tải file.',
   'error.SKILL_NOT_APPROVED': 'Kỹ năng chưa có version được duyệt.',
   'error.SKILL_NEEDS_REVIEW':

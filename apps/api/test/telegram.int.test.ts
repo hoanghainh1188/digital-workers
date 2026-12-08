@@ -622,7 +622,10 @@ describe('Telegram channel API (change add-channel-telegram group 4)', () => {
         },
       ]);
       // The job carries the code's id, never the code.
-      expect(JSON.stringify(jobs)).not.toMatch(/[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/);
+      // Standalone match only: a random UUID can hold a run like `8445-4296`.
+      expect(JSON.stringify(jobs)).not.toMatch(
+        /(?<![\w-])[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}(?![\w-])/,
+      );
     });
 
     it('messaging 10 times in an hour makes at most 5 codes', async () => {
