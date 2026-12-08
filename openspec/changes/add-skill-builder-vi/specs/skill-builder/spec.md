@@ -1,19 +1,30 @@
 ## ADDED Requirements
 
 ### Requirement: Mở phiên tạo kỹ năng
-Mọi thành viên đang hoạt động SHALL mở được một phiên trình tạo kỹ năng để tạo kỹ năng mới, bằng một đoạn kể quy trình tiếng Việt (1–20.000 ký tự) và tối đa 10 file đi kèm theo luật loại file và giới hạn của `skill-package`. Công ty và người của phiên MUST lấy từ phiên đăng nhập. Công ty hết credit MUST NOT mở được phiên.
+Mọi thành viên đang hoạt động SHALL mở được một phiên trình tạo kỹ năng để tạo kỹ năng mới bằng một đoạn kể quy trình tiếng Việt (1–20.000 ký tự). Công ty và người của phiên MUST lấy từ phiên đăng nhập. Công ty hết credit, hoặc người đã hết hạn mức trình tạo trong ngày, MUST NOT mở được phiên. Trợ lý bắt đầu lượt đầu tiên khi người dùng gửi lệnh bắt đầu, sau khi đã thêm file đi kèm (nếu có).
 
 #### Scenario: Nhân viên mở phiên
-- **WHEN** Nhân viên gửi đoạn kể "khi đại lý nhắn đặt hàng, em xem tồn kho…" kèm file `bang-gia-2026.xlsx`
-- **THEN** API trả 201 kèm id phiên ở lượt 1 / 3, chi phí phiên 0đ / 20.000đ, và trợ lý bắt đầu lượt đầu tiên
-
-#### Scenario: File không cho phép
-- **WHEN** người dùng mở phiên kèm file `.exe`
-- **THEN** API trả 422 với lý do như khi nhập `.zip` và không tạo phiên
+- **WHEN** Nhân viên mở phiên với đoạn kể "khi đại lý nhắn đặt hàng, em xem tồn kho…", thêm file `bang-gia-2026.xlsx` rồi bấm bắt đầu
+- **THEN** API trả 201 kèm id phiên, chi phí phiên 0đ / 20.000đ, và trợ lý bắt đầu lượt 1 / 3 có đọc file đó
 
 #### Scenario: Hết credit
 - **WHEN** công ty có số dư 0đ và người dùng mở phiên
 - **THEN** API trả 402 "Công ty đã hết credit" và không tạo phiên
+
+#### Scenario: Hết hạn mức ngày khi mở phiên
+- **WHEN** người dùng đã dùng 100.000đ cho trình tạo trong ngày hôm nay (giờ VN) và mở phiên mới
+- **THEN** API trả 409 "Hôm nay bạn đã dùng hết 100.000đ cho trình tạo kỹ năng" và không tạo phiên
+
+### Requirement: File đi kèm của phiên
+Người dùng SHALL thêm, thay hoặc xoá file đi kèm của phiên tạo mới trước khi lưu, tối đa 10 file, theo luật loại file, đường dẫn và giới hạn của `skill-package`. Phiên sửa MUST NOT thêm hay xoá file: file của nó là file của bản gốc.
+
+#### Scenario: File không cho phép
+- **WHEN** người dùng thêm file `.exe` vào phiên
+- **THEN** API trả 422 với lý do như khi nhập `.zip` và phiên không có thêm file
+
+#### Scenario: Thêm file vào phiên sửa
+- **WHEN** người dùng thêm file vào một phiên sửa
+- **THEN** API trả 422 "Phiên sửa chỉ sửa SKILL.md" và file của kỹ năng không đổi
 
 ### Requirement: Mở phiên sửa kỹ năng có sẵn
 Người dùng SHALL mở phiên sửa một kỹ năng chưa lưu trữ của công ty mình. Phiên sửa MUST bắt đầu từ bản nháp đang mở của kỹ năng, nếu không có thì từ version mới nhất, và ghi lại bản gốc đó. `name` của kỹ năng MUST NOT đổi trong phiên sửa.
@@ -130,7 +141,7 @@ Khi bản nháp có mục "Cần có", trợ lý SHALL tạo 2 bộ dữ liệu 
 - **THEN** API trả 422 "Tối đa 5 bộ dữ liệu giả"
 
 ### Requirement: Chạy thử với tool giả lập
-Chạy thử SHALL chạy bản nháp hiện tại bằng runtime của worker với tin đầu vào của một bộ dữ liệu giả. Mọi tool connector, hành động và gửi tin MUST được giả lập: trả dữ liệu của bộ giả, không gọi hệ thống ngoài, không ghi dữ liệu, không tạo `Task` hay `Approval`. `load_skill` và `read_skill_file` MUST đọc bản nháp và file đi kèm thật của phiên. Kết quả MUST có từng bước (tool đã gọi, có phải giả lập), câu trả lời và chi phí.
+Chạy thử SHALL chạy bản nháp hiện tại bằng runtime của worker với tin đầu vào của một bộ dữ liệu giả. Mọi tool connector, hành động và gửi tin MUST được giả lập: trả dữ liệu của bộ giả, không gọi hệ thống ngoài, không ghi dữ liệu, không tạo `Task` hay `Approval`. `load_skill` và `read_skill_file` MUST đọc bản nháp của phiên và file đi kèm thật: file đã thêm vào phiên tạo mới, hoặc file của bản gốc với phiên sửa. Kết quả MUST có từng bước (tool đã gọi, có phải giả lập), câu trả lời và chi phí.
 
 #### Scenario: Chạy thử đọc sheet
 - **WHEN** người dùng chạy thử bộ "Đại lý Hồng Phát" và worker giả gọi tool đọc Google Sheets
@@ -140,12 +151,16 @@ Chạy thử SHALL chạy bản nháp hiện tại bằng runtime của worker v
 - **WHEN** worker giả gọi tool gửi email trong lúc chạy thử
 - **THEN** tool trả "đã giả lập gửi", không có thư nào được gửi, không có `Approval` và không có `Task` mới
 
+#### Scenario: Chạy thử phiên sửa đọc file của bản gốc
+- **WHEN** người dùng chạy thử trong phiên sửa `lap-bao-gia` mở từ v3 và worker giả đọc `references/bang-gia-mau.md`
+- **THEN** tool trả nội dung file đó của v3
+
 #### Scenario: Kỹ năng có script
 - **WHEN** người dùng chạy thử trong phiên sửa một kỹ năng có `scripts/`
 - **THEN** chạy thử không chạy script và kết quả ghi "Chạy script chưa hỗ trợ khi chạy thử"
 
 ### Requirement: Giới hạn mỗi lần chạy thử
-Mỗi lần chạy thử SHALL theo cùng giới hạn số bước, thời gian và chi phí của một `Task`. Vượt giới hạn MUST dừng và trả lý do như `Task`. Mỗi phiên MUST chỉ có một lượt trợ lý hoặc một lần chạy thử đang chạy.
+Mỗi lần chạy thử SHALL theo cùng giới hạn số bước, thời gian và chi phí của một `Task`. Vượt giới hạn MUST dừng và trả lý do như `Task`. Mỗi phiên MUST chỉ có một lượt trợ lý hoặc một lần chạy thử đang chạy, kể cả khi việc bị xếp hàng lâu hoặc hai việc cùng tới runner.
 
 #### Scenario: Vượt số bước
 - **WHEN** worker giả gọi tool liên tục quá số bước tối đa
@@ -154,6 +169,10 @@ Mỗi lần chạy thử SHALL theo cùng giới hạn số bước, thời gian
 #### Scenario: Gửi khi đang chạy
 - **WHEN** người dùng gửi câu trả lời khi một lần chạy thử của phiên chưa xong
 - **THEN** API trả 409 "Trợ lý đang làm, chờ xong rồi gửi"
+
+#### Scenario: Hai việc cùng phiên tới runner
+- **WHEN** hai việc của cùng một phiên được runner nhận cùng lúc (ví dụ việc đầu xếp hàng quá lâu)
+- **THEN** chỉ một việc gọi mô hình, việc kia kết thúc không gọi mô hình và không đổi bản nháp
 
 ### Requirement: Chi phí của phiên
 Mọi lần gọi mô hình của phiên (hỏi, viết, sửa, tạo dữ liệu giả, chạy thử) SHALL đi qua cổng gọi mô hình, trừ credit của công ty của phiên và ghi `CostEntry` không gắn worker và không gắn `Task`. Các khoản này MUST tính vào "Chi phí chung". Chạy thử MUST NOT được tính là việc của worker nào.
@@ -176,6 +195,25 @@ Mỗi phiên SHALL có trần 20.000đ và 10 lần chạy thử. Trần MUST đ
 #### Scenario: Lần chạy thử thứ 11
 - **WHEN** phiên đã chạy thử 10 lần và người dùng chạy thử thêm
 - **THEN** API trả 409 "Đã chạy thử 10 lần trong phiên này" và không gọi mô hình
+
+### Requirement: Hạn mức trình tạo mỗi người mỗi ngày
+Mỗi người SHALL dùng trình tạo tối đa 100.000đ mỗi ngày theo giờ Việt Nam, cộng mọi phiên kể cả phiên đã xoá. Hạn mức MUST được kiểm khi mở phiên và trước mỗi lần gọi mô hình cùng với trần phiên; một người vượt hạn mức tối đa một lần gọi. Chạm hạn mức thì dừng như chạm trần phiên: không hỏi, viết hay chạy thử thêm, vẫn sửa tay và lưu được. Hạn mức của người này MUST NOT ảnh hưởng người khác.
+
+#### Scenario: Hết hạn mức giữa phiên
+- **WHEN** người A đã dùng 100.000đ hôm nay qua nhiều phiên và gửi thêm câu trả lời
+- **THEN** API trả 409 "Hôm nay bạn đã dùng hết 100.000đ cho trình tạo kỹ năng" và không gọi mô hình
+
+#### Scenario: Người khác cùng công ty
+- **WHEN** người A đã hết hạn mức hôm nay và người B cùng công ty mở phiên
+- **THEN** người B mở phiên và dùng trình tạo bình thường
+
+#### Scenario: Sang ngày mới
+- **WHEN** người A hết hạn mức lúc 23:50 và mở phiên lúc 00:05 hôm sau (giờ VN)
+- **THEN** phiên được mở, hạn mức ngày mới là 100.000đ
+
+#### Scenario: Bỏ phiên không xoá phần đã dùng
+- **WHEN** người A dùng 60.000đ trong một phiên rồi bỏ phiên
+- **THEN** hạn mức còn lại hôm nay của người A là 40.000đ
 
 ### Requirement: Lưu thành kỹ năng mới
 Lưu phiên tạo mới SHALL tạo kỹ năng ở trạng thái Nháp với v1 là bản nháp, gồm `SKILL.md` của phiên và file đi kèm, theo đúng luật tạo kỹ năng của thư viện (tên duy nhất, gói hợp lệ, người tạo là người của phiên). Lưu được cả khi còn `[CẦN BỔ SUNG]`. Lưu xong phiên bị xoá.
@@ -207,8 +245,16 @@ Lưu phiên sửa SHALL ghi `SKILL.md` của phiên vào bản nháp đang mở 
 - **THEN** API trả 409 "Kỹ năng đã có bản mới hơn, mở lại để sửa trên bản mới", phiên giữ nguyên
 
 ### Requirement: Nhật ký trình tạo kỹ năng
-Lưu từ trình tạo SHALL ghi `AuditEvent` như tạo kỹ năng hoặc sửa version, kèm dấu "tạo bằng trò chuyện", số lần chạy thử và tổng chi phí của phiên. Mở và bỏ phiên MUST NOT ghi `AuditEvent`.
+Lưu từ trình tạo SHALL ghi `AuditEvent` như tạo kỹ năng hoặc sửa version, kèm dấu "tạo bằng trò chuyện", số lần chạy thử và tổng chi phí của phiên. Phiên kết thúc mà không lưu (bỏ, bị thay bằng phiên mới, hết hạn) và đã tiêu hơn 0đ MUST ghi một `AuditEvent` kết thúc phiên với người, số tiền và số lần chạy thử, để Owner biết ai đã dùng credit. Mở phiên, và phiên kết thúc không lưu mà chưa tiêu gì, MUST NOT ghi `AuditEvent`.
 
 #### Scenario: Nhật ký khi lưu
 - **WHEN** người dùng lưu một phiên đã chạy thử 3 lần, tốn 6.420đ
 - **THEN** có `AuditEvent` tạo kỹ năng của công ty đó, ghi nguồn trình tạo, 3 lần chạy thử và 6.420đ
+
+#### Scenario: Bỏ phiên đã tiêu tiền
+- **WHEN** Nhân viên bỏ một phiên đã tốn 4.100đ và chạy thử 2 lần
+- **THEN** có đúng một `AuditEvent` kết thúc phiên ghi Nhân viên đó, 4.100đ và 2 lần chạy thử
+
+#### Scenario: Phiên hết hạn chưa tiêu gì
+- **WHEN** một phiên chưa gọi mô hình lần nào bị xoá sau 2 giờ
+- **THEN** không có `AuditEvent` nào cho phiên đó

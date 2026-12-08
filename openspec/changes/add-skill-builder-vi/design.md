@@ -60,13 +60,19 @@ Trạng thái phiên có `questionRound` (0–3) và `writeNow`. Prompt hệ th�
 
 ### D3. Phiên giữ ở máy chủ, chỉ để làm việc
 
-Bảng `skill_builder_sessions` (`company_id`, `user_id`, `mode` create | edit, `skill_id?`, `base_version_id?`, `skill_md`, `draft_revision`, `question_round`, `write_now`, `transcript` jsonb (≤ 40 tin), `test_data` jsonb, `spent_micro_vnd`, `trial_count`, `busy_until`, `last_active_at`) và bảng `skill_builder_files` (file đi kèm, bytea, theo phiên). Cả hai có `company_id NOT NULL` + RLS, và mọi truy vấn lọc thêm `user_id` của người gọi. Có unique `(company_id, user_id)`: mở phiên mới thì xoá phiên cũ trong cùng giao dịch.
+Bảng `skill_builder_sessions` (`company_id`, `member_id`, `mode` create | edit, `skill_id?`, `base_version_id?`, `skill_md`, `draft_revision`, `question_round`, `write_now`, `transcript` jsonb (≤ 40 tin), `test_data` jsonb, `spent_micro_vnd`, `trial_count`, `busy_token?`, `busy_since?`, `busy_until?`, `last_active_at`) và bảng `skill_builder_files` (file đi kèm của phiên tạo mới, bytea). Cả hai có `company_id NOT NULL` + RLS. Người của phiên là `member_id` (FK hai cột `(company_id, member_id)` → `members`, cùng cách đặt tên `created_by_member_id` của kỹ năng); mọi truy vấn lọc thêm `member_id` của người gọi. Có unique `(company_id, member_id)`: mở phiên mới thì kết thúc phiên cũ (D9b) trong cùng giao dịch.
+
+Bảng `skill_builder_usage (company_id, member_id, day date, spent_micro_vnd bigint, sessions int)`, khoá chính ba cột đầu, RLS. Đây là bộ đếm bền cho hạn mức ngày (D7): **không** xoá theo phiên. `day` là ngày giờ VN của lần gọi (dùng lại hàm ngày giờ VN của `report-period.ts`). Giữ 400 ngày như các bảng đếm khác; job dọn xoá dòng cũ hơn.
 
 Lý do không để trình duyệt giữ toàn bộ phiên (đúng nghĩa đen của "không lưu phiên dở"): khi đó trần 20.000đ / 10 lần chạy thử, số lượt hỏi và bản gốc của phiên sửa đều do client tự báo, nên không kiểm được trong code. Hiểu điểm 4 của Harry là: **người dùng không mở lại được phiên dở**, và không giữ gì lâu dài ngoài thứ đã bấm Lưu. Job `skill-builder.sweep` chạy mỗi 10 phút, xoá phiên có `last_active_at` cũ hơn 2 giờ. `CostEntry` không trỏ vào phiên, nên vẫn còn sau khi xoá.
 
 ### D4. Chạy ở runner, đẩy kết quả qua WebSocket
 
-API nhận lệnh (gửi tin, viết luôn, tạo dữ liệu giả, chạy thử), kiểm quyền, trần và `busy_until`, rồi đặt `busy_until = now + 240 s` và đưa job `skill-builder.turn` hoặc `skill-builder.trial` vào pg-boss. Runner chạy job, ghi kết quả vào phiên, rồi `pg_notify('skill_builder_events', {sessionId, userId, kind})`. API mở thêm một `LISTEN`, đẩy frame `{type: 'builder', …}` tới đúng người qua cùng hub WebSocket của web chat (client đăng ký `builder:<sessionId>`, hub kiểm user của phiên). Client tải lại trạng thái phiên bằng `GET /api/skill-builder/sessions/:id` sau mỗi frame, giống mẫu "đồng bộ sau đăng ký" của web chat. Payload notify chỉ có id, nên không đụng giới hạn 8 KB.
+API nhận lệnh (gửi tin, viết luôn, tạo dữ liệu giả, chạy thử), kiểm quyền và trần, rồi trong một câu `UPDATE … SET busy_token = $new, busy_since = now(), busy_until = NULL WHERE id = $id AND member_id = $me AND (busy_token IS NULL OR busy_until < now())` giữ chỗ phiên. Không có dòng nào được cập nhật nghĩa là phiên đang bận, trả 409. Sau đó API đưa job `skill-builder.turn` hoặc `skill-builder.trial` vào pg-boss, mang theo `busy_token`.
+
+**Giành phiên ở runner:** job mở đầu bằng `UPDATE … SET busy_until = now() + 240 s WHERE id = $id AND busy_token = $token AND busy_until IS NULL RETURNING …`. Không khớp (lệnh đã bị thay, hoặc một job trùng đã giành trước) thì job kết thúc ngay, không gọi mô hình. Thời hạn 240 s tính **từ lúc job bắt đầu chạy**, không phải lúc xếp hàng, nên pg-boss dồn việc lâu không làm lệnh thứ hai lọt qua. Job xong thì đặt `busy_token = NULL` với điều kiện token còn khớp. Job chết giữa chừng thì `busy_until` hết hạn và lệnh sau được nhận. API chỉ thay một token chưa được giành khi token đó đã cũ hơn 10 phút (job bị mất trong hàng đợi): điều kiện thêm `OR (busy_until IS NULL AND busy_since < now() - 10 min)`.
+
+Runner chạy job, ghi kết quả vào phiên, rồi `pg_notify('skill_builder_events', {sessionId, memberId, kind})`. API mở thêm một `LISTEN`, đẩy frame `{type: 'builder', …}` tới đúng người qua cùng hub WebSocket của web chat (client đăng ký `builder:<sessionId>`, hub kiểm `member_id` của phiên). Client tải lại trạng thái phiên bằng `GET /api/skill-builder/sessions/:id` sau mỗi frame, giống mẫu "đồng bộ sau đăng ký" của web chat. Payload notify chỉ có id, nên không đụng giới hạn 8 KB.
 
 Phương án đã cân nhắc: API gọi cổng mô hình ngay trong request. Bỏ vì chạy thử cần vòng lặp runtime (nằm ở runner) dài tới 180 giây, và tách hai đường gọi (API và runner) thì trần chi phí phải kiểm ở hai nơi.
 
@@ -74,7 +80,7 @@ Phương án đã cân nhắc: API gọi cổng mô hình ngay trong request. B�
 
 `runLoop` nhận thêm một tham số `sink: LoopSink` thay cho các lệnh ghi `Task` đang gọi thẳng: `recordStep`, `onSkillLoaded`, `onConnectorCall` (bump activity), `onActionEnd`, và `runtimes` (connector, action, skill files). `TaskSink` là đúng code hiện tại, chuyển nguyên sang. `TrialSink` dùng cho chạy thử:
 
-- `load_skill` / `read_skill_file`: đọc `SKILL.md` của phiên và `skill_builder_files` (file thật, cắt 32 KB như #138). Danh sách kỹ năng của worker giả chỉ có bản nháp này.
+- `load_skill` / `read_skill_file`: đọc `SKILL.md` của phiên. File đi kèm (file thật, cắt 32 KB như #138) lấy từ `skill_builder_files` với phiên tạo mới, và từ file của `base_version_id` với phiên sửa (phiên sửa không có file tải lên). Danh sách kỹ năng của worker giả chỉ có bản nháp này.
 - Connector: khai báo đủ tool của mọi connector trong danh sách code, mức `write`, để mô hình thấy như một worker có quyền đầy đủ. Mọi lần gọi trả `toolData` của bộ giả trong `<data source="giả lập:<tên tool>">`; tool ghi hoặc gửi trả "Đã giả lập <hành động>, không có gì được ghi hay gửi". Không có `WorkerGrant` hay `Approval`, không có lệnh mạng.
 - Không có `Task`: `taskId`, `workerId` là null khi gọi cổng; `recordStep` chỉ cộng tiền vào phiên.
 - Giới hạn bước, thời gian, chi phí dùng đúng `checkTaskLimits` và biến môi trường của #123.
@@ -93,7 +99,8 @@ Sau lượt đầu tiên mà bản nháp có mục "Cần có" không rỗng, jo
 ### D7. Chi phí và trần
 
 - Mọi lần gọi của phiên: `gateway.generate({ companyId, workerId: null, taskId: null })`, nên thành "Chi phí chung" (#263) mà không đổi bảng lương hay báo cáo sáng.
-- Trước mỗi lần gọi (mỗi lượt, mỗi bước của chạy thử): `spent ≥ 20.000đ` thì dừng. Như #123, một phiên vượt trần tối đa một lần gọi (≤ 2.048 token ra). API cũng từ chối ngay (409) khi đã chạm trần, khi `trial_count ≥ 10`, hoặc khi phiên đang bận.
+- **Hạn mức ngày mỗi người** (0.2 #285): 100.000đ / người / ngày giờ VN, `SKILL_BUILDER_MAX_VND_PER_DAY`. Sau mỗi lần gọi, cộng `chargeMicroVnd` vào **cả** phiên và `skill_builder_usage` trong cùng giao dịch ghi kết quả bước. Mở phiên cần phần còn lại của ngày > 0 (409). Lý do: trần phiên không chặn được việc mở phiên mới liên tục, và `cost_entries` không ghi người.
+- Trước mỗi lần gọi (mỗi lượt, mỗi bước của chạy thử): `spent ≥ 20.000đ` của phiên **hoặc** tổng ngày của người ≥ hạn mức ngày thì dừng. Như #123, một phiên vượt trần tối đa một lần gọi (≤ 2.048 token ra). API cũng từ chối ngay (409) khi đã chạm trần, khi `trial_count ≥ 10`, hoặc khi phiên đang bận.
 - Mỗi lượt trợ lý tối đa 4.096 token ra (đủ cho bản nháp 5 mục), mỗi bước chạy thử 2.048 như worker.
 - Hết credit (`CreditExhaustedError`) → lượt dừng với "Công ty đã hết credit"; sửa tay và lưu vẫn được.
 - Mở phiên cần số dư > 0 (402). Ước lượng 3.000–8.000đ / phiên trên bản vẽ là lời hứa giao diện, không kiểm trong code.
@@ -110,15 +117,21 @@ Bảng `platform_settings` (một dòng, không thuộc công ty, như `model_pr
 - **Sửa:** gọi `saveDraft` (`apps/api/src/skills/versions.ts`), hàm này tạo version nháp kế tiếp nếu chưa có và ghi `skill.version_created` như hiện nay, với `SKILL.md` mới; file đi kèm của bản gốc giữ nguyên. Chống ghi đè: so `base_version_id` + revision bản nháp lúc mở phiên với hiện tại, lệch thì 409. Thêm một `AuditEvent` `skill.draft_edited_from_builder`.
 - Cả hai sự kiện của trình tạo có `details: { trials, spentVnd }`.
 
+### D9b. Phiên kết thúc không lưu
+
+Bỏ phiên, phiên bị thay bằng phiên mới, và phiên hết hạn đều đi qua một hàm `endSession(tx, session, reason)`. Nếu `spent_micro_vnd > 0`, hàm ghi `AuditEvent` `skill_builder.session_ended` (`actor` = người của phiên, `details: { reason: 'discarded' | 'replaced' | 'expired', spentVnd, trials, mode, skillId? }`), rồi xoá phiên và file. Job dọn chạy trong ngữ cảnh công ty của từng phiên (`withCompany`), nên sự kiện rơi đúng công ty. Phiên chưa tiêu gì thì không ghi, tránh nhiễu nhật ký.
+
 ### D10. Chặn gửi duyệt khi còn `[CẦN BỔ SUNG`
 
-Hàm `findMissingMarkers(skillMd)` trong `packages/skills` đếm chuỗi `[CẦN BỔ SUNG` (so sau chuẩn hoá NFC). Route gửi duyệt version gọi nó trước khi tạo `Review` và trả 422 `{ code: 'missing_sections', count }`. Áp dụng cho mọi kỹ năng. Kỹ năng mẫu và kỹ năng đã có không chứa chuỗi này (test kiểm 10 mẫu).
+Hàm `findMissingMarkers(skillMd)` trong `packages/skills` đếm chuỗi `[CẦN BỔ SUNG` (so sau chuẩn hoá NFC). Route gửi duyệt version gọi nó trước khi tạo `Review` và trả 422 `{ code: 'missing_sections', count, sections: ['Các bước', …] }`. Tên mục là tiêu đề `## ` gần nhất phía trên dấu (dấu nằm trên mọi tiêu đề thì là "Đầu file"), để 14b chỉ đúng chỗ. Áp dụng cho mọi kỹ năng. Kỹ năng mẫu và kỹ năng đã có không chứa chuỗi này (test kiểm 10 mẫu).
 
 ### D11. API
 
 | Route | Việc |
 |---|---|
-| `POST /api/skill-builder/sessions` | mở phiên tạo mới (multipart: `story`, file) hoặc sửa (`{ skillId }`) → 201 |
+| `POST /api/skill-builder/sessions` | JSON: mở phiên tạo mới (`{ story }`) hoặc sửa (`{ skillId }`) → 201; chưa gọi mô hình |
+| `PUT / DELETE …/:id/files/*` | thêm / thay / xoá một file đi kèm, thân thô như `PUT /api/skills/:id/draft/files/*` (dùng lại `addContentTypeParser` và bộ kiểm tra `skill-package`); phiên sửa → 422 |
+| `POST …/:id/start` | bắt đầu lượt 1 (sau khi thêm file) → 202 |
 | `GET /api/skill-builder/sessions/:id` | trạng thái phiên: bản nháp, revision, kiểm tra, lượt, dữ liệu giả, kết quả chạy thử, chi phí |
 | `POST …/:id/messages` `{ text, clientMessageId }` | lượt trả lời / sửa → 202 |
 | `POST …/:id/write-now` | viết luôn → 202 |
@@ -129,7 +142,7 @@ Hàm `findMissingMarkers(skillMd)` trong `packages/skills` đếm chuỗi `[CẦ
 | `DELETE …/:id` | bỏ phiên → 204 |
 | `PUT /api/platform/settings/skill-builder-model` | D8 |
 
-Phiên không thuộc người gọi → 404. `clientMessageId` chống gửi trùng như web chat. Mỗi người tối đa 30 lệnh tạo lượt / phút (`@fastify/rate-limit`).
+Phiên không thuộc người gọi → 404. `clientMessageId` chống gửi trùng như web chat. Không dùng `@fastify/multipart` hay `@fastify/rate-limit` (chưa có trong repo). Giới hạn 30 lệnh tạo lượt / phút / người dùng `perKeyLimit` theo `memberId` (`apps/api/src/plugins/request-guards.ts`), cùng cách giới hạn 20 tin / phút của web chat (#133). Giới hạn này đếm trong bộ nhớ của mỗi tiến trình API; nó chỉ để chặn bấm dồn. Các giới hạn có tiền (trần phiên, hạn mức ngày, 10 lần chạy thử) và "một việc đang chạy mỗi phiên" đều đếm trong DB nên vẫn đúng khi có nhiều tiến trình API.
 
 ### D12. Nội dung là dữ liệu
 
@@ -142,11 +155,12 @@ Prompt hệ thống của trợ lý ở dạng hằng trong code. Đoạn kể, 
 - [Phiên giữ ở DB trái tinh thần "không lưu phiên dở"] → chỉ giữ tối đa 2 giờ, xoá khi lưu / bỏ, không có API liệt kê phiên, không mở lại được. Ghi rõ ở 0.2 #281 để Harry chốt.
 - [`[CẦN BỔ SUNG` có thể xuất hiện hợp lệ trong nội dung kỹ năng] → khả năng rất thấp; thông báo 422 nói rõ chỗ còn dấu để người dùng sửa.
 - [Đổi mô hình trợ lý sang mô hình yếu làm khung trả sai nhiều] → D1 giữ bản nháp cũ khi lỗi; platform admin đổi lại được ngay.
-- [Chi phí một lượt viết bản nháp lớn hơn một bước worker] → trần 4.096 token ra mỗi lượt và trần 20.000đ / phiên.
+- [Chi phí một lượt viết bản nháp lớn hơn một bước worker] → trần 4.096 token ra mỗi lượt, trần 20.000đ / phiên và 100.000đ / người / ngày.
+- [Giới hạn 30 lệnh / phút đếm trong bộ nhớ, lệch khi có nhiều tiến trình API] → chấp nhận như web chat (#133); mọi giới hạn có tiền đếm trong DB.
 
 ## Migration Plan
 
-Migration chỉ thêm: `platform_settings`, `skill_builder_sessions`, `skill_builder_files` kèm RLS và index. Không đổi cột cũ. Rollback bằng `deploy.sh --rollback`: bản cũ không đọc các bảng mới; phiên dở mất (chấp nhận được, phiên vốn tạm). Đăng ký job `skill-builder.sweep` lúc runner khởi động.
+Migration chỉ thêm: `platform_settings`, `skill_builder_sessions`, `skill_builder_files`, `skill_builder_usage` kèm RLS và index. Không đổi cột cũ. Rollback bằng `deploy.sh --rollback`: bản cũ không đọc các bảng mới; phiên dở mất (chấp nhận được, phiên vốn tạm). Đăng ký job `skill-builder.sweep` lúc runner khởi động.
 
 Chia apply thành hai nửa (như change 13):
 1. Nửa 1: `packages/skills` (khung, ghép, dấu thiếu), chặn gửi duyệt, cài đặt mô hình platform, tách `LoopSink`.
