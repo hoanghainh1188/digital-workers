@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kiểm duyệt kỹ năng có script — Digital Workers (thiết kế)</title>
+  <link rel="stylesheet" href="_shared.css">
+  <style>
+/* ---- Shared with review.html (copied so this screen stands alone) ---- */
+
+    .nav-link .count { margin-left: auto; min-width: 1.25rem; height: 1.25rem; padding: 0 0.35rem; border-radius: 999px; display: inline-grid; place-items: center; font-size: 0.6875rem; font-weight: 700; background: var(--primary); color: var(--primary-foreground); }
+
+    .page-top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.75rem 1.5rem; margin-bottom: 1rem; }
+    .page-top h1 { font-size: var(--text-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+    .page-top p { margin-top: 0.25rem; color: var(--muted-foreground); font-size: var(--text-sm); max-width: 62ch; }
+
+    .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); overflow-x: auto; margin-bottom: 1rem; }
+    .tab { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.625rem 0.875rem; border: 0; background: none; font-size: var(--text-sm); font-weight: 500; color: var(--muted-foreground); white-space: nowrap; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .tab[aria-selected='true'] { color: var(--foreground); border-bottom-color: var(--primary); }
+    .tab:hover { color: var(--foreground); }
+    .tab .n { font-size: 0.6875rem; font-weight: 700; padding: 0 0.4rem; border-radius: 999px; background: var(--primary-soft); color: var(--primary-ink); }
+
+    .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+    .chip { display: inline-flex; align-items: center; gap: 0.35rem; height: 2rem; padding: 0 0.75rem; border-radius: 999px; border: 1px solid var(--border); background: var(--background); font-size: var(--text-xs); font-weight: 600; color: var(--muted-foreground); cursor: pointer; }
+    .chip[aria-pressed='true'] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-ink); }
+    .chip:hover { border-color: var(--border-strong); }
+
+    /* Risk is the axis of this screen: one colour per level, used for the pill, the row edge and the counts. */
+    .sev { display: inline-flex; align-items: center; gap: 0.3rem; height: 1.375rem; padding: 0 0.5rem; border-radius: 6px; font-size: 0.6875rem; font-weight: 700; white-space: nowrap; }
+    .sev::before { content: ''; width: 0.45rem; height: 0.45rem; border-radius: 2px; rotate: 45deg; background: currentColor; }
+    .sev-high { background: var(--destructive-soft); color: var(--destructive-ink); }
+    .sev-medium { background: var(--warning-soft); color: var(--warning-ink); }
+    .sev-low { background: var(--muted); color: var(--muted-foreground); }
+    .kind { display: inline-flex; align-items: center; height: 1.375rem; padding: 0 0.5rem; border-radius: 6px; font-size: 0.6875rem; font-weight: 600; background: var(--muted); box-shadow: inset 0 0 0 1px var(--border); white-space: nowrap; }
+
+    .inbox { display: grid; grid-template-columns: minmax(17rem, 24rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+    .queue { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+    .q { position: relative; display: grid; gap: 0.375rem; padding: 0.875rem 1rem 0.875rem 1.125rem; border-radius: calc(var(--radius) + 2px); background: var(--background); border: 1px solid var(--border); cursor: pointer; overflow: hidden; transition: border-color var(--duration-fast), box-shadow var(--duration-fast), transform var(--duration-fast); }
+    .q::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--border-strong); }
+    .q.r-high::before { background: var(--destructive); }
+    .q.r-medium::before { background: var(--warning); }
+    .q:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+    .q[aria-current='true'] { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+    .q .top { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; }
+    .q .what { font-weight: 600; font-size: var(--text-sm); line-height: 1.4; }
+    .q .meta { font-size: var(--text-xs); color: var(--muted-foreground); display: flex; flex-wrap: wrap; gap: 0.25rem 0.625rem; }
+    .counts { display: inline-flex; gap: 0.375rem; font-variant-numeric: tabular-nums; }
+    .counts b { font-weight: 700; }
+    .counts .c-high { color: var(--destructive-ink); }
+    .counts .c-medium { color: var(--warning-ink); }
+
+    .detail { overflow: hidden; }
+    .d-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1rem; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border); }
+    .d-head .worker-avatar { width: 3rem; height: 3rem; font-size: 0.8rem; }
+    .d-head h2 { font-size: var(--text-lg); font-weight: 650; line-height: 1.3; }
+    .d-head .tags { display: flex; flex-wrap: wrap; gap: 0.375rem 0.75rem; align-items: center; margin-top: 0.375rem; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .skill-mark { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 30%; background: var(--primary-soft); color: var(--primary-ink); }
+    .skill-mark svg { width: 1.4rem; height: 1.4rem; }
+    .d-body { display: grid; gap: 1.5rem; padding: 1.25rem 1.5rem; }
+    .label { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-foreground); margin-bottom: 0.5rem; }
+    .label span { text-transform: none; letter-spacing: 0; font-weight: 500; }
+    .callout-inset { margin: 1rem 1.5rem 0; }
+
+    /* What is being reviewed: the scope of the scan, before the findings. */
+    .scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.5rem; }
+    .scope div { padding: 0.625rem 0.75rem; border-radius: var(--radius); background: var(--canvas); border: 1px solid var(--border); font-size: var(--text-sm); }
+    .scope small { display: block; color: var(--muted-foreground); font-size: var(--text-xs); }
+    .lvl-change { font-weight: 600; }
+    .lvl-change .old { color: var(--muted-foreground); text-decoration: line-through; font-weight: 500; }
+
+    /* Findings: rule text + where. The excerpt is already masked by the scanner; a secret value never reaches the page. */
+    .findings { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+    .f { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.25rem 0.75rem; align-items: start; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); background: var(--background); }
+    .f:last-child { border-bottom: 0; }
+    .f.acked { background: oklch(98.5% 0.01 155); }
+    .f .ck { margin-top: 0.15rem; width: 1.05rem; height: 1.05rem; accent-color: var(--success); }
+    .f .ck-none { width: 1.05rem; }
+    .f .rule { font-size: var(--text-sm); font-weight: 600; line-height: 1.45; }
+    .f .where { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin-top: 0.125rem; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .f code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; }
+    .f .excerpt { grid-column: 2 / -1; margin-top: 0.25rem; padding: 0.375rem 0.625rem; border-radius: 6px; background: var(--canvas); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; line-height: 1.55; overflow-wrap: anywhere; }
+    .f .excerpt mark { background: var(--destructive-soft); color: var(--destructive-ink); border-radius: 3px; padding: 0 0.15rem; }
+    .no-findings { display: flex; gap: 0.5rem; align-items: center; padding: 0.75rem 1rem; border-radius: var(--radius); background: var(--success-soft); color: var(--success-ink); font-size: var(--text-sm); }
+    .no-findings svg { width: 1.1rem; height: 1.1rem; flex: none; }
+
+    /* Full approval checklist (D6): three conditions, each visibly met or not. */
+    .gate { display: grid; gap: 0.375rem; padding: 0.875rem 1rem; border-radius: var(--radius); border: 1px dashed oklch(80% 0.1 27); background: oklch(99% 0.008 27); }
+    .gate h3 { font-size: var(--text-sm); font-weight: 650; }
+    .gate ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; font-size: var(--text-sm); }
+    .gate li { display: flex; gap: 0.5rem; align-items: center; }
+    .gate li svg { width: 1rem; height: 1rem; flex: none; }
+    .gate .ok { color: var(--success-ink); }
+    .gate .todo { color: var(--muted-foreground); }
+    .risk-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; }
+    .risk-row .field small { display: block; margin-top: 0.25rem; font-size: var(--text-xs); color: var(--muted-foreground); }
+
+    .trail { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .trail li { display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.5rem; }
+    .trail time { font-variant-numeric: tabular-nums; color: var(--foreground); font-weight: 500; }
+
+    .decide { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 1rem 1.5rem; border-top: 1px solid var(--border); background: oklch(100% 0 0 / 0.92); backdrop-filter: blur(6px); }
+    .decide .hint { margin-right: auto; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .btn-approve { background: var(--success); color: white; }
+    .btn-approve:hover { background: oklch(56% 0.15 155); }
+    .btn-approve[aria-disabled='true'] { background: var(--muted); color: var(--muted-foreground); box-shadow: inset 0 0 0 1px var(--border); cursor: not-allowed; }
+    .btn-reject { background: var(--background); color: var(--destructive-ink); border-color: oklch(86% 0.06 27); }
+    .btn-reject:hover { background: var(--destructive-soft); }
+    .btn-approve:active, .btn-reject:active { transform: translateY(1px); }
+
+    .settled { display: flex; align-items: center; gap: 0.625rem; padding: 1rem 1.5rem; border-top: 1px solid var(--border); font-size: var(--text-sm); }
+    .settled svg { width: 1.25rem; height: 1.25rem; flex: none; }
+    .settled.ok { background: var(--success-soft); color: var(--success-ink); }
+    .settled.wait { background: var(--primary-soft); color: var(--primary-ink); }
+
+    .empty { display: grid; justify-items: center; gap: 0.75rem; padding: 4rem 1.5rem; text-align: center; }
+    .empty .art { display: grid; place-items: center; width: 4rem; height: 4rem; border-radius: 30%; background: var(--success-soft); color: var(--success-ink); }
+    .empty .art.grey { background: var(--muted); color: var(--muted-foreground); }
+    .empty .art svg { width: 2rem; height: 2rem; }
+    .empty h2 { font-size: var(--text-lg); font-weight: 650; }
+    .empty p { max-width: 46ch; color: var(--muted-foreground); font-size: var(--text-sm); }
+
+    table.hist { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+    table.hist th { text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted-foreground); padding: 0.625rem 1rem; background: var(--canvas); border-bottom: 1px solid var(--border); white-space: nowrap; }
+    table.hist td { padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+    table.hist tr:last-child td { border-bottom: 0; }
+    table.hist small { display: block; color: var(--muted-foreground); font-size: var(--text-xs); }
+    .outcome { display: inline-flex; align-items: center; gap: 0.375rem; font-weight: 600; font-size: var(--text-xs); white-space: nowrap; }
+    .outcome::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
+    .o-ok { color: var(--success-ink); }
+    .o-no { color: var(--destructive-ink); }
+    .o-gone { color: var(--muted-foreground); }
+
+    /* Worker profile, "Cảnh báo" tab: a strip under the profile header, then the list. */
+    .wp-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1rem; align-items: center; margin-bottom: 1rem; }
+    .wp-head .worker-avatar { width: 3.25rem; height: 3.25rem; font-size: 0.85rem; }
+    .wp-head h1 { font-size: var(--text-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+    .wp-head p { font-size: var(--text-sm); color: var(--muted-foreground); display: flex; flex-wrap: wrap; gap: 0.25rem 0.625rem; align-items: center; margin-top: 0.25rem; }
+    .alert-dot { min-width: 1.125rem; height: 1.125rem; padding: 0 0.3rem; border-radius: 999px; display: inline-grid; place-items: center; font-size: 0.625rem; font-weight: 700; background: var(--warning); color: white; }
+    .alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.625rem; }
+    .al { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; gap: 0.25rem 0.875rem; align-items: start; padding: 1rem 1.125rem; border-radius: calc(var(--radius) + 2px); border: 1px solid oklch(88% 0.07 80); background: var(--background); box-shadow: inset 3px 0 0 var(--warning); }
+    .al.done { border-color: var(--border); box-shadow: none; background: var(--canvas); }
+    .al .ic { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 30%; background: var(--warning-soft); color: var(--warning-ink); }
+    .al.done .ic { background: var(--muted); color: var(--muted-foreground); }
+    .al .ic svg { width: 1.15rem; height: 1.15rem; }
+    .al h3 { font-size: var(--text-sm); font-weight: 650; }
+    .al p { font-size: var(--text-sm); }
+    .al small { display: block; margin-top: 0.25rem; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .al .resolved { margin-top: 0.375rem; padding: 0.375rem 0.625rem; border-radius: 6px; background: var(--background); border: 1px solid var(--border); font-size: var(--text-xs); }
+    .al .act-col { display: flex; gap: 0.375rem; flex-wrap: wrap; justify-content: flex-end; }
+    .sect-h { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin: 1.5rem 0 0.625rem; }
+    .sect-h h2 { font-size: var(--text-base); font-weight: 650; }
+    .sect-h span { font-size: var(--text-xs); color: var(--muted-foreground); }
+    .wr-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--background); }
+    .wr-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+    .wr-list li:last-child { border-bottom: 0; }
+    .wr-list .grow { flex: 1 1 14rem; }
+    .wr-list small { color: var(--muted-foreground); font-size: var(--text-xs); }
+
+    .btn-sm { height: 2rem; padding: 0 0.75rem; font-size: var(--text-xs); }
+    .count-hint { font-size: var(--text-xs); color: var(--muted-foreground); text-align: right; }
+
+    @media (max-width: 1100px) {
+      .inbox { grid-template-columns: minmax(0, 1fr); }
+      .queue { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .d-head, .d-body { padding-inline: 1rem; }
+      .callout-inset { margin-inline: 1rem; }
+      .decide { padding-inline: 1rem; }
+      .decide .hint { flex-basis: 100%; }
+      .decide .btn { flex: 1; }
+      .f { padding-inline: 0.75rem; }
+      .risk-row { grid-template-columns: minmax(0, 1fr); }
+      .al { grid-template-columns: 2.25rem minmax(0, 1fr); }
+      .al .act-col { grid-column: 1 / -1; justify-content: stretch; }
+      .al .act-col .btn { flex: 1; }
+      .hist-wrap { overflow-x: auto; }
+    }
+  
+/* ---- Script review (change 15) ---- */
+    :root { --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace; }
+    .script-tag { display: inline-flex; align-items: center; gap: 0.3rem; height: 1.375rem; padding: 0 0.5rem; border-radius: 6px; font-size: 0.6875rem; font-weight: 700; background: oklch(95% 0.03 290); color: oklch(42% 0.16 290); white-space: nowrap; }
+    .script-tag svg { width: 0.8rem; height: 0.8rem; }
+
+    .dtabs { display: flex; gap: 0.25rem; padding: 0 1.5rem; border-bottom: 1px solid var(--border); background: var(--background); overflow-x: auto; }
+    .dtab { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.7rem 0.6rem; border: 0; background: none; font-size: var(--text-sm); font-weight: 500; color: var(--muted-foreground); border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; }
+    .dtab[aria-selected='true'] { color: var(--foreground); font-weight: 600; border-bottom-color: var(--primary); }
+    .dtab .n { font-size: 0.6875rem; font-weight: 700; padding: 0 0.4rem; border-radius: 999px; background: var(--muted); color: var(--muted-foreground); }
+    .dtab .n.hi { background: var(--destructive-soft); color: var(--destructive-ink); }
+    .dtab .n.ok { background: var(--success-soft); color: var(--success-ink); }
+
+    /* Code viewer: file list + numbered lines, flagged lines tinted by severity. */
+    .codebox { display: grid; grid-template-columns: 14rem minmax(0, 1fr); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--background); }
+    .files { list-style: none; margin: 0; padding: 0.375rem; border-right: 1px solid var(--border); background: var(--canvas); display: grid; align-content: start; gap: 0.125rem; }
+    .files li { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; gap: 0.4rem; align-items: center; padding: 0.45rem 0.5rem; border-radius: 6px; font-size: var(--text-xs); cursor: pointer; }
+    .files li code { font-family: var(--font-mono); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .files li small { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+    .files li[aria-current='true'] { background: var(--background); box-shadow: inset 0 0 0 1px var(--border-strong); font-weight: 600; }
+    .files .seen { color: var(--success-ink); font-weight: 800; text-align: center; }
+    .files .unseen { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--primary); justify-self: center; }
+    .files .grp { display: block; padding: 0.5rem 0.5rem 0.25rem; font-size: 0.625rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted-foreground); cursor: default; }
+    .code-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.55rem 0.875rem; border-bottom: 1px solid var(--border); font-size: var(--text-xs); color: var(--muted-foreground); }
+    .code-head code { font-family: var(--font-mono); color: var(--foreground); font-weight: 600; font-size: 0.78rem; }
+    .code-head .sp { margin-left: auto; }
+    .code { margin: 0; padding: 0.5rem 0; max-height: 25rem; overflow: auto; font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.65; counter-reset: ln; }
+    .code .l { display: block; position: relative; padding-left: 3.75rem; padding-right: 0.875rem; white-space: pre; min-height: 1.65em; }
+    .code .l::before { content: attr(data-n); position: absolute; left: 0; width: 2.75rem; text-align: right; color: var(--muted-foreground); opacity: 0.7; user-select: none; }
+    .code .l.hi { background: oklch(97% 0.025 27); box-shadow: inset 3px 0 0 var(--destructive); }
+    .code .l.md { background: oklch(97.5% 0.03 85); box-shadow: inset 3px 0 0 var(--warning); }
+    .code .l.gap { color: var(--muted-foreground); font-style: italic; }
+    .code .k { color: oklch(48% 0.17 290); } .code .s { color: oklch(48% 0.12 155); } .code .c { color: var(--muted-foreground); } .code .fn { color: var(--primary-ink); }
+    .code .note { display: block; margin: 0.15rem 0.875rem 0.35rem 3.75rem; padding: 0.3rem 0.55rem; border-radius: 6px; font-family: var(--font-sans, inherit); font-size: var(--text-xs); white-space: normal; background: var(--destructive-soft); color: var(--destructive-ink); font-weight: 600; }
+    .code .note.md { background: var(--warning-soft); color: var(--warning-ink); }
+    .note-row { display: block; }
+
+    /* Trial runner */
+    .trial { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1rem; align-items: start; }
+    .panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); overflow: hidden; }
+    .panel-h { display: flex; align-items: center; gap: 0.5rem; padding: 0.625rem 0.875rem; border-bottom: 1px solid var(--border); background: var(--canvas); font-size: var(--text-sm); font-weight: 650; }
+    .panel-h .sp { margin-left: auto; font-weight: 500; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .panel-b { padding: 0.875rem; display: grid; gap: 0.75rem; font-size: var(--text-sm); }
+    .fake { display: inline-flex; align-items: center; height: 1.125rem; padding: 0 0.4rem; border-radius: 4px; font-size: 0.625rem; font-weight: 800; letter-spacing: 0.04em; background: var(--warning-soft); color: var(--warning-ink); }
+    .infile { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.6rem; align-items: center; padding: 0.55rem 0.7rem; border-radius: 8px; border: 1px solid var(--border); font-size: var(--text-xs); }
+    .infile b { font-weight: 600; font-size: var(--text-sm); display: block; }
+    .infile small { color: var(--muted-foreground); }
+    .ficon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 6px; background: oklch(95% 0.04 155); color: oklch(42% 0.12 155); font-size: 0.6rem; font-weight: 800; }
+    .ficon.pdf { background: var(--destructive-soft); color: var(--destructive-ink); }
+    .drop { display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.7rem; border-radius: 8px; border: 1.5px dashed var(--border-strong); color: var(--muted-foreground); font-size: var(--text-xs); }
+    .limits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+    .limits div { padding: 0.45rem 0.6rem; border-radius: 8px; background: var(--canvas); font-size: var(--text-xs); color: var(--muted-foreground); }
+    .limits b { display: block; color: var(--foreground); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+    .status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.875rem; padding: 0.7rem 0.875rem; border-radius: 8px; font-size: var(--text-sm); }
+    .status.ok { background: var(--success-soft); color: var(--success-ink); }
+    .status.bad { background: var(--destructive-soft); color: var(--destructive-ink); }
+    .status.run { background: var(--primary-soft); color: var(--primary-ink); }
+    .status b { font-weight: 700; }
+    .status small { color: inherit; opacity: 0.85; font-size: var(--text-xs); }
+    .bar { height: 6px; border-radius: 999px; background: oklch(90% 0.03 258); overflow: hidden; flex-basis: 100%; }
+    .bar i { display: block; height: 100%; width: 35%; background: var(--primary); border-radius: inherit; }
+    .steps-run { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; font-size: var(--text-xs); }
+    .steps-run li { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; gap: 0.5rem; }
+    .steps-run .d { color: var(--success-ink); font-weight: 800; } .steps-run .w { color: var(--primary-ink); font-weight: 800; } .steps-run .x { color: var(--destructive-ink); font-weight: 800; } .steps-run .p { color: var(--muted-foreground); }
+    .steps-run small { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+    .log { margin: 0; padding: 0.6rem 0.75rem; border-radius: 8px; background: oklch(22% 0.02 258); color: oklch(92% 0.01 258); font-family: var(--font-mono); font-size: 0.7rem; line-height: 1.6; max-height: 11rem; overflow: auto; white-space: pre-wrap; }
+    .log .e { color: oklch(78% 0.13 27); } .log .m { color: oklch(70% 0.02 258); }
+    .costline { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .costline b { color: var(--foreground); font-variant-numeric: tabular-nums; }
+    .runs { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
+    .runs th { text-align: left; font-weight: 600; color: var(--muted-foreground); padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); }
+    .runs td { padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+    .runs tr:last-child td { border-bottom: 0; }
+
+    @media (max-width: 1560px) { .trial { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 720px) {
+      .codebox { grid-template-columns: minmax(0, 1fr); }
+      .files { border-right: 0; border-bottom: 1px solid var(--border); grid-auto-flow: column; overflow-x: auto; }
+      .files .grp { display: none; }
+      .dtabs { padding-inline: 1rem; }
+      .limits { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="proto-bar" role="region" aria-label="Điều khiển bản thiết kế">
+    <strong>Thiết kế · Kiểm duyệt kỹ năng có script</strong>
+    <fieldset>
+      <legend>Vai trò</legend>
+      <label><input type="radio" name="role" value="admin" checked><span>Owner / Admin (Đức)</span></label>
+      <label><input type="radio" name="role" value="manager"><span>Trưởng phòng (Lan)</span></label>
+      <label><input type="radio" name="role" value="member"><span>Nhân viên gửi (Bình)</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Màn</legend>
+      <label><input type="radio" name="view" value="code" checked><span>Xem script</span></label>
+      <label><input type="radio" name="view" value="trialnew"><span>Chạy thử · chưa chạy</span></label>
+      <label><input type="radio" name="view" value="running"><span>Đang chạy</span></label>
+      <label><input type="radio" name="view" value="timeout"><span>Quá thời gian</span></label>
+      <label><input type="radio" name="view" value="trialok"><span>Chạy thử xong</span></label>
+      <label><input type="radio" name="view" value="ready"><span>Đủ điều kiện duyệt</span></label>
+    </fieldset>
+    <a href="review.html">← Kiểm duyệt (change 11)</a>
+  </div>
+
+  <div class="app">
+    <nav class="sidebar" aria-label="Điều hướng chính">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">DW</span> Digital Workers</div>
+      <div class="company-switch"><span class="avatar" aria-hidden="true">AP</span><div>Gốm An Phú<small>23 người · 7 nhân viên số</small></div></div>
+      <div class="nav-group">
+        <h2>Làm việc</h2>
+        <a class="nav-link" href="web-chat.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Trò chuyện</a>
+        <a class="nav-link" href="approval-inbox.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg>Hộp duyệt việc</a>
+        <a class="nav-link" href="review.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>Kiểm duyệt<span class="count" data-show="role:admin" aria-label="4 kiểm duyệt chờ">4</span></a>
+        <a class="nav-link" href="org-chart.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-3h14v3"/></svg>Sơ đồ nhân sự số</a>
+        <a class="nav-link" href="skill-library.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/></svg>Thư viện kỹ năng</a>
+      </div>
+      <div class="nav-group secondary-nav">
+        <h2>Công ty</h2>
+        <a class="nav-link" href="departments.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/></svg>Phòng ban</a>
+        <a class="nav-link" href="users.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Người dùng</a>
+      </div>
+      <div class="sidebar-footer">
+        <span class="avatar a3" aria-hidden="true" data-show="role:admin">TĐ</span><span data-show="role:admin">Trần Minh Đức<small>Owner</small></span>
+        <span class="avatar a2" aria-hidden="true" data-show="role:manager" hidden>NL</span><span data-show="role:manager" hidden>Nguyễn Thị Lan<small>Trưởng phòng · Kho vận</small></span>
+        <span class="avatar" aria-hidden="true" data-show="role:member" hidden>PB</span><span data-show="role:member" hidden>Phạm Văn Bình<small>Nhân viên · Kho vận</small></span>
+      </div>
+    </nav>
+
+    <main class="main" style="max-width: 90rem">
+      <header class="page-top">
+        <div>
+          <h1>Kiểm duyệt</h1>
+          <p data-show="role:admin">Kỹ năng có script luôn ở mức rủi ro cao. Trước khi duyệt, bạn phải xem hết script và chạy thử ít nhất một lần với file giả.</p>
+          <p data-show="role:manager" hidden>Bạn xem được script, kết quả quét và các lần chạy thử. Owner / Admin chạy thử và quyết.</p>
+          <p data-show="role:member" hidden>Version kỹ năng bạn gửi đang chờ Owner / Admin xem script và chạy thử.</p>
+        </div>
+      </header>
+
+      <div class="tabs" role="tablist" aria-label="Kiểm duyệt">
+        <button class="tab" role="tab" type="button" aria-selected="true">Đang chờ <span class="n" data-show="role:admin,manager">4</span><span class="n" data-show="role:member" hidden>1</span></button>
+        <button class="tab" role="tab" type="button" aria-selected="false">Đã xử lý</button>
+      </div>
+
+      <div class="inbox">
+        <ul class="queue" aria-label="Kiểm duyệt đang chờ">
+          <li class="q r-high" aria-current="true">
+            <span class="top"><span class="kind">Version kỹ năng mới</span><span class="sev sev-high">Cao</span><span class="script-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m8 9-4 3 4 3M16 9l4 3-4 3"/></svg>Có script</span></span>
+            <span class="what">Phiếu xuất kho PDF · v2</span>
+            <span class="meta"><span class="counts" aria-label="2 phát hiện cao, 1 trung bình"><b class="c-high">2 cao</b><b class="c-medium">1 TB</b></span><span>Phạm Văn Bình gửi · 08:40</span></span>
+          </li>
+          <li class="q r-medium" data-show="role:admin,manager">
+            <span class="top"><span class="kind">Version kỹ năng mới</span><span class="sev sev-medium">Trung bình</span></span>
+            <span class="what">Báo giá đại lý · v3</span>
+            <span class="meta"><span class="counts"><b class="c-medium">1 TB</b></span><span>Hoàng Văn Việt · hôm qua</span></span>
+          </li>
+          <li class="q r-high" data-show="role:admin,manager">
+            <span class="top"><span class="kind">Giao kỹ năng</span><span class="sev sev-high">Cao</span><span class="script-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m8 9-4 3 4 3M16 9l4 3-4 3"/></svg>Có script</span></span>
+            <span class="what">Đối chiếu công nợ (v1 đã duyệt) → Minh</span>
+            <span class="meta"><span>Script đã xem ở lần duyệt version</span><span>Lê Quang Hải · 07/12</span></span>
+          </li>
+          <li class="q" data-show="role:admin,manager">
+            <span class="top"><span class="kind">Lên chính thức</span><span class="sev sev-low">Thấp</span></span>
+            <span class="what">Chi · CSKH</span>
+            <span class="meta"><span>Không có phát hiện</span><span>Nguyễn Thị Lan · 06/12</span></span>
+          </li>
+        </ul>
+
+        <article class="card detail" aria-labelledby="s-title">
+          <header class="d-head">
+            <span class="skill-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg></span>
+            <div>
+              <h2 id="s-title">Phiếu xuất kho PDF · v2</h2>
+              <div class="tags"><span class="kind">Version kỹ năng mới</span><span class="sev sev-high">Rủi ro cao · có script</span><span><code>phieu-xuat-kho</code></span><span>Phạm Văn Bình gửi · 08:40, 09/12</span><span>"Thêm mã QR đơn hàng vào phiếu"</span></div>
+            </div>
+          </header>
+
+          <div class="callout callout-info callout-inset" data-show="role:member" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+            <span>Owner / Admin sẽ xem script và chạy thử với file giả. Bạn nhận email khi có kết quả. Muốn sửa phát hiện bên dưới, hãy sửa trong thư viện và gửi duyệt version mới.</span>
+          </div>
+
+          <div class="dtabs" role="tablist" aria-label="Chi tiết kiểm duyệt">
+            <button class="dtab" role="tab" type="button" aria-selected="false">Phát hiện <span class="n hi">3</span></button>
+            <button class="dtab" role="tab" type="button" data-show="view:code" aria-selected="true">Script <span class="n">2 / 3 file đã xem</span></button>
+            <button class="dtab" role="tab" type="button" data-show="view:trialnew,running,timeout,trialok,ready" hidden aria-selected="false">Script <span class="n ok">3 / 3 đã xem</span></button>
+            <button class="dtab" role="tab" type="button" data-show="view:code" aria-selected="false">Chạy thử <span class="n">chưa chạy</span></button>
+            <button class="dtab" role="tab" type="button" data-show="view:trialnew" hidden aria-selected="true">Chạy thử <span class="n">chưa chạy</span></button>
+            <button class="dtab" role="tab" type="button" data-show="view:running" hidden aria-selected="true">Chạy thử <span class="n">đang chạy</span></button>
+            <button class="dtab" role="tab" type="button" data-show="view:timeout" hidden aria-selected="true">Chạy thử <span class="n hi">1 lỗi</span></button>
+            <button class="dtab" role="tab" type="button" data-show="view:trialok,ready" hidden aria-selected="true">Chạy thử <span class="n ok">1 xong</span></button>
+            <button class="dtab" role="tab" type="button" aria-selected="false">Nhật ký</button>
+          </div>
+
+          <div class="d-body">
+            <!-- ================= SCRIPT VIEWER ================= -->
+            <section aria-labelledby="code-h" data-show="view:code">
+              <p class="label" id="code-h">Nội dung script <span data-show="role:admin">Mở từng file để đánh dấu đã xem · dòng tô màu là chỗ bộ quét gắn cờ</span></p>
+              <div class="codebox">
+                <ul class="files" aria-label="File của kỹ năng">
+                  <li class="grp">scripts/</li>
+                  <li aria-current="true"><span class="seen" aria-label="Đã xem">✓</span><code>tao_phieu.py</code><small>86 dòng</small></li>
+                  <li><span class="seen" aria-label="Đã xem">✓</span><code>doc_don.py</code><small>34</small></li>
+                  <li><span class="unseen" aria-label="Chưa xem"></span><code>requirements.txt</code><small>3</small></li>
+                  <li class="grp">Khác (đã xem ở tab Phát hiện)</li>
+                  <li><span></span><code>SKILL.md</code><small>2 KB</small></li>
+                  <li><span></span><code>assets/logo.png</code><small>14 KB</small></li>
+                </ul>
+                <div>
+                  <div class="code-head"><code>scripts/tao_phieu.py</code><span>Python · 86 dòng · 3,1 KB</span><span>So với v1: +19 −4</span><span class="sp"><button class="btn btn-ghost btn-sm" type="button">Chỉ dòng đổi</button></span></div>
+<div class="code" role="region" aria-label="Nội dung tao_phieu.py" tabindex="0"><span class="l" data-n="1"><span class="k">import</span> sys, json, os</span><span class="l" data-n="2"><span class="k">from</span> reportlab.pdfgen <span class="k">import</span> canvas</span><span class="l" data-n="3"><span class="k">from</span> doc_don <span class="k">import</span> <span class="fn">doc_don_hang</span></span><span class="l md" data-n="4"><span class="k">import</span> qrcode</span><span class="note-row"><span class="note md">Trung bình · Thư viện không có sẵn trong sandbox: <code>qrcode</code>. Sandbox không có mạng nên không cài thêm được.</span></span><span class="l" data-n="5"></span><span class="l gap" data-n="…">  … 31 dòng không đổi …</span><span class="l" data-n="37"><span class="k">def</span> <span class="fn">tai_font</span>():</span><span class="l" data-n="38">    <span class="c"># Font có dấu tiếng Việt</span></span><span class="l" data-n="39">    <span class="k">try</span>:</span><span class="l" data-n="40">        <span class="k">import</span> urllib.request</span><span class="l hi" data-n="41">        urllib.request.<span class="fn">urlretrieve</span>(<span class="s">"https://fonts.gstatic.com/…/BeVietnamPro.ttf"</span>, <span class="s">"/tmp/f.ttf"</span>)</span><span class="note-row"><span class="note">Cao · Script cố truy cập mạng (tải font). Sandbox không có mạng: dòng này sẽ lỗi khi chạy.</span></span><span class="l" data-n="42">    <span class="k">except</span> Exception:</span><span class="l" data-n="43">        <span class="k">return</span> <span class="s">"Helvetica"</span></span><span class="l" data-n="44"></span><span class="l" data-n="45"><span class="k">def</span> <span class="fn">main</span>(duong_dan_don, thu_muc_ra):</span><span class="l" data-n="46">    don = <span class="fn">doc_don_hang</span>(duong_dan_don)</span><span class="l" data-n="47">    pdf = canvas.<span class="fn">Canvas</span>(os.path.<span class="fn">join</span>(thu_muc_ra, <span class="s">f"phieu-{don['ma']}.pdf"</span>))</span><span class="l gap" data-n="…">  … 38 dòng …</span></div>
+                </div>
+              </div>
+            </section>
+
+            <section aria-labelledby="sf-h" data-show="view:code">
+              <p class="label" id="sf-h">Phát hiện trong script <span>Quy tắc quét bổ sung của change 15</span></p>
+              <ul class="findings">
+                <li class="f">
+                  <input class="ck" type="checkbox" checked aria-label="Đã đọc" data-show="role:admin"><span class="ck-none" data-show="role:manager,member" hidden></span>
+                  <span><span class="rule">Script cố truy cập mạng.</span><span class="where"><code>scripts/tao_phieu.py</code><span>dòng 41</span><span>urllib.request</span></span></span>
+                  <span class="sev sev-high">Cao</span>
+                </li>
+                <li class="f">
+                  <input class="ck" type="checkbox" aria-label="Đã đọc" data-show="role:admin"><span class="ck-none" data-show="role:manager,member" hidden></span>
+                  <span><span class="rule">Script đọc biến môi trường.</span><span class="where"><code>scripts/doc_don.py</code><span>dòng 12</span></span></span>
+                  <span class="sev sev-high">Cao</span>
+                  <span class="excerpt">khoa = os.environ.get(<mark>"KHO_API_KEY"</mark>, "")</span>
+                </li>
+                <li class="f">
+                  <input class="ck" type="checkbox" aria-label="Đã đọc" data-show="role:admin"><span class="ck-none" data-show="role:manager,member" hidden></span>
+                  <span><span class="rule">Thư viện không có sẵn trong sandbox.</span><span class="where"><code>requirements.txt</code><span>dòng 3</span><span>qrcode</span></span></span>
+                  <span class="sev sev-medium">Trung bình</span>
+                </li>
+              </ul>
+            </section>
+
+            <!-- ================= TRIAL ================= -->
+            <section class="trial" aria-label="Chạy thử trong sandbox" data-show="view:trialnew,running,timeout,trialok,ready" hidden>
+              <div class="panel">
+                <div class="panel-h">Đầu vào <span class="sp">chỉ file giả</span></div>
+                <div class="panel-b">
+                  <div class="field">
+                    <label for="ask">Yêu cầu cho nhân viên số</label>
+                    <textarea class="textarea" id="ask" rows="2">Tạo phiếu xuất kho cho đơn DH-1042 trong file đính kèm.</textarea>
+                  </div>
+                  <div class="infile"><span class="ficon">XLSX</span><span><b>don-hang-gia.xlsx</b><small>12 KB · 3 dòng hàng</small></span><span class="fake">GIẢ</span></div>
+                  <div class="drop" data-show="view:trialnew"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Thêm file giả (tối đa 5 file, tổng 10 MB)</div>
+                  <div class="callout callout-warning" style="font-size: var(--text-xs)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+                    <span>File được gửi tới sandbox của nhà cung cấp mô hình ở nước ngoài. <b>Chỉ dùng file giả</b>, không dùng dữ liệu thật của khách. Chạy thử không đọc connector, không gửi gì ra ngoài.</span>
+                  </div>
+                  <div class="limits" aria-label="Giới hạn mỗi lần chạy">
+                    <div><b>120 giây</b>thời gian tối đa</div>
+                    <div><b>10 MB</b>file vào</div>
+                    <div><b>20 MB</b>file ra</div>
+                  </div>
+                  <div style="display:flex; justify-content:flex-end; gap:0.5rem" data-show="role:admin">
+                    <button class="btn btn-primary" type="button" data-show="view:trialnew">Chạy thử</button>
+                    <button class="btn btn-primary" type="button" data-show="view:timeout,trialok,ready" hidden>Chạy thử lại</button>
+                    <button class="btn btn-outline" type="button" data-show="view:running" hidden>Dừng</button>
+                  </div>
+                  <small style="font-size:var(--text-xs); color:var(--muted-foreground)" data-show="role:manager,member" hidden>Chỉ Owner / Admin chạy thử. Bạn xem được kết quả.</small>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-h">Kết quả <span class="sp" data-show="view:trialok,ready" hidden>Lần chạy 2 · 10:05</span><span class="sp" data-show="view:timeout" hidden>Lần chạy 1 · 10:02</span><span class="sp" data-show="view:running" hidden>Lần chạy 1 · 10:02</span></div>
+                <div class="panel-b">
+                  <div class="no-findings" style="background: var(--muted); color: var(--muted-foreground)" data-show="view:trialnew"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Chưa chạy thử lần nào với v2. Cần ít nhất một lần chạy xong trước khi duyệt.</div>
+
+                  <div class="status run" data-show="view:running" hidden><b>Đang chạy · 0:42 / 2:00</b><small>Anthropic · code execution</small><span class="bar"><i></i></span></div>
+                  <ol class="steps-run" data-show="view:running" hidden>
+                    <li><span class="d">✓</span><span>Tải kỹ năng v2 lên sandbox (3 script, 1 file khác)</span><small>1,2 s</small></li>
+                    <li><span class="d">✓</span><span>Gửi file vào: don-hang-gia.xlsx</span><small>0,4 s</small></li>
+                    <li><span class="w">●</span><span>Nhân viên số giả đang chạy <code>scripts/tao_phieu.py</code></span><small>40 s</small></li>
+                    <li><span class="p">○</span><span>Lấy file kết quả về</span><small></small></li>
+                  </ol>
+
+                  <div class="status bad" data-show="view:timeout" hidden><b>Dừng: quá 120 giây</b><small>Không có file kết quả · chỉ tính phần đã dùng</small></div>
+                  <ol class="steps-run" data-show="view:timeout" hidden>
+                    <li><span class="d">✓</span><span>Tải kỹ năng v2 lên sandbox</span><small>1,1 s</small></li>
+                    <li><span class="d">✓</span><span>Gửi file vào: don-hang-gia.xlsx</span><small>0,4 s</small></li>
+                    <li><span class="x">✕</span><span>Chạy <code>scripts/tao_phieu.py</code>: dừng ở giới hạn thời gian</span><small>120 s</small></li>
+                  </ol>
+<pre class="log" data-show="view:timeout" hidden aria-label="Nhật ký chạy (cắt 4 KB cuối)"><span class="m">$ python scripts/tao_phieu.py /mnt/in/don-hang-gia.xlsx /mnt/out</span>
+<span class="e">ModuleNotFoundError: No module named 'qrcode'</span>
+<span class="m">… nhân viên số giả thử tự vẽ mã QR bằng vòng lặp …</span>
+đang vẽ ô 18.204 / 40.000
+<span class="e">[dừng: quá thời gian 120 s]</span></pre>
+
+                  <div class="status ok" data-show="view:trialok,ready" hidden><b>Xong · 18,4 giây</b><small>Anthropic · code execution · 1 file ra</small></div>
+                  <div class="infile" data-show="view:trialok,ready" hidden><span class="ficon pdf">PDF</span><span><b>phieu-DH-1042.pdf</b><small>38 KB · 1 trang · không có mã QR</small></span><span style="display:flex; gap:0.375rem"><button class="btn btn-ghost btn-sm" type="button">Xem</button><button class="btn btn-outline btn-sm" type="button">Tải về</button></span></div>
+<pre class="log" data-show="view:trialok,ready" hidden aria-label="Nhật ký chạy (cắt 4 KB cuối)"><span class="m">$ python scripts/tao_phieu.py /mnt/in/don-hang-gia.xlsx /mnt/out</span>
+<span class="e">URLError: network is unreachable — dùng font Helvetica</span>
+<span class="e">qrcode không có: bỏ qua mã QR</span>
+Đã tạo /mnt/out/phieu-DH-1042.pdf (3 dòng hàng)</pre>
+                  <div class="callout callout-info" style="font-size: var(--text-xs)" data-show="view:trialok,ready" hidden>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                    <span>Script chạy được nhưng <b>không có mã QR</b> (tính năng chính của v2) và mất dấu tiếng Việt do không tải được font. Duyệt nếu chấp nhận được; hoặc từ chối và nhắn Bình đưa font vào <code>assets/</code>, bỏ thư viện <code>qrcode</code>.</span>
+                  </div>
+
+                  <div class="costline" data-show="view:timeout,trialok,ready" hidden><span>Mô hình <b data-show="view:trialok,ready">1.120đ</b><b data-show="view:timeout" hidden>2.480đ</b></span><span>Sandbox <b>140đ</b> <small>(tối thiểu 5 phút)</small></span><span>Tổng <b data-show="view:trialok,ready">1.260đ</b><b data-show="view:timeout" hidden>2.620đ</b> · Chi phí chung</span></div>
+
+                  <table class="runs" data-show="view:trialok,ready" hidden aria-label="Các lần chạy thử">
+                    <thead><tr><th>Lần</th><th>Kết quả</th><th>Thời gian</th><th>Tiền</th><th>Người chạy</th></tr></thead>
+                    <tbody>
+                      <tr><td>2</td><td style="color:var(--success-ink); font-weight:600">Xong · 1 file</td><td>18,4 s</td><td>1.260đ</td><td>Trần Minh Đức</td></tr>
+                      <tr><td>1</td><td style="color:var(--destructive-ink); font-weight:600">Quá thời gian</td><td>120 s</td><td>2.620đ</td><td>Trần Minh Đức</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- ================= GATE ================= -->
+            <section aria-labelledby="g-h" data-show="role:admin">
+              <p class="label" id="g-h">Duyệt đầy đủ</p>
+              <div class="gate">
+                <h3>Kỹ năng có script: cần đủ năm điều trước khi duyệt</h3>
+                <ul>
+                  <li class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Đã mở chi tiết</li>
+                  <li class="todo" data-show="view:code"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>Đã xem hết file trong <code>scripts/</code> (còn 1: requirements.txt)</li>
+                  <li class="ok" data-show="view:trialnew,running,timeout,trialok,ready" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Đã xem hết 3 file trong <code>scripts/</code></li>
+                  <li class="todo" data-show="view:code,trialnew,running,timeout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>Chạy thử xong ít nhất một lần với v2 <small style="color:var(--muted-foreground)" data-show="view:timeout" hidden>(lần 1 quá thời gian)</small></li>
+                  <li class="ok" data-show="view:trialok,ready" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Đã chạy thử xong (lần 2, 10:05)</li>
+                  <li class="todo" data-show="view:code,trialnew,running,timeout,trialok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>Tick đã đọc mọi phát hiện cao / trung bình (còn 2)</li>
+                  <li class="ok" data-show="view:ready" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Đã đọc mọi phát hiện cao / trung bình</li>
+                  <li class="todo" data-show="view:code,trialnew,running,timeout,trialok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>Ghi chú lý do (ít nhất 10 ký tự)</li>
+                  <li class="ok" data-show="view:ready" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Đã có ghi chú</li>
+                </ul>
+              </div>
+              <div class="field" style="margin-top:0.875rem" data-show="view:ready" hidden>
+                <label for="g-note">Ghi chú <span class="hint">(bắt buộc, 10–1000 ký tự)</span></label>
+                <textarea class="textarea" id="g-note" rows="2">Đã chạy thử: phiếu ra đúng 3 dòng hàng. Biến môi trường KHO_API_KEY không tồn tại trong sandbox nên không lộ gì. Chấp nhận thiếu mã QR tới v3.</textarea>
+              </div>
+            </section>
+          </div>
+
+          <footer class="decide" data-show="role:admin">
+            <span class="hint" data-show="view:code,trialnew,running,timeout,trialok">Không có "Duyệt nhanh" cho kỹ năng có script.</span>
+            <span class="hint" data-show="view:ready" hidden>Duyệt xong mới giao được cho nhân viên số Chính thức.</span>
+            <button class="btn btn-reject" type="button">Từ chối</button>
+            <button class="btn btn-approve" type="button" aria-disabled="true" data-show="view:code,trialnew,running,timeout,trialok">Duyệt đầy đủ</button>
+            <button class="btn btn-approve" type="button" data-show="view:ready" hidden>Duyệt đầy đủ</button>
+          </footer>
+          <div class="settled wait" data-show="role:manager,member" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span>Đang chờ Owner / Admin xem script và chạy thử. Nhân viên số Thử việc chỉ chạy script này với file giả; Chính thức chưa dùng được.</span>
+          </div>
+        </article>
+      </div>
+
+      <details class="notes" open>
+        <summary>Ghi chú thiết kế cho change 15 · add-skill-scripts (#16)</summary>
+        <h3>Yêu cầu</h3>
+        <ul>
+          <li><b>FR-09-02b</b>: Admin phải xem nội dung script trong màn kiểm duyệt và chạy thử với file giả trước khi duyệt → hai điều kiện mới trong ô "Duyệt đầy đủ": <b>đã xem hết file trong <code>scripts/</code></b> và <b>có ít nhất một lần chạy thử xong với đúng version này</b>.</li>
+          <li><b>#015 / FR-03-06</b>: kỹ năng có script luôn rủi ro cao → không có "Duyệt nhanh". Tag "Có script" ở hàng đợi.</li>
+          <li><b>FR-09-02</b> (phần script): bộ quét thêm luật cho script — truy cập mạng, đọc biến môi trường, lệnh hệ thống nguy hiểm, ghi ngoài thư mục ra, thư viện không có sẵn trong sandbox. Dòng bị gắn cờ tô màu ngay trong trình xem code.</li>
+          <li><b>#024 / FR-14</b>: chạy trong code execution của nhà cung cấp, không có mạng; chỉ file vào / file ra. Kết quả hiện từng bước, log cắt 4 KB cuối, file ra tải về được.</li>
+          <li><b>FR-14-03</b>: mỗi lần chạy thử là một <code>SkillRun</code> (thời gian, kích thước file, chi phí) → bảng "Các lần chạy thử".</li>
+          <li><b>FR-14-04</b>: worker Thử việc chỉ chạy script với dữ liệu giả; worker Chính thức chỉ sau khi version được duyệt (#238).</li>
+        </ul>
+        <h3>Đề xuất để chốt trong design.md (chờ Harry)</h3>
+        <ul>
+          <li><b>Ai chạy thử:</b> chỉ Owner / Admin (người quyết). Trưởng phòng và người gửi xem được script, phát hiện và kết quả chạy thử, không chạy.</li>
+          <li><b>Giới hạn mỗi lần:</b> 120 giây, file vào ≤ 5 file / 10 MB, file ra ≤ 20 MB. Quá thời gian → dừng, không có file ra, chỉ tính phần đã dùng (mô hình + thời gian sandbox; Anthropic tính tối thiểu 5 phút mỗi container).</li>
+          <li><b>Chi phí chạy thử:</b> trừ credit công ty vào "Chi phí chung" (như trình tạo kỹ năng, #280); trần 10 lần chạy thử mỗi kiểm duyệt.</li>
+          <li><b>File giả:</b> người duyệt tải lên, gắn nhãn GIẢ, không lưu cùng kỹ năng; xoá khi kiểm duyệt được quyết. Có cảnh báo dữ liệu ra nước ngoài (NFR-04).</li>
+          <li><b>Quét lại khi version đổi:</b> lần chạy thử gắn với <code>scanRevision</code>; quét lại (409 <code>review_changed</code>) thì điều kiện "đã chạy thử" và "đã xem script" bị bỏ, phải làm lại.</li>
+          <li><b>Giao kỹ năng có script đã duyệt</b> cho worker khác: không bắt chạy thử lại (script đã xem ở lần duyệt version), chỉ hiện tag và đường dẫn tới kiểm duyệt version.</li>
+        </ul>
+        <h3>Còn mở</h3>
+        <ul>
+          <li><code>SkillRun</code> của worker thật (không phải chạy thử) hiện ở đâu: chi tiết việc trong hồ sơ worker? Màn này chỉ vẽ phần kiểm duyệt.</li>
+          <li>OpenAI: dùng công cụ tương đương hay chỉ hỗ trợ Anthropic trong MVP (kỹ năng có script chỉ chạy với worker dùng mô hình Anthropic)?</li>
+          <li>Trình tạo kỹ năng (change 14) đang ghi "Chạy script chưa hỗ trợ khi chạy thử": mở luôn ở change 15 hay để sau?</li>
+        </ul>
+      </details>
+    </main>
+  </div>
+
+  <script src="_proto.js"></script>
+</body>
+</html>
