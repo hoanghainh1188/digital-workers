@@ -212,11 +212,13 @@ interface ChannelAdapter {
 - Báo "sắp hết" (dưới 20% lần cộng gần nhất, #071) cho Owner và "hết credit" cho Owner, Admin, Trưởng phòng (0.2 #101) qua email, mỗi lần xuống ngưỡng một lần.
 - Nạp tiền (#023): `TopUp` sinh nội dung chuyển khoản duy nhất → VietQR → Harry xác nhận trên màn quản trị platform (FR-13-07). Tự động đối soát qua webhook ngân hàng / cổng thanh toán để sau MVP.
 
-### Chạy script của skill (#015, #024)
-- Skill có `scripts/` → khi worker cần chạy, `packages/llm` gửi skill + file đầu vào tới **code execution của nhà cung cấp** (Claude: Skills + code execution; OpenAI: công cụ tương đương), lấy file kết quả về.
-- Sandbox của nhà cung cấp **không có mạng** → script không tự gọi được Sheets / email. Muốn ghi dữ liệu thật: worker nhận file kết quả rồi gọi connector (đúng quyền, đúng quy tắc duyệt).
-- Chi phí chạy (thời gian container nếu có) ghi vào `SkillRun` + `CostEntry`.
-- Nội dung file gửi vào sandbox cũng là dữ liệu đi ra nước ngoài → nằm trong điều khoản (NFR-04).
+### Chạy script của skill (#015, #024, #286–#298)
+- Skill có `scripts/` → tool `run_skill_script` (khai báo theo luật trong code) gọi `createSandbox().run` trong `packages/llm/src/sandbox.ts`. **Chỉ Anthropic** ở MVP (#287): tải skill lên Skills API (`POST /v1/skills`), tải file vào qua Files API (`container_upload`), gọi Messages với tool code execution + `container.skills`, tải file ra theo `file_id`, rồi **xoá skill và mọi file ở nhà cung cấp** (#288; lỗi thì `cleanup_pending`, job hằng đêm thử lại). Không dùng lại container.
+- Sandbox của nhà cung cấp **không có mạng** → script không tự gọi được Sheets / email. Muốn ghi dữ liệu thật: worker nhận kết quả rồi gọi connector (đúng quyền, đúng quy tắc duyệt).
+- Giới hạn (#289): 120 giây / lần (không quá thời gian còn lại của `Task`); vào ≤ 5 file / 10 MB; ra ≤ 10 file / 20 MB; ≤ 3 lần / `Task`. Quá thời gian → huỷ, không lấy file ra, `Task` Lỗi `script_timeout`, chỉ tính phần đã dùng (#290).
+- Chi phí: `SkillRun` + `CostEntry` token cho từng lượt mô hình + `CostEntry` `kind = sandbox` theo `sandbox_prices` (Anthropic $0,05 / giờ, tối thiểu 5 phút; #291).
+- Dữ liệu vào (#292): worker Chính thức gửi file văn bản do mô hình viết từ dữ liệu đã đọc qua tool có kiểm quyền + file trong gói kỹ năng; Thử việc chỉ file mẫu trong gói. File ra lưu 90 ngày, trả bằng link tải trên web (#293).
+- Kiểm duyệt (#295, #296): duyệt version có script cần người duyệt đã mở mọi file `scripts/` và ≥ 1 lần chạy thử (Owner / Admin, file giả) Xong ở lần quét hiện tại.
 - Không bao giờ chạy script của khách trên máy chủ platform.
 
 ## 7. Dữ liệu và bảo mật
@@ -242,7 +244,7 @@ interface ChannelAdapter {
 - Docker Compose: `api`, `runner`, `web` (file tĩnh qua Caddy), `postgres`, `caddy` (HTTPS tự động — bắt buộc cho webhook Telegram / Zalo).
 - Sao lưu PostgreSQL hằng ngày ra object storage **cùng nhà cung cấp, đặt ở Việt Nam**; giữ 14 bản.
 - Môi trường: `dev` (máy Harry), `staging` + `prod` trên cùng máy ảo khác cổng / khác DB ở giai đoạn đầu.
-- Luồng dữ liệu ra nước ngoài duy nhất trong MVP: gọi API mô hình AI (và Google API khi dùng connector). Liệt kê trong điều khoản (NFR-04).
+- Luồng dữ liệu ra nước ngoài duy nhất trong MVP: gọi API mô hình AI (và Google API khi dùng connector). Liệt kê trong điều khoản (NFR-04). File gửi vào sandbox khi chạy script (gói kỹ năng + file vào) cũng ra nước ngoài, bị xoá ở nhà cung cấp sau mỗi lần chạy (#288).
 - Connector email nối thẳng từ `runner` / `api` tới máy chủ thư (IMAP 993, SMTP 465 / 587) do công ty khai báo — có thể ở nước ngoài (Gmail, Zoho). Đây là máy chủ của chính công ty, nhưng vẫn liệt kê trong điều khoản. Máy cần mở cổng ra 993 / 465 / 587.
 
 ## 9. Kiểm thử
@@ -280,6 +282,6 @@ interface ChannelAdapter {
 ## 12. Còn mở
 
 - Nhà cung cấp cloud Việt Nam: đề xuất VNG Cloud (#029), chờ báo giá máy ảo + object storage.
-- Code execution của từng nhà cung cấp: giới hạn thời gian, dung lượng file, cách tính phí — kiểm tra ở change `add-skill-scripts`.
+- Chạy script bằng công cụ tương đương của OpenAI: để sau MVP (#287).
 - Điều khoản Anthropic / OpenAI về việc tính phí lại cho khách dưới dạng credit — kiểm tra trước change `add-credit-topup`.
 - Zalo Bot Platform: hạn mức tin / tháng và số bot tối đa mỗi tài khoản **chưa rõ** (đã thử: một tài khoản tạo được ít nhất 2 bot, #260) — hỏi Zalo trước khi viết hướng dẫn cho khách. (Telegram: đã chốt ở #153 — BotFather 20 bot / tài khoản, bot tạo trên tài khoản của khách.)

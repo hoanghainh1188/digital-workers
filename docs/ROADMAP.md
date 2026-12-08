@@ -47,7 +47,8 @@ last_updated: 2026-11-28
 | 13b | — | `add-payroll-ui` | 13, `payroll.html` (#261) | Bảng lương, báo cáo sáng, định mức giờ công | ✅ |
 | 14 | #15 | `add-skill-builder-vi` | 3, 5 | — (API + job, 0.2 #277) | ✅ |
 | 14b | #109 | `add-skill-builder-ui` | 14, `skill-builder.html` (#277) | Trình tạo kỹ năng, sửa bằng trò chuyện | ⏳ |
-| 15 | #16 | `add-skill-scripts` | 5, 11 | Kiểm duyệt (xem script, chạy thử) | ⏳ |
+| 15 | #16 | `add-skill-scripts` | 5, 11 | — (API + job, 0.2 #286) | ⏳ |
+| 15b | — | `add-skill-scripts-ui` | 15, `review-script.html` (#286) | Kiểm duyệt (xem script, file giả, chạy thử), `SkillRun` trong chi tiết việc | ⏳ |
 | 16 | #17 | `add-credit-topup` | 4 | Nạp credit, sao kê, quản trị platform | ⏳ |
 | — | #73 | `fix-auth-error-messages` | 1a | (sửa thông báo lỗi: đăng xuất, quên mật khẩu, xác minh email) | ✅ |
 
