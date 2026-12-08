@@ -1,6 +1,6 @@
 # Tasks: add-payroll-ui (change 13b)
 
-> Phụ thuộc: change 13 (`add-payroll-and-morning-report` ✅) và `docs/design/screens/payroll.html` (✅ PR #97). Quyết định: 0.2 #261 – #272 và các số mới chốt trên PR propose.
+> Phụ thuộc: change 13 (`add-payroll-and-morning-report` ✅) và `docs/design/screens/payroll.html` (✅ PR #97). Quyết định: 0.2 #261 – #276.
 
 ## 1. API: dữ liệu hiển thị và xem trước
 
@@ -28,7 +28,7 @@
 
 ## 5. E2E và hoàn tất
 
-- [ ] 5.1 `apps/web/e2e/payroll.spec.ts` (seed qua API / SQL, mô hình giả, Telegram giả): Owner thấy Chi phí chung và dòng tổng khớp `GET /api/payroll`; đổi tháng đổi URL và số; Admin xem theo phòng ban có trưởng phòng; lọc phòng đổi thẻ số; lọc ≥ 80%; băng cảnh báo link hồ sơ; Trưởng phòng chỉ phòng mình, không nút theo phòng ban, `?view=departments` vẫn bảng worker; Nhân viên không có mục, `/payroll` → "Không tìm thấy trang"; định mức: Trưởng phòng lưu 12 phút → giờ tiết kiệm đổi, nhập 600 → lỗi tại ô; tháng trống; báo cáo sáng: Admin tự bật + lưu + tải lại giữ giá trị, gửi thử lần 4 → câu 3 lần / giờ, xem trước tên `<b>Huy</b>` hiện nguyên văn, Owner thấy người nhận không có nút bật hộ, Trưởng phòng không thấy danh sách; 320 / 768 / 1024 / 1440 không tràn ngang; axe không có `serious` / `critical` trên bảng theo worker, theo phòng ban, hộp thoại định mức, tab báo cáo sáng
+- [ ] 5.1 `apps/web/e2e/payroll.spec.ts` (seed qua API / SQL, mô hình giả, Telegram giả): Owner thấy Chi phí chung và dòng tổng khớp `GET /api/payroll`; đổi tháng đổi URL và số; Admin xem theo phòng ban có trưởng phòng; lọc phòng đổi thẻ số; lọc ≥ 80%; băng cảnh báo link hồ sơ; Trưởng phòng chỉ phòng mình, không nút theo phòng ban, `?view=departments` vẫn bảng worker; Nhân viên không có mục, `/payroll` → "Không tìm thấy trang"; định mức: Trưởng phòng lưu 12 phút → giờ tiết kiệm đổi, nhập 600 → lỗi tại ô; tháng trống; báo cáo sáng: Admin tự bật + lưu + tải lại giữ giá trị, đổi giờ chưa lưu → Gửi thử tắt, gửi thử lần 4 → câu 3 lần / giờ, xem trước tên `<b>Huy</b>` hiện nguyên văn, Owner thấy người nhận không có nút bật hộ, Trưởng phòng không thấy danh sách; 320 / 768 / 1024 / 1440 không tràn ngang; axe không có `serious` / `critical` trên bảng theo worker, theo phòng ban, hộp thoại định mức, tab báo cáo sáng
 - [ ] 5.2 Chạy `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:int`, `pnpm e2e`, `openspec validate --all --strict` — tất cả xanh
 
 ## Workflow follow-up

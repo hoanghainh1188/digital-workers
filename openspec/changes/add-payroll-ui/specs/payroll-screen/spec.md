@@ -141,11 +141,15 @@ Tab **Báo cáo sáng** SHALL cho người xem bật / tắt báo cáo sáng c�
 - **THEN** tab hiện "Bot này không còn dùng được, hãy chọn bot khác" và nạp lại danh sách bot
 
 ### Requirement: Gửi thử báo cáo sáng trên màn
-Nút **Gửi thử ngay** SHALL gửi báo cáo của kỳ hiện tại cho chính người xem qua kênh đang lưu (kỳ trống vẫn gửi) và báo kết quả: đã gửi qua Telegram, hoặc đã gửi qua email. Quá 3 lần trong một giờ thì màn hiện "Bạn đã gửi thử 3 lần trong 1 giờ, hãy thử lại sau". Gửi lỗi thì hiện câu lỗi, không đổi cài đặt.
+Nút **Gửi thử ngay** SHALL gửi báo cáo của kỳ hiện tại cho chính người xem qua kênh đang lưu (kỳ trống vẫn gửi) và báo kết quả: đã gửi qua Telegram, hoặc đã gửi qua email. Quá 3 lần trong một giờ thì màn hiện "Bạn đã gửi thử 3 lần trong 1 giờ, hãy thử lại sau". Gửi lỗi thì hiện câu lỗi, không đổi cài đặt. Gửi thử dùng cài đặt đã lưu: khi form có thay đổi chưa lưu, nút MUST tắt kèm câu "Lưu cài đặt trước khi gửi thử".
 
 #### Scenario: Gửi thử thành công
 - **WHEN** Owner đã ghép Telegram, chọn bot Huy và bấm Gửi thử ngay
 - **THEN** màn báo đã gửi qua Telegram
+
+#### Scenario: Chưa lưu thay đổi
+- **WHEN** Owner đổi giờ gửi sang 07:00 nhưng chưa bấm Lưu cài đặt
+- **THEN** nút Gửi thử ngay bị tắt và có câu "Lưu cài đặt trước khi gửi thử"
 
 #### Scenario: Gửi thử lần thứ tư
 - **WHEN** Owner bấm Gửi thử ngay lần thứ tư trong một giờ

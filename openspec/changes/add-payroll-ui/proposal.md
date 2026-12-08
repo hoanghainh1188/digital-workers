@@ -41,5 +41,5 @@ Change 13 (`add-payroll-and-morning-report`) đã có API bảng lương, địn
 - **API (`apps/api`)**: `routes/payroll.ts`, `routes/morning-report.ts`; `packages/db/src/payroll.ts`; dựng báo cáo dùng lại `buildMorningReport` + `telegramReportText` của `@dw/channels`. Test tích hợp tách công ty cho các trường mới và route xem trước.
 - **Web (`apps/web`)**: route `/payroll` (search `month`, `tab`, `view`, `department`, `budget`); `lib/payroll.ts`, `lib/morning-report.ts`; `components/payroll/`; `pages/payroll.tsx`; `i18n/payroll.vi.ts`; mục thanh bên trong `app-shell.tsx`. Tiền định dạng bằng `lib/money.ts` sẵn có.
 - **Thư viện**: không thêm.
-- **Tài liệu**: 0.2 (số tiếp theo) cho các câu hỏi trong PR; ROADMAP 13b khi archive.
+- **Tài liệu**: 0.2 #273 – #276 (chốt trên PR propose); ROADMAP 13b khi archive.
 - **Test**: unit (thanh ngân sách theo mức, nhãn định mức, kiểm số phút, dải tháng, đọc 429), tích hợp API (trường mới, xem trước: phạm vi Trưởng phòng, không ghi gửi, tách công ty, Nhân viên 403), Playwright (ba vai trò, chuyển tháng, theo phòng ban, lọc, định mức, cài đặt + gửi thử, xem trước, người nhận, 320 / 768 / 1024 / 1440, axe).

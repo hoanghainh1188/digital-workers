@@ -24,7 +24,7 @@
 - Xuất bảng lương ra file (CSV / Excel).
 - Biểu đồ theo thời gian.
 - Bật báo cáo sáng hộ người khác (#268).
-- Hiện tên Telegram (`@username`) của người nhận — API chỉ có "đã ghép" (xem Câu hỏi).
+- Hiện tên Telegram (`@username`) của người nhận — API chỉ có "đã ghép" (0.2 #276).
 
 ## Decisions
 
@@ -38,7 +38,7 @@ Route bọc `requireCompany`; vai trò không có `payroll.view` (Nhân viên) �
 
 ### D2. Dữ liệu: các query riêng, ghép ở client
 
-`lib/payroll.ts`: `payrollQuery(month, departmentId?)`, `payrollDepartmentsQuery(month)` (chỉ gọi khi `view=departments` và vai trò `all`), `timeEstimatesQuery(month)`. Thẻ chi phí so với tháng trước gọi `payrollQuery(thángTrước, cùng phòng)` khi tháng trước còn trong dải, chỉ dùng `totals.chargeVnd`; tháng trước = 0đ thì không hiện phần trăm.
+`lib/payroll.ts`: `payrollQuery(month, departmentId?)`, `payrollDepartmentsQuery(month)` (chỉ gọi khi `view=departments` và vai trò `all`), `timeEstimatesQuery(month)`. Thẻ chi phí so với tháng trước (0.2 #274) gọi `payrollQuery(thángTrước, cùng phòng)` khi tháng trước còn trong dải, chỉ dùng `totals.chargeVnd`; tháng trước = 0đ thì không hiện phần trăm.
 
 Nhãn định mức trên dòng worker (hàm thuần `estimateLabel`) đọc `timeEstimatesQuery` cùng tháng: chỉ mặc định → "N phút / việc"; có ≥ 2 kỹ năng có số phút → "Theo k kỹ năng"; một kỹ năng và không mặc định → "N phút / việc (kỹ năng)"; `hasEstimate = false` của bảng lương → "Chưa nhập định mức" (bảng lương là nguồn đúng). Query định mức chưa về thì không hiện nhãn (không chặn bảng).
 
@@ -62,11 +62,11 @@ Hộp thoại mở với `timeEstimatesQuery(month)`; worker `canEdit = false` h
 
 ### D5. Tab Báo cáo sáng: form của mình, gửi thử khi đã lưu
 
-`lib/morning-report.ts`: `myReportQuery`, `saveMyReport`, `sendTestReport`, `reportPreviewQuery`, `recipientsQuery` (chỉ Owner / Admin). Form giữ `enabled`, `sendMinute` (danh sách 06:00 – 10:00 từ hằng số dùng chung với API), `days`, `telegramWorkerChannelId`. Lưu thành công nạp lại form từ phản hồi. 400 `bot_not_allowed` → câu riêng và refetch. **Gửi thử ngay** dùng cài đặt đã lưu: khi form có thay đổi chưa lưu, nút tắt kèm câu "Lưu cài đặt trước khi gửi thử". 200 → câu theo `delivery` (Telegram / email); 429 → câu 3 lần / giờ; 500 → câu lỗi chung.
+`lib/morning-report.ts`: `myReportQuery`, `saveMyReport`, `sendTestReport`, `reportPreviewQuery`, `recipientsQuery` (chỉ Owner / Admin). Form giữ `enabled`, `sendMinute` (danh sách 06:00 – 10:00 từ hằng số dùng chung với API), `days`, `telegramWorkerChannelId`. Lưu thành công nạp lại form từ phản hồi. 400 `bot_not_allowed` → câu riêng và refetch. **Gửi thử ngay** dùng cài đặt đã lưu (0.2 #275): khi form có thay đổi chưa lưu, nút tắt kèm câu "Lưu cài đặt trước khi gửi thử". 200 → câu theo `delivery` (Telegram / email); 429 → câu 3 lần / giờ; 500 → câu lỗi chung.
 
 Danh sách người nhận: hàm thuần `recipientChannel(recipient)` → "Telegram qua bot …" / "Chưa ghép Telegram (sẽ dùng email)" / "Chưa chọn bot (email)". Không có nút nào trên dòng.
 
-### D6. `GET /api/me/morning-report/preview`
+### D6. `GET /api/me/morning-report/preview` (0.2 #273)
 
 Phản hồi `{ period: { from, to }, empty: boolean, text: string | null, approvals: [{ code }] }`. Route dùng `reportMember` + `currentPeriod` của người gọi rồi `buildMorningReport` + `telegramReportText` (cùng `describe` với gửi thử) trong `withCompany`; không gọi `claimTestSend`, không ghi `morning_report_sends`, không gửi. Quyền `morning_report.receive` như các route của tab; Nhân viên 403 + `AuditEvent` như các route khác.
 
@@ -100,4 +100,4 @@ Không migration. Thêm trường vào phản hồi API là tương thích ngư�
 
 ## Open Questions
 
-Không có câu hỏi kỹ thuật treo. Các câu hỏi nghiệp vụ (xem trước, so với tháng trước, gửi thử khi chưa lưu, tên Telegram) nêu trong mô tả PR propose; câu trả lời ghi 0.2.
+Không còn. Câu hỏi nghiệp vụ của PR propose đã chốt: 0.2 #273 – #276.
