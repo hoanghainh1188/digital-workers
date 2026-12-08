@@ -127,6 +127,7 @@
     pre.md .c { color: var(--muted-foreground); }
     pre.md .todo { background: var(--warning-soft); color: var(--warning-ink); border-radius: 4px; padding: 0 0.2rem; font-weight: 600; }
     pre.md .new { background: var(--success-soft); color: var(--success-ink); border-radius: 4px; padding: 0 0.2rem; }
+    pre.md .old { background: var(--destructive-soft); color: var(--destructive-ink); border-radius: 4px; padding: 0 0.2rem; text-decoration: line-through; text-decoration-color: oklch(70% 0.1 27); }
     .md-tools { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: var(--text-xs); color: var(--muted-foreground); }
     .md-tools .btn { height: 1.875rem; font-size: var(--text-xs); padding: 0 0.625rem; }
 
@@ -222,6 +223,7 @@
       <label><input type="radio" name="view" value="saved"><span>Đã lưu</span></label>
       <label><input type="radio" name="view" value="invalid"><span>Tên trùng</span></label>
       <label><input type="radio" name="view" value="limit"><span>Chạm trần chi phí</span></label>
+      <label><input type="radio" name="view" value="edit"><span>Sửa kỹ năng có sẵn</span></label>
     </fieldset>
     <a href="skill-library.html">← Thư viện kỹ năng</a>
   </div>
@@ -254,15 +256,18 @@
     </nav>
 
     <main class="main" style="max-width: 84rem">
-      <nav class="crumbs" aria-label="Vị trí"><a href="skill-library.html">Thư viện kỹ năng</a><span aria-hidden="true">/</span><span aria-current="page">Tạo kỹ năng bằng trò chuyện</span></nav>
+      <nav class="crumbs" aria-label="Vị trí" data-show="view:start,asking,draft,test,saved,invalid,limit"><a href="skill-library.html">Thư viện kỹ năng</a><span aria-hidden="true">/</span><span aria-current="page">Tạo kỹ năng bằng trò chuyện</span></nav>
+      <nav class="crumbs" aria-label="Vị trí" data-show="view:edit" hidden><a href="skill-library.html">Thư viện kỹ năng</a><span aria-hidden="true">/</span><a href="skill-library.html?view=detail">Lập báo giá gốm cho đại lý</a><span aria-hidden="true">/</span><span aria-current="page">Sửa bằng trò chuyện</span></nav>
 
       <header class="page-head">
         <div>
           <p class="eyebrow">Làm việc</p>
-          <h1>Tạo kỹ năng bằng trò chuyện</h1>
-          <p>Kể quy trình như đang hướng dẫn nhân viên mới. Trợ lý hỏi lại chỗ còn thiếu, viết <code>SKILL.md</code> nháp, rồi cho bạn chạy thử với dữ liệu giả trước khi lưu.</p>
+          <h1 data-show="view:start,asking,draft,test,saved,invalid,limit">Tạo kỹ năng bằng trò chuyện</h1>
+          <h1 data-show="view:edit" hidden>Sửa "Lập báo giá gốm cho đại lý" bằng trò chuyện</h1>
+          <p data-show="view:edit" hidden>Nói điều muốn đổi. Trợ lý sửa trên version mới nhất và cho bạn xem từng dòng thay đổi. Lưu xong là bản nháp version mới; nhân viên số vẫn dùng version cũ tới khi được duyệt.</p>
+          <p data-show="view:start,asking,draft,test,saved,invalid,limit">Kể quy trình như đang hướng dẫn nhân viên mới. Trợ lý hỏi lại chỗ còn thiếu, viết <code>SKILL.md</code> nháp, rồi cho bạn chạy thử với dữ liệu giả trước khi lưu.</p>
         </div>
-        <div class="head-actions" data-show="view:asking,draft,test,invalid,limit" hidden>
+        <div class="head-actions" data-show="view:asking,draft,test,invalid,limit,edit" hidden>
           <button class="btn btn-ghost" type="button">Bỏ phiên này</button>
         </div>
       </header>
@@ -604,6 +609,98 @@ Bản nháp tin nhắn xác nhận gửi cho người giao việc.</pre>
         </section>
       </div>
 
+      <!-- ================= EDIT EXISTING SKILL ================= -->
+      <ol class="steps" aria-label="Các bước" data-show="view:edit" hidden>
+        <li class="done">Mở từ version mới nhất (v3)</li><li class="now">Nói điều muốn sửa</li><li>Xem thay đổi</li><li>Chạy thử</li><li>Lưu thành bản nháp v4</li>
+      </ol>
+      <div class="callout callout-info" data-show="view:edit" hidden style="margin-bottom:1rem">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <span><b>Đang sửa trên v3 (chờ duyệt).</b> 2 nhân viên số vẫn dùng v2. Lưu xong sẽ thành <b>v4 bản nháp</b>; gửi duyệt v4 thì v3 thành "Đã thay". Tên <code class="inline-code">lap-bao-gia</code> không đổi được.</span>
+      </div>
+      <div class="builder" data-show="view:edit" hidden>
+        <section class="card pane" aria-labelledby="conv-e">
+          <div class="pane-head">
+            <span class="bot-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></span>
+            <div><b id="conv-e">Trợ lý tạo kỹ năng</b><small>Đang sửa <code class="inline-code">lap-bao-gia</code> · từ v3</small></div>
+          </div>
+          <div class="thread">
+            <div class="msg ai">
+              <span class="bot-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span>
+              <div class="bubble"><p>Mình đã đọc v3 (6 bước, 3 file đi kèm). Bạn muốn sửa gì?</p></div>
+              <span class="meta">18:30</span>
+            </div>
+            <div class="msg me">
+              <div class="bubble">Đại lý hạng Vàng mua trên 100 triệu được giảm thêm 2%.</div>
+              <span class="meta">Bạn · 18:31</span>
+            </div>
+            <div class="msg ai">
+              <span class="bot-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span>
+              <div class="bubble">
+                <span class="q-round">Lượt 1 / 3</span>
+                <ol class="q-list">
+                  <li><span>Giảm thêm 2% <b>cộng dồn</b> với 12% (thành 14%), hay tính trên giá đã giảm?</span></li>
+                  <li><span>"Trên 100 triệu" là trước hay sau chiết khấu?</span></li>
+                </ol>
+              </div>
+              <span class="meta">18:31</span>
+            </div>
+            <div class="msg me">
+              <div class="bubble">Cộng dồn thành 14%. Tính trên tổng trước chiết khấu.</div>
+              <span class="meta">Bạn · 18:32</span>
+            </div>
+            <div class="msg ai">
+              <span class="bot-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span>
+              <div class="bubble"><p>Đã sửa bước 3 (xem bên phải). Các file đi kèm giữ nguyên. Chạy thử với một đơn giả 120 triệu của đại lý hạng Vàng?</p></div>
+              <span class="meta">18:32</span>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="composer-box">
+              <button class="btn btn-ghost btn-icon" type="button" aria-label="Đính kèm file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+              <textarea rows="2" aria-label="Nhắn trợ lý" placeholder="Nói thêm điều muốn sửa…"></textarea>
+              <button class="btn btn-primary" type="button">Gửi</button>
+            </div>
+          </div>
+        </section>
+        <section class="card pane" aria-labelledby="draft-e">
+          <div class="pane-head">
+            <div><b id="draft-e">Lập báo giá gốm cho đại lý</b><small><code class="inline-code">lap-bao-gia</code> · v3 → v4 chưa lưu</small></div>
+            <span class="spacer"></span>
+            <span class="badge badge-muted">Bản nháp</span>
+          </div>
+          <div class="rtabs" role="tablist">
+            <button class="rtab" role="tab" type="button" aria-selected="true">Thay đổi so với v3 <span class="badge badge-success" style="height:1.125rem;font-size:0.625rem">+3 −2</span></button>
+            <button class="rtab" role="tab" type="button" aria-selected="false">SKILL.md</button>
+            <button class="rtab" role="tab" type="button" aria-selected="false">Chạy thử</button>
+          </div>
+          <div class="rbody">
+<pre class="md"><span class="c">  ## Các bước
+  1. Đọc danh sách sản phẩm. Thiếu mã thì hỏi lại.
+  2. Tra giá trong reference/bang-gia-2026.md.</span>
+<span class="old">- 3. Áp chiết khấu theo hạng đại lý trong
+-    reference/chiet-khau-dai-ly.md.</span>
+<span class="new">+ 3. Áp chiết khấu theo hạng đại lý trong
++    reference/chiet-khau-dai-ly.md. Hạng Vàng có tổng
++    trước chiết khấu trên 100.000.000đ: 14%.</span>
+<span class="c">  4. Kiểm tra tồn kho; hết hàng thì ghi "liên hệ lại".
+  …</span></pre>
+            <ul class="checks" aria-label="Kiểm tra gói kỹ năng">
+              <li><span class="ok">✓</span><span>Gói vẫn hợp lệ · <code>name</code> giữ nguyên</span></li>
+              <li><span class="ok">✓</span><span>File đi kèm và <code>scripts/</code> không đổi<small>Trợ lý chỉ sửa <code>SKILL.md</code>. Đổi file đi kèm thì sửa tay ở thư viện.</small></span></li>
+              <li><span class="warn">!</span><span>Ghi chú thay đổi gợi ý<small>"Thêm chiết khấu 14% cho đại lý hạng Vàng, đơn trên 100 triệu" — dùng khi gửi duyệt.</small></span></li>
+            </ul>
+            <div class="cost">
+              <div class="row"><span>Chi phí phiên này</span><b>2.150đ / 20.000đ</b></div>
+              <div class="meter"><i style="width: 11%"></i></div>
+            </div>
+          </div>
+          <div class="rfoot">
+            <button class="btn btn-outline" type="button">Chạy thử</button>
+            <button class="btn btn-primary" type="button">Lưu thành v4 (bản nháp)</button>
+          </div>
+        </section>
+      </div>
+
       <!-- ================= SAVED ================= -->
       <div class="saved" data-show="view:saved" hidden>
         <section class="card saved-card" aria-labelledby="sv-h">
@@ -641,18 +738,22 @@ Bản nháp tin nhắn xác nhận gửi cho người giao việc.</pre>
           <li>Test bắt buộc trong issue: kết quả <b>luôn là <code>SKILL.md</code> hợp lệ</b> (chạy cùng bộ kiểm tra gói như nhập .zip, #089 / #094); kỹ năng tạo ra <b>luôn ở Nháp</b>, không giao được cho nhân viên số chính thức. Màn không có nút "Giao" ở trình tạo; trang "Đã lưu" chỉ dẫn đường gửi duyệt.</li>
           <li>Đường vào: tab "Kể quy trình bằng tiếng Việt" ở Thư viện kỹ năng (đang có nhãn CHANGE 14).</li>
         </ul>
-        <h3>Đề xuất cho 3 câu hỏi của design.md</h3>
+        <h3>Đã chốt (Harry, 08/12/2026) — ghi vào design.md và 0.2 khi propose</h3>
         <ul>
-          <li><b>1. Giới hạn câu hỏi và khung <code>SKILL.md</code>:</b> tối đa <b>3 lượt hỏi, mỗi lượt ≤ 3 câu</b>; người dùng bảo "viết luôn" bất cứ lúc nào. Hết lượt mà còn thiếu → ghi <code>[CẦN BỔ SUNG: …]</code> vào bản nháp; <b>lưu được nhưng không gửi duyệt được</b> khi còn dấu này. Khung cố định: frontmatter <code>name</code> + <code>description</code>, rồi 5 mục: Khi nào dùng, Cần có, Các bước, Không được làm, Kết quả trả về. Mô hình trả JSON theo khung; code ghép thành <code>SKILL.md</code> và kiểm bằng <code>skill-package</code>, nên đầu ra luôn hợp lệ.</li>
-          <li><b>2. Dữ liệu giả lấy từ đâu:</b> trợ lý <b>tự tạo 2 bộ dữ liệu giả</b> từ mục "Cần có" (có nhãn GIẢ); người dùng sửa hoặc tự viết thêm. Chạy thử dùng runtime thật với kỹ năng nháp, nhưng <b>mọi tool connector / kênh được giả lập</b> (trả dữ liệu của bộ giả, không gọi ra ngoài). File đi kèm của kỹ năng là file thật người dùng tải lên. Giới hạn mỗi lần chạy như <code>Task</code> (#123).</li>
-          <li><b>3. Chi phí tính vào đâu:</b> trừ <b>credit công ty</b>, <code>CostEntry</code> <b>không gắn worker</b> → dòng "Chi phí chung" của bảng lương (#263), ghi người dùng và phiên. Trần <b>20.000đ mỗi phiên</b>, <b>10 lần chạy thử mỗi phiên</b>; hết credit thì không bắt đầu được. Hiện chi phí phiên ngay trên màn.</li>
-        </ul>
-        <h3>Cần chốt thêm</h3>
-        <ul>
-          <li>Phiên tạo <b>không lưu</b> cuộc trò chuyện và dữ liệu giả (chỉ giữ <code>SKILL.md</code> + file đi kèm); rời trang thì hỏi trước khi bỏ. Có cần lưu phiên dở để quay lại không?</li>
-          <li>Trợ lý tạo kỹ năng là <b>gọi mô hình trực tiếp</b> (không phải một nhân viên số, không có tool đọc dữ liệu công ty). Dùng mô hình nào (rẻ / mạnh)?</li>
-          <li>"Sửa kỹ năng có sẵn bằng trò chuyện" (mở bản nháp mới từ version đang dùng): để sau MVP?</li>
-          <li>Nếu đặt tên trùng: đề xuất đổi tên (tạo kỹ năng mới), không ghi đè bản nháp của người khác.</li>
+          <li><b>1. Giới hạn câu hỏi và khung <code>SKILL.md</code>:</b> tối đa <b>3 lượt hỏi, mỗi lượt ≤ 3 câu</b>; người dùng bảo "viết luôn" bất cứ lúc nào. Hết lượt mà còn thiếu → ghi <code>[CẦN BỔ SUNG: …]</code> vào bản nháp; <b>lưu được nhưng không gửi duyệt được</b> khi còn dấu này. Khung cố định: frontmatter <code>name</code> + <code>description</code>, rồi 5 mục: Khi nào dùng, Cần có, Các bước, Không được làm, Kết quả trả về. Mô hình trả dữ liệu theo khung; code ghép thành <code>SKILL.md</code> và kiểm bằng <code>skill-package</code>, nên đầu ra luôn hợp lệ.</li>
+          <li><b>2. Dữ liệu giả:</b> trợ lý <b>tự tạo 2 bộ dữ liệu giả</b> từ mục "Cần có" (nhãn GIẢ); người dùng sửa hoặc tự viết thêm. Chạy thử dùng runtime thật với kỹ năng nháp, nhưng <b>mọi tool connector / kênh được giả lập</b> (trả dữ liệu của bộ giả, không gọi ra ngoài). File đi kèm là file thật người dùng tải lên. Giới hạn mỗi lần chạy như <code>Task</code> (#123).</li>
+          <li><b>3. Chi phí:</b> trừ <b>credit công ty</b>, <code>CostEntry</code> <b>không gắn worker</b> → "Chi phí chung" của bảng lương (#263), ghi người dùng và phiên. Trần <b>20.000đ</b> và <b>10 lần chạy thử</b> mỗi phiên; hết credit thì không bắt đầu được. Hiện chi phí phiên trên màn.</li>
+          <li><b>4. Không lưu phiên dở:</b> chỉ giữ <code>SKILL.md</code> + file đi kèm khi bấm Lưu; cuộc trò chuyện và dữ liệu giả bỏ đi. Rời trang khi chưa lưu thì hỏi trước.</li>
+          <li><b>5. Mô hình của trợ lý theo cấu hình platform:</b> trợ lý gọi mô hình trực tiếp qua <code>packages/llm</code> (không phải nhân viên số, không có tool đọc dữ liệu công ty); mô hình chọn trong màn quản trị platform (Harry), không viết cứng.</li>
+          <li><b>6. Sửa kỹ năng có sẵn bằng trò chuyện làm luôn ở change 14</b> (màn "Sửa kỹ năng có sẵn"):
+            <ul>
+              <li>Đường vào: nút "Sửa bằng trò chuyện" ở chi tiết kỹ năng, cạnh "Sửa (tạo v4)".</li>
+              <li>Sửa trên <b>bản nháp đang mở</b> nếu có; chưa có thì từ <b>version mới nhất</b> → lưu thành version nháp kế tiếp (luật "Sửa kỹ năng tạo version mới"). Bản nháp đã đổi trong lúc sửa → lưu bị từ chối như sửa tay.</li>
+              <li><code>name</code> không đổi (#093). Trợ lý <b>chỉ sửa <code>SKILL.md</code></b>; file đi kèm và <code>scripts/</code> giữ nguyên.</li>
+              <li>Hiện thay đổi so với version gốc theo dòng; gợi ý ghi chú thay đổi để dùng khi gửi duyệt. Cùng giới hạn hỏi, chạy thử và trần chi phí như tạo mới.</li>
+            </ul>
+          </li>
+          <li>Tên trùng khi tạo mới: đổi tên (tạo kỹ năng mới), không ghi đè bản nháp của người khác.</li>
         </ul>
       </details>
     </main>
