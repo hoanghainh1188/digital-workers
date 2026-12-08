@@ -233,7 +233,7 @@ function EstimateRow({
   const inputId = `estimate-${id.replace(':', '-')}`;
   const errorId = `${inputId}-error`;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 max-[479px]:grid-cols-1 max-[479px]:gap-y-2">
       <span className="min-w-0">
         <span className="block text-sm font-medium">
           <bdi>{title}</bdi>
@@ -244,7 +244,7 @@ function EstimateRow({
         <Input
           id={inputId}
           inputMode="numeric"
-          className="h-9 w-20 text-right tabular-nums"
+          className="h-9 w-28 text-right tabular-nums"
           placeholder={t('payroll.estimates.unset')}
           aria-label={tf('payroll.estimates.inputLabel', { item: title, worker })}
           aria-invalid={invalid}
@@ -258,7 +258,7 @@ function EstimateRow({
         </span>
       </span>
       {invalid ? (
-        <span id={errorId} className="col-span-2 text-xs text-destructive-ink">
+        <span id={errorId} className="col-span-full text-xs text-destructive-ink">
           {t('payroll.estimates.invalid')}
         </span>
       ) : null}
@@ -268,7 +268,7 @@ function EstimateRow({
 
 function KeptRow({ skill, month }: { skill: SkillEstimate; month: number }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 rounded-lg bg-muted/60 p-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 rounded-lg bg-muted/60 p-2.5 max-[479px]:grid-cols-1 max-[479px]:gap-1">
       <span className="min-w-0">
         <span className="block text-sm font-medium text-muted-foreground">
           <bdi>{skill.title}</bdi>

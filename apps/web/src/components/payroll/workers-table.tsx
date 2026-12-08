@@ -19,7 +19,10 @@ import { estimateText, formatCount, monthText } from './format.ts';
 const th = 'px-4 py-3 text-left text-xs font-semibold tracking-[0.02em] text-muted-foreground';
 const td = 'px-4 py-3.5 align-top';
 /** First column stays put while the table scrolls sideways (D8). */
-const sticky = 'sticky left-0 z-[1] bg-card';
+const sticky = 'sticky left-0 z-[1]';
+/** Opaque tints, so the sticky first cell matches the rest of its row (D8). */
+const headFill = 'bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))]';
+const overheadFill = 'bg-[color-mix(in_oklch,var(--muted)_30%,var(--card))]';
 const sub = 'mt-0.5 text-xs text-muted-foreground';
 
 interface WorkersTableProps {
@@ -49,9 +52,9 @@ export function WorkersTable({
         <caption className="sr-only">
           {tf('payroll.table.workers', { month: monthText(month) })}
         </caption>
-        <thead className="border-b bg-muted/40">
+        <thead className={`border-b ${headFill}`}>
           <tr>
-            <th scope="col" className={`${th} ${sticky} bg-muted`}>
+            <th scope="col" className={`${th} ${sticky} ${headFill}`}>
               {t('payroll.col.worker')}
             </th>
             <th scope="col" className={th}>
@@ -77,8 +80,8 @@ export function WorkersTable({
             <WorkerRow key={row.workerId} row={row} estimate={estimates.get(row.workerId)} />
           ))}
           {overhead ? (
-            <tr className="border-t bg-muted/30">
-              <th scope="row" className={`${td} ${sticky} bg-muted text-left font-normal`}>
+            <tr className={`border-t ${overheadFill}`}>
+              <th scope="row" className={`${td} ${sticky} ${overheadFill} text-left font-normal`}>
                 <span className="font-semibold">{t('payroll.overhead')}</span>
                 <p className={sub}>{t('payroll.overhead.sub')}</p>
               </th>
@@ -95,7 +98,7 @@ export function WorkersTable({
         </tbody>
         <tfoot className="border-t-2 font-semibold">
           <tr>
-            <th scope="row" className={`${td} ${sticky} text-left`}>
+            <th scope="row" className={`${td} ${sticky} bg-card text-left`}>
               {totalLabel}
             </th>
             <td className={`${td} tabular-nums`}>
@@ -129,8 +132,11 @@ function WorkerRow({ row, estimate }: { row: PayrollWorkerRow; estimate?: Worker
   const rate = approvalRate(row);
   const label = estimateLabel(row.hasEstimate, estimate);
   return (
-    <tr className="border-t transition-colors hover:bg-muted/30">
-      <th scope="row" className={`${td} ${sticky} text-left font-normal`}>
+    <tr className="group border-t transition-colors hover:bg-muted/30">
+      <th
+        scope="row"
+        className={`${td} ${sticky} bg-card text-left font-normal transition-colors group-hover:bg-[color-mix(in_oklch,var(--muted)_30%,var(--card))]`}
+      >
         <span className="flex items-start gap-3">
           <WorkerAvatar name={row.name} color={row.avatarColor} size="sm" />
           <span className="min-w-0">
@@ -162,7 +168,7 @@ function WorkerRow({ row, estimate }: { row: PayrollWorkerRow; estimate?: Worker
       <td className={`${td} text-right tabular-nums`}>
         {formatCount(row.succeeded)}
         {row.failedOrStopped > 0 ? (
-          <p className={`${sub} text-destructive-ink`}>
+          <p className={`${sub} whitespace-nowrap text-destructive-ink`}>
             {tf('payroll.row.failed', { count: formatCount(row.failedOrStopped) })}
           </p>
         ) : null}

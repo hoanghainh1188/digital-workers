@@ -13,7 +13,10 @@ import { formatCount, monthText } from './format.ts';
 
 const th = 'px-4 py-3 text-left text-xs font-semibold tracking-[0.02em] text-muted-foreground';
 const td = 'px-4 py-3.5 align-top';
-const sticky = 'sticky left-0 z-[1] bg-card';
+const sticky = 'sticky left-0 z-[1]';
+/** Opaque tints, so the sticky first cell matches the rest of its row (D8). */
+const headFill = 'bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))]';
+const overheadFill = 'bg-[color-mix(in_oklch,var(--muted)_30%,var(--card))]';
 const sub = 'mt-0.5 text-xs text-muted-foreground';
 
 /** Share of the company's cost, in whole percent; "< 1%" below one (payroll.html). */
@@ -40,9 +43,9 @@ export function DepartmentsTable({ data }: { data: PayrollByDepartment }) {
         <caption className="sr-only">
           {tf('payroll.table.departments', { month: monthText(data.month) })}
         </caption>
-        <thead className="border-b bg-muted/40">
+        <thead className={`border-b ${headFill}`}>
           <tr>
-            <th scope="col" className={`${th} ${sticky} bg-muted`}>
+            <th scope="col" className={`${th} ${sticky} ${headFill}`}>
               {t('payroll.col.department')}
             </th>
             <th scope="col" className={th}>
@@ -70,8 +73,8 @@ export function DepartmentsTable({ data }: { data: PayrollByDepartment }) {
           {data.departments.map((row) => (
             <DepartmentRow key={row.departmentId} row={row} />
           ))}
-          <tr className="border-t bg-muted/30">
-            <th scope="row" className={`${td} ${sticky} bg-muted text-left font-normal`}>
+          <tr className={`border-t ${overheadFill}`}>
+            <th scope="row" className={`${td} ${sticky} ${overheadFill} text-left font-normal`}>
               <span className="font-semibold">{t('payroll.overhead')}</span>
               <p className={sub}>{t('payroll.overhead.short')}</p>
             </th>
@@ -87,7 +90,7 @@ export function DepartmentsTable({ data }: { data: PayrollByDepartment }) {
         </tbody>
         <tfoot className="border-t-2 font-semibold">
           <tr>
-            <th scope="row" className={`${td} ${sticky} text-left`}>
+            <th scope="row" className={`${td} ${sticky} bg-card text-left`}>
               {t('payroll.total.companyAll')}
             </th>
             <td className={`${td} tabular-nums`}>{formatVnd(totals.chargeVnd)}</td>
@@ -118,8 +121,11 @@ function DepartmentRow({ row }: { row: PayrollDepartmentRow }) {
   const saved = hoursSaved(row.estimatedMinutes);
   const budget = departmentTone(row);
   return (
-    <tr className="border-t transition-colors hover:bg-muted/30">
-      <th scope="row" className={`${td} ${sticky} text-left font-normal`}>
+    <tr className="group border-t transition-colors hover:bg-muted/30">
+      <th
+        scope="row"
+        className={`${td} ${sticky} bg-card text-left font-normal transition-colors group-hover:bg-[color-mix(in_oklch,var(--muted)_30%,var(--card))]`}
+      >
         <span className="block font-semibold">
           <bdi>{row.departmentName}</bdi>
         </span>
@@ -157,7 +163,7 @@ function DepartmentRow({ row }: { row: PayrollDepartmentRow }) {
       <td className={`${td} text-right tabular-nums`}>
         {formatCount(row.succeeded)}
         {row.failedOrStopped > 0 ? (
-          <p className={`${sub} text-destructive-ink`}>
+          <p className={`${sub} whitespace-nowrap text-destructive-ink`}>
             {tf('payroll.row.failed', { count: formatCount(row.failedOrStopped) })}
           </p>
         ) : null}
