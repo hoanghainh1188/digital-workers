@@ -15,6 +15,17 @@ Script của kỹ năng SHALL chỉ chạy trong sandbox code execution của nh
 - **WHEN** chạy bộ test kiểm tra import và kiểm tra địa chỉ gọi ra ngoài
 - **THEN** chỉ `packages/llm` gọi tới Skills API, Files API hay code execution của nhà cung cấp
 
+### Requirement: Bản kỹ năng tải lên nhà cung cấp
+Mỗi lần chạy SHALL tải lên một bản riêng của kỹ năng, đặt tên duy nhất theo lần chạy, để các công ty và các lần chạy song song không đụng nhau. Hệ thống MAY viết lại `name` và `description` trong frontmatter của bản tải lên cho đúng luật của nhà cung cấp; script và mọi file khác MUST giữ nguyên từng byte như version đã duyệt.
+
+#### Scenario: Hai lần chạy cùng lúc
+- **WHEN** hai công ty cùng chạy kỹ năng tên `bao-gia` cùng lúc
+- **THEN** hai bản tải lên có tên khác nhau, và mỗi lần chạy chỉ dùng bản của mình
+
+#### Scenario: Tên trùng từ dành riêng
+- **WHEN** version có `name: claude-bao-gia` và mô tả có thẻ `<b>`
+- **THEN** lần chạy vẫn tải lên được, còn `scripts/` của bản tải lên giống hệt version đã duyệt
+
 ### Requirement: Dữ liệu ở nhà cung cấp bị xoá sau lần chạy
 Sau mỗi lần chạy, dù kết quả là gì, hệ thống SHALL xoá ở phía nhà cung cấp: kỹ năng đã tải lên, file đầu vào và file kết quả đã tải về. Xoá lỗi MUST được thử lại về sau, và không được làm hỏng kết quả của lần chạy.
 
@@ -112,11 +123,15 @@ Với worker Chính thức, sandbox SHALL chỉ nhận: file của version kỹ 
 - **THEN** tham số bị từ chối vì tool chỉ nhận tên và nội dung file, không có gì được đọc từ connector và không có lần chạy nào
 
 ### Requirement: Worker Thử việc chỉ chạy với dữ liệu mẫu
-Với worker Thử việc, `run_skill_script` SHALL chỉ chạy với file nằm sẵn trong gói kỹ năng (dữ liệu mẫu đã được duyệt cùng kỹ năng). Lời gọi kèm file do mô hình viết MUST bị từ chối và không có lần chạy nào.
+Với worker Thử việc, `run_skill_script` SHALL chỉ chạy với file nằm sẵn trong gói kỹ năng (dữ liệu mẫu đã được duyệt cùng kỹ năng), với câu lệnh cố định của hệ thống. Lời gọi kèm file do mô hình viết hoặc kèm yêu cầu viết tự do (`request`) MUST bị từ chối và không có lần chạy nào.
 
 #### Scenario: Thử việc gửi dữ liệu khách
 - **WHEN** worker Thử việc gọi `run_skill_script` kèm file `khach.csv` do mô hình viết từ tin nhắn của khách
 - **THEN** không có lần chạy nào, và mô hình nhận lỗi "nhân viên số thử việc chỉ chạy script với dữ liệu mẫu của kỹ năng"
+
+#### Scenario: Thử việc gửi yêu cầu viết tự do
+- **WHEN** worker Thử việc gọi `run_skill_script` với file mẫu trong gói và `request` chép lại tin nhắn của khách
+- **THEN** không có lần chạy nào, không gì được gửi tới nhà cung cấp, và mô hình nhận lỗi "nhân viên số thử việc chỉ chạy script với dữ liệu mẫu của kỹ năng"
 
 #### Scenario: Thử việc dùng file mẫu
 - **WHEN** worker Thử việc gọi `run_skill_script` với `assets/don-mau.xlsx` có trong gói kỹ năng

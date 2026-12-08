@@ -40,9 +40,9 @@ Xem proposal.md (Why). Hiện trạng liên quan:
 `createSandbox(deps).run(request)` là cửa duy nhất. `request` gồm `companyId`, `workerId?`, `taskId?`, `reviewId?`, version kỹ năng (danh sách `{ path, bytes }`), `script`, file vào, `instruction`, `deadline` (Date) và `abortSignal`. Các bước:
 
 1. **Kiểm trước**: có giá sandbox hiện hành; có giá cho mô hình; số dư > 0; file vào ≤ 5 file / 10 MB (D4). Thiếu một điều thì dừng, chưa gửi gì đi.
-2. **Tải kỹ năng lên**: `POST /v1/skills`, multipart, đúng các file của version, đặt trong một thư mục `<name>/`. Không đổi file nào. Ghi `skill_id` + version vào `skill_runs.provider_refs`.
+2. **Tải kỹ năng lên**: `POST /v1/skills`, multipart, các file của version đặt trong thư mục `dw-<runId>/`. Workspace của platform dùng chung cho mọi công ty, nên tên tải lên (thư mục, `name`, `display_title`) **duy nhất theo `runId`**. Skills API có luật riêng cho frontmatter: `name` ≤ 64 ký tự `a-z0-9-`, không có từ dành riêng `anthropic` / `claude`, không thẻ XML; `description` ≤ 1.024 ký tự, không thẻ XML. Luật `skill-package` của mình chưa chặn từ dành riêng và thẻ XML, nên **chỉ bản tải lên** được viết lại frontmatter: `name = dw-<runId>`, `description` = mô tả gốc bỏ `<` / `>` (rỗng thì câu cố định). Thân `SKILL.md`, `scripts/` và mọi file khác giữ nguyên từng byte. Không chặn khi gửi duyệt: tên khách đặt không bao giờ tới nhà cung cấp. Ghi `skill_id` + version vào `skill_runs.provider_refs`.
 3. **Tải file vào lên** bằng `uploadFile({ api: anthropic.files() })` (AI SDK). Ghi `file_id` vào `provider_refs`.
-4. **Gọi Messages** qua AI SDK `generateText`: tool `code_execution` (bản mới nhất AI SDK hỗ trợ), `providerOptions.anthropic.container.skills = [{ type: 'custom', skillId, version }]`, các file vào dạng `containerUpload`. Prompt hệ thống cố định (tiếng Việt, trong file i18n) yêu cầu: chạy đúng `python <skill>/scripts/<script> <đường dẫn file vào…> <thư mục ra>`, không sửa script, không viết code khác ngoài việc chạy lệnh và liệt kê file ra. Yêu cầu của worker / người chạy thử vào tin người dùng, bọc `<data source="script_request">`. `maxOutputTokens` 2.048.
+4. **Gọi Messages** qua AI SDK `generateText`: tool `code_execution` (bản mới nhất AI SDK hỗ trợ), `providerOptions.anthropic.container.skills = [{ type: 'custom', skillId, version }]`, các file vào dạng `containerUpload`. Prompt hệ thống cố định (tiếng Việt, trong file i18n) yêu cầu: chạy đúng `python dw-<runId>/scripts/<script> <đường dẫn file vào…> <thư mục ra>`, không sửa script, không viết code khác ngoài việc chạy lệnh và liệt kê file ra. Yêu cầu của worker Chính thức / người chạy thử vào tin người dùng, bọc `<data source="script_request">`. Worker Thử việc không có `request`: tin người dùng là câu lệnh cố định (D5). `maxOutputTokens` 2.048.
    - Gặp `pause_turn` thì gọi tiếp, tối đa 4 lượt.
    - **Mỗi lượt xong ghi ngay `CostEntry` token** (dùng chung `recordUsage` với cổng), nên lượt nào đã xong đều được tính.
 5. **Tải file ra về**: lấy `file_id` từ các khối kết quả. Đọc metadata (cỡ) trước; tổng > 20 MB hoặc > 10 file thì không tải file nào (D4). Lưu vào `skill_run_files`.
@@ -65,13 +65,13 @@ Phần Skills API, tải file về và xoá thì gọi bằng `fetch` trong `pac
 - **Sandbox**: tính theo thời gian từ lúc tải lên tới lúc huỷ, làm tròn lên giây, rồi áp tối thiểu (D3). Nếu container chưa từng được tạo (huỷ trước bước 4) thì không tính sandbox.
 - Vẫn dọn ở nhà cung cấp (D1.7).
 - Trong `Task`: tool trả `{ ok: false, fatal: 'script_timeout' }`, vòng lặp kết thúc `Task` Lỗi với lý do `script_timeout` (FR-14-03), câu báo tiếng Việt trong file i18n.
-- Code execution của Anthropic có giới hạn thời gian riêng cho mỗi lần gọi tool (`execution_time_exceeded`). Lỗi này trả về như kết quả của script (`status = 'succeeded'`, log có lỗi), vì sandbox vẫn chạy xong trong hạn của mình.
+- Code execution của Anthropic có giới hạn thời gian riêng cho mỗi lần gọi tool (`execution_time_exceeded`). Lỗi này trả về như kết quả của script (`status = 'succeeded'`, log có lỗi), vì sandbox vẫn chạy xong trong hạn của mình; ghi thêm `error_code = 'execution_time_exceeded'` để 15b phân biệt với lần chạy sạch.
 
 ### D3. Giá sandbox và `CostEntry` loại sandbox
 
 Bảng `sandbox_prices` (toàn platform, không RLS công ty, quyền như `model_prices`): `provider`, `micro_usd_per_hour`, `min_seconds`, `effective_from`. Migration gieo một dòng Anthropic: 50.000 micro-USD / giờ, tối thiểu 300 giây. Platform admin sửa bằng SQL / route platform ở change sau (nêu trong 15b).
 
-`cost_entries` thêm `kind` (`'model' | 'sandbox'`, mặc định `'model'`), `sandbox_price_id` (null được), `sandbox_seconds` (null được). `price_id` nới thành null được. CHECK: `kind = 'model'` thì `price_id NOT NULL`; `kind = 'sandbox'` thì `sandbox_price_id` và `sandbox_seconds NOT NULL`, các cột token = 0. Cách này chỉ thêm, nên bản đang chạy (luôn ghi `price_id`) vẫn chạy được trên schema mới (`deploy.sh --rollback`).
+`cost_entries` thêm `kind` (`'model' | 'sandbox'`, mặc định `'model'`), `sandbox_price_id` (null được), `sandbox_seconds` (null được). `price_id` nới thành null được. Dòng sandbox ghi `provider = 'anthropic'`, `model = 'code_execution'` (hai cột này đang NOT NULL, giữ nguyên). CHECK: `kind = 'model'` thì `price_id NOT NULL`; `kind = 'sandbox'` thì `sandbox_price_id` và `sandbox_seconds NOT NULL`, các cột token = 0. Cách này chỉ thêm, nên bản đang chạy (luôn ghi `price_id`) vẫn chạy được trên schema mới (`deploy.sh --rollback`).
 
 `packages/billing` thêm `recordSandboxUsage({ companyId, workerId, taskId, price, seconds, at })`:
 - `giây tính = max(seconds, min_seconds)`;
@@ -110,7 +110,7 @@ Khai báo trong `skill-tools.ts`, dựng theo luật `skill-scripts`:
   ```ts
   { name: string,
     script: string,                      // "scripts/x.py"
-    request?: string,                    // ≤ 2.000 ký tự
+    request?: string,                    // ≤ 2.000 ký tự; chỉ Chính thức
     packageInputs?: string[],            // đường dẫn file trong gói
     inputs?: { filename: string, content: string }[] }   // chỉ Chính thức; văn bản UTF-8
   ```
@@ -119,12 +119,12 @@ Khai báo trong `skill-tools.ts`, dựng theo luật `skill-scripts`:
 - **Kiểm trong code**, theo thứ tự:
   1. kỹ năng có trong danh sách hiệu lực;
   2. script có trong version;
-  3. luật trạng thái (Thử việc có `inputs` → lỗi; Chính thức mà version chưa `script_reviewed_at` → lỗi);
+  3. luật trạng thái (Thử việc có `inputs` hoặc `request` → lỗi; Chính thức mà version chưa `script_reviewed_at` → lỗi);
   4. số lần chạy trong `Task` < 3;
   5. giới hạn dung lượng.
 
   Vi phạm thì trả lỗi cho mô hình (không dừng `Task`), câu tiếng Việt cố định. Riêng quá thời gian và hết credit thì dừng `Task` (D2, spec).
-- **`packageInputs`**: worker Thử việc chỉ dùng được đường dẫn này. Mọi file của gói đã nằm trong skill được tải lên; `packageInputs` chỉ cho biết file nào truyền làm đối số. Vì vậy "dữ liệu mẫu" = file đi kèm của version đã duyệt (FR-14-04; #292).
+- **`packageInputs`**: worker Thử việc chỉ dùng được đường dẫn này. Mọi file của gói đã nằm trong skill được tải lên; `packageInputs` chỉ cho biết file nào truyền làm đối số. Vì vậy "dữ liệu mẫu" = file đi kèm của version đã duyệt (FR-14-04; #292). Thử việc cũng không có `request`: nếu có, mô hình có thể chép tin của khách vào đó, rồi mô hình trong sandbox ghi lại thành file cho script (lách FR-14-04, mà version cho Thử việc chưa qua kiểm duyệt script). Tin người dùng của lần chạy Thử việc là câu cố định trong file i18n: "Chạy script với các file mẫu đã chọn."
 - **`inputs` của Chính thức**: là văn bản do mô hình viết. Mô hình chỉ có trong ngữ cảnh những gì worker được đọc (tool connector đã kiểm `WorkerGrant`, tin của người giao việc), nên điều kiện "chỉ dữ liệu worker có quyền đọc" (FR-14-02) được giữ: tool không có đường nào để đọc thêm dữ liệu.
   - Đã cân nhắc: cho tham chiếu kết quả tool trước (`fromToolCall`). Bỏ trong MVP: phức tạp hơn mà không chặn thêm được gì.
 - **Visibility**: `run_skill_script` là `private` (như `read_skill_file`), nên trong nhóm thì kết quả đi theo luật gửi riêng (#160).
@@ -237,6 +237,7 @@ Phần giao đang Tạm khoá từ trước giữ nguyên, muốn dùng lại th
 - **[Tính tiền lệch so với hoá đơn nhà cung cấp]** (giờ miễn phí, cách làm tròn) → luôn tính tối thiểu 5 phút theo bảng giá công bố. Sai lệch có lợi cho platform; nêu trong PR (#290).
 - **[Script chạy lâu làm `Task` vượt 180 giây]** → hạn của lần chạy lấy theo thời gian còn lại của `Task` (D2).
 - **[File lớn trong PostgreSQL]** → tối đa 30 MB / lần chạy, 3 lần / `Task`, dọn sau 90 ngày. Theo dõi cỡ DB ở staging; chuyển sang object storage khi có (#029).
+- **[Huỷ chỉ cắt HTTP]** → `AbortController` dừng lệnh gọi của mình, nhưng container phía Anthropic có thể vẫn chạy và tính giờ tới khi lệnh trong đó xong. Tiền sandbox của mình tính tới lúc huỷ (tối thiểu 5 phút), nên phần chạy thêm (tối đa thêm giới hạn của một lần gọi tool) là chi phí của platform. Bước staging (7.2) đối chiếu giờ container trên trang usage của Anthropic với `sandbox_seconds` của lần chạy bị huỷ; lệch nhiều thì tính tiền theo hạn của tool thay vì lúc huỷ.
 - **[Version có script đã duyệt trước change 15]** → coi như chưa kiểm duyệt script: worker Chính thức không chạy được cho tới khi có `Review` giao (hoặc version mới) có đủ điều kiện script. Không có migration nào tự đánh dấu đã kiểm duyệt.
 
 ## Migration Plan
