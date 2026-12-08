@@ -3,6 +3,7 @@ import {
   createRecordingApprovalQueue,
   createRecordingChannelQueue,
   createRecordingQueue,
+  createRecordingSkillBuilderQueue,
 } from '@dw/db/queue';
 import { startTestPostgres, type TestPostgres } from '@dw/db/testing';
 import { createMemoryMailer, type SentEmail } from '@dw/mail';
@@ -66,9 +67,11 @@ export function makeApp(
 ): TestApp & {
   readonly queue: ReturnType<typeof createRecordingQueue>;
   readonly channelQueue: ReturnType<typeof createRecordingChannelQueue>;
+  readonly skillBuilderQueue: ReturnType<typeof createRecordingSkillBuilderQueue>;
 } {
   const queue = createRecordingQueue();
   const channelQueue = createRecordingChannelQueue();
+  const skillBuilderQueue = createRecordingSkillBuilderQueue();
   const capture = captureLogger();
   const { mailer, sent } = createMemoryMailer();
   const platform = createPlatform({
@@ -82,6 +85,7 @@ export function makeApp(
     chatQueue: queue,
     channelQueue,
     approvalQueue: createRecordingApprovalQueue(),
+    skillBuilderQueue,
     ...overrides,
   });
   const app = buildApp({
@@ -90,7 +94,7 @@ export function makeApp(
     checkDatabase: async () => true,
     platform,
   });
-  return { app, platform, sent, logs: capture.text, queue, channelQueue };
+  return { app, platform, sent, logs: capture.text, queue, channelQueue, skillBuilderQueue };
 }
 
 /** "name=value; name2=value2" from a response's Set-Cookie headers. */

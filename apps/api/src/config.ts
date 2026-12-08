@@ -55,6 +55,7 @@ export const apiConfigSchema = z
     ZALO_API_BASE: envFields.zaloApiBase,
     /** Lists the test action in approval rules (change add-approval-inbox D1). Staging only. */
     DEMO_ACTIONS: envFields.demoActions,
+    ...envFields.skillBuilderLimits,
   })
   .superRefine((config, ctx) => {
     demoActionsGuard(config, ctx);

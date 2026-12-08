@@ -45,3 +45,27 @@ describe('api config: chat channels', () => {
     );
   });
 });
+
+describe('api config: skill builder caps (add-skill-builder-vi 5.3)', () => {
+  it('defaults to 20.000đ per session, 10 trial runs, 100.000đ per member a day', () => {
+    const config = apiConfigSchema.parse(base);
+    expect(config.SKILL_BUILDER_MAX_VND).toBe(20_000);
+    expect(config.SKILL_BUILDER_MAX_TRIALS).toBe(10);
+    expect(config.SKILL_BUILDER_MAX_VND_PER_DAY).toBe(100_000);
+  });
+
+  it('names every wrong cap in one result', () => {
+    const result = apiConfigSchema.safeParse({
+      ...base,
+      SKILL_BUILDER_MAX_VND: '1e4',
+      SKILL_BUILDER_MAX_TRIALS: '0',
+      SKILL_BUILDER_MAX_VND_PER_DAY: 'nhiều',
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path[0]).sort()).toEqual([
+      'SKILL_BUILDER_MAX_TRIALS',
+      'SKILL_BUILDER_MAX_VND',
+      'SKILL_BUILDER_MAX_VND_PER_DAY',
+    ]);
+  });
+});

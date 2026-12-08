@@ -5,6 +5,7 @@ import {
   customType,
   foreignKey,
   index,
+  jsonb,
   pgEnum,
   pgTable,
   pgView,
@@ -190,9 +191,20 @@ export const auditEvents = pgTable(
     targetId: text('target_id'),
     // Names of changed fields only, never values (spec audit-log).
     fields: text('fields').array(),
+    /**
+     * Non-sensitive figures only: amounts, counts and codes (change add-skill-builder-vi D9,
+     * D9b), never content, secrets or personal values (spec audit-log).
+     */
+    details: jsonb('details').$type<Readonly<Record<string, number | string>>>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('audit_events_company_created_idx').on(table.companyId, table.createdAt)],
+  (table) => [
+    index('audit_events_company_created_idx').on(table.companyId, table.createdAt),
+    check(
+      'audit_events_details_object',
+      sql`${table.details} IS NULL OR jsonb_typeof(${table.details}) = 'object'`,
+    ),
+  ],
 );
 
 /** members JOIN auth.users, `security_invoker` so the members RLS policy still filters. */

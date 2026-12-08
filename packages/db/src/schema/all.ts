@@ -9,6 +9,7 @@ export * from './connectors.ts';
 export * from './payroll.ts';
 export * from './reviews.ts';
 export * from './schedules.ts';
+export * from './skill-builder.ts';
 export * from './skills.ts';
 export * from './tasks.ts';
 export * from './tenancy.ts';

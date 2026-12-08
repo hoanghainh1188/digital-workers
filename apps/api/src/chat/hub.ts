@@ -1,4 +1,4 @@
-import type { ChatEvent, ChatMessageWithTask } from '@dw/db';
+import type { ChatEvent, ChatMessageWithTask, SkillBuilderEvent } from '@dw/db';
 import { type NoticeKindView, noticeKindOf } from './notice-kind.ts';
 
 /** What the server pushes to a subscribed socket (design D3). */
@@ -6,6 +6,12 @@ export type ServerFrame =
   | { readonly type: 'subscribed'; readonly conversationId: string }
   | { readonly type: 'message'; readonly conversationId: string; readonly message: MessageView }
   | { readonly type: 'typing'; readonly conversationId: string }
+  /** A skill builder turn or trial finished (change add-skill-builder-vi D4): reload the session. */
+  | {
+      readonly type: 'builder';
+      readonly sessionId: string;
+      readonly kind: SkillBuilderEvent['kind'];
+    }
   | { readonly type: 'error'; readonly code: string };
 
 export interface MessageView {
@@ -70,6 +76,8 @@ export function createChatHub(deps: {
   readonly onError: (error: unknown) => void;
 }) {
   const byConversation = new Map<string, Set<Subscriber>>();
+  // Skill builder sessions: added only for the session's own member (routes/chat-ws.ts).
+  const bySession = new Map<string, Set<Subscriber>>();
   // One chain per conversation: frames go out in NOTIFY order (= commit order).
   const chains = new Map<string, Promise<void>>();
 
@@ -79,10 +87,24 @@ export function createChatHub(deps: {
       set.add(subscriber);
       byConversation.set(conversationId, set);
     },
+    addBuilder(sessionId: string, subscriber: Subscriber): void {
+      const set = bySession.get(sessionId) ?? new Set<Subscriber>();
+      set.add(subscriber);
+      bySession.set(sessionId, set);
+    },
     removeAll(subscriber: Subscriber): void {
-      for (const [conversationId, set] of byConversation) {
-        set.delete(subscriber);
-        if (set.size === 0) byConversation.delete(conversationId);
+      for (const map of [byConversation, bySession]) {
+        for (const [key, set] of map) {
+          set.delete(subscriber);
+          if (set.size === 0) map.delete(key);
+        }
+      }
+    },
+    /** A builder NOTIFY: tells the session's member, on every socket that follows it. */
+    dispatchBuilder(event: SkillBuilderEvent): void {
+      for (const sub of bySession.get(event.sessionId) ?? []) {
+        if (sub.companyId !== event.companyId || sub.memberId !== event.memberId) continue;
+        sub.send({ type: 'builder', sessionId: event.sessionId, kind: event.kind });
       }
     },
     subscribers(conversationId: string): number {

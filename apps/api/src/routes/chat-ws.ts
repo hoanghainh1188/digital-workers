@@ -1,5 +1,5 @@
 import { readIntake } from '@dw/channels';
-import { conversationById, type Database, withCompany } from '@dw/db';
+import { conversationById, type Database, readSession, withCompany } from '@dw/db';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { ChatHub, ServerFrame, Subscriber } from '../chat/hub.ts';
@@ -16,6 +16,9 @@ export type ChatSocketDeps = {
   /** Session / lock re-check (design D7). */
   readonly recheckMs?: number;
 };
+
+/** Subscription to a skill builder session: `builder:<sessionId>`. */
+const BUILDER_PREFIX = 'builder:';
 
 const clientFrame = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('subscribe'), conversationId: z.string().max(100) }),
@@ -101,7 +104,10 @@ export function registerChatSocket(app: FastifyInstance, deps: ChatSocketDeps): 
         if (!parsed) return send({ type: 'error', code: 'BAD_FRAME' });
         if (parsed.type === 'ping') return;
         const conversationId = parsed.conversationId;
-        void subscribe(conversationId).catch(() => send({ type: 'error', code: 'INTERNAL_ERROR' }));
+        const subscribing = conversationId.startsWith(BUILDER_PREFIX)
+          ? subscribeBuilder(conversationId.slice(BUILDER_PREFIX.length))
+          : subscribe(conversationId);
+        void subscribing.catch(() => send({ type: 'error', code: 'INTERNAL_ERROR' }));
       });
 
       /** Same rule as the REST API: own conversation, and still allowed to chat (D7). */
@@ -120,6 +126,18 @@ export function registerChatSocket(app: FastifyInstance, deps: ChatSocketDeps): 
         if (!ok) return send({ type: 'error', code: 'NOT_FOUND' });
         deps.hub.add(conversationId, subscriber);
         send({ type: 'subscribed', conversationId });
+      }
+
+      /** `builder:<sessionId>`: only the session's own member (change add-skill-builder-vi D4). */
+      async function subscribeBuilder(sessionId: string): Promise<void> {
+        const ok = z.uuid().safeParse(sessionId).success
+          ? await withCompany(deps.database, member.companyId, async (tx) =>
+              Boolean(await readSession(tx, sessionId, member.memberId)),
+            )
+          : false;
+        if (!ok) return send({ type: 'error', code: 'NOT_FOUND' });
+        deps.hub.addBuilder(sessionId, subscriber);
+        send({ type: 'subscribed', conversationId: `${BUILDER_PREFIX}${sessionId}` });
       }
 
       socket.on('close', () => {

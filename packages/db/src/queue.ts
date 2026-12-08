@@ -33,6 +33,10 @@ export const QUEUE_NAMES = {
   reviewNotify: 'review.notify',
   /** At :00 and :30: morning reports that are due (change add-payroll-and-morning-report D5). */
   morningReportTick: 'morning-report.tick',
+  /** One assistant turn or one trial of a skill builder session (change add-skill-builder-vi D4). */
+  skillBuilder: 'skill-builder.work',
+  /** Every 10 minutes: ends idle sessions, cleans old usage (D3, D9b). */
+  skillBuilderSweep: 'skill-builder.sweep',
 } as const;
 
 /**
@@ -119,6 +123,34 @@ export const maintenanceJobSchema = z.discriminatedUnion('kind', [
 ]);
 export type MaintenanceJob = z.infer<typeof maintenanceJobSchema>;
 
+/**
+ * Skill builder jobs (change add-skill-builder-vi D4): ids and the reservation token only,
+ * never the story, answers or draft. The job claims its session with `token` before calling
+ * the model; a replaced or already claimed token does nothing.
+ */
+export const SKILL_BUILDER_TURN_KINDS = ['start', 'answer', 'write_now', 'test_data'] as const;
+export const skillBuilderJobSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('turn'),
+    companyId: uuid,
+    sessionId: uuid,
+    token: uuid,
+    turn: z.enum(SKILL_BUILDER_TURN_KINDS),
+  }),
+  z.strictObject({
+    kind: z.literal('trial'),
+    companyId: uuid,
+    sessionId: uuid,
+    token: uuid,
+    testDataId: z.string().min(1).max(64),
+  }),
+]);
+export type SkillBuilderJob = z.infer<typeof skillBuilderJobSchema>;
+
+export interface SkillBuilderQueue {
+  readonly send: (job: SkillBuilderJob, options?: SendOptions) => Promise<void>;
+}
+
 export interface ScheduleQueue {
   readonly notify: (job: ScheduleNotifyJob, options?: SendOptions) => Promise<void>;
 }
@@ -157,6 +189,7 @@ export interface QueueHandle {
   readonly approvals: ApprovalQueue;
   readonly schedules: ScheduleQueue;
   readonly grants: GrantQueue;
+  readonly skillBuilder: SkillBuilderQueue;
   /** Stops fetching, waits up to `timeoutMs` for running handlers (design D9). */
   readonly stop: (timeoutMs: number) => Promise<void>;
 }
@@ -222,6 +255,9 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
   await ensureQueue(boss, QUEUE_NAMES.reviewNotify, { retryLimit: 0 });
   // No retry: each report is claimed once per day; a missed tick is caught by the next one.
   await ensureQueue(boss, QUEUE_NAMES.morningReportTick, { retryLimit: 0 });
+  // No retry: a turn is paid for once; the user sends the command again (D4).
+  await ensureQueue(boss, QUEUE_NAMES.skillBuilder, { retryLimit: 0, expireInSeconds: 600 });
+  await ensureQueue(boss, QUEUE_NAMES.skillBuilderSweep, { retryLimit: 0 });
 
   const queue: TaskQueue = {
     sendStart: async (job, afterMs, sendOptions) => {
@@ -271,6 +307,15 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
       );
     },
   };
+  const skillBuilder: SkillBuilderQueue = {
+    send: async (job, sendOptions) => {
+      await boss.send(
+        QUEUE_NAMES.skillBuilder,
+        skillBuilderJobSchema.parse(job),
+        dbOption(sendOptions),
+      );
+    },
+  };
   return Object.freeze({
     boss,
     queue,
@@ -278,6 +323,7 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
     approvals,
     schedules,
     grants,
+    skillBuilder,
     stop: (timeoutMs: number) => boss.stop({ graceful: true, timeout: timeoutMs }),
   });
 }
@@ -342,6 +388,19 @@ export function createRecordingApprovalQueue(): ApprovalQueue & { readonly jobs:
   };
 }
 
+/** A skill builder queue that records jobs, for tests that do not run pg-boss. */
+export function createRecordingSkillBuilderQueue(): SkillBuilderQueue & {
+  readonly jobs: SkillBuilderJob[];
+} {
+  const jobs: SkillBuilderJob[] = [];
+  return {
+    jobs,
+    send: async (job) => {
+      jobs.push(skillBuilderJobSchema.parse(job));
+    },
+  };
+}
+
 /** A schedule queue that records jobs, for tests that do not run pg-boss. */
 export function createRecordingScheduleQueue(): ScheduleQueue & {
   readonly jobs: ScheduleNotifyJob[];
@@ -394,6 +453,7 @@ export function startQueueInBackground(options: QueueOptions & { readonly retryM
   readonly queue: TaskQueue;
   readonly channels: ChannelQueue;
   readonly approvals: ApprovalQueue;
+  readonly skillBuilder: SkillBuilderQueue;
   readonly stop: (timeoutMs: number) => Promise<void>;
 } {
   let handle: QueueHandle | null = null;
@@ -429,6 +489,9 @@ export function startQueueInBackground(options: QueueOptions & { readonly retryM
     },
     approvals: {
       send: (job, sendOptions) => started().approvals.send(job, sendOptions),
+    },
+    skillBuilder: {
+      send: (job, sendOptions) => started().skillBuilder.send(job, sendOptions),
     },
     stop: async (timeoutMs) => {
       stopped = true;

@@ -131,6 +131,7 @@ export async function auditSkill(
   action: string,
   target: { readonly type: 'skill' | 'skill_version'; readonly id: string },
   fields?: readonly string[],
+  details?: Readonly<Record<string, number | string>>,
 ): Promise<void> {
   await recordAudit(tx, {
     actorMemberId,
@@ -138,5 +139,6 @@ export async function auditSkill(
     targetType: target.type,
     targetId: target.id,
     fields: fields ?? null,
+    ...(details ? { details } : {}),
   });
 }

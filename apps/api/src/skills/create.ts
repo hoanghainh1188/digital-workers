@@ -75,7 +75,11 @@ export async function checkNewPackage(
   return { ...checked, ok: checked.ok && !taken, checks: [...checked.checks, nameCheck] };
 }
 
-export type CreateSource = 'skill.created' | 'skill.created_from_template' | 'skill.imported';
+export type CreateSource =
+  | 'skill.created'
+  | 'skill.created_from_template'
+  | 'skill.imported'
+  | 'skill.created_from_builder';
 
 export type CreatedSkill = { readonly id: string; readonly name: string; readonly number: 1 };
 
@@ -89,6 +93,8 @@ export async function createSkill(
   actor: { readonly memberId: string },
   files: readonly PackageFile[],
   source: CreateSource,
+  /** Figures of the source event, e.g. the builder's trials and spend (change 14 D9). */
+  details?: Readonly<Record<string, number | string>>,
 ): Promise<Outcome<CreatedSkill>> {
   const checked = await checkNewPackage(tx, files);
   const name = checked.skill?.frontmatter?.name;
@@ -121,7 +127,7 @@ export async function createSkill(
     .returning({ id: skillVersions.id });
   if (!version) throw new Error('version insert returned nothing');
   for (const file of checked.files) await addFile(tx, version.id, file);
-  await auditSkill(tx, actor.memberId, source, { type: 'skill', id: skill.id });
+  await auditSkill(tx, actor.memberId, source, { type: 'skill', id: skill.id }, undefined, details);
   await auditSkill(tx, actor.memberId, 'skill.version_created', {
     type: 'skill_version',
     id: version.id,

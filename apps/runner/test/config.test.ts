@@ -53,6 +53,34 @@ describe('runner startup configuration', () => {
     }
   });
 
+  it('skill builder caps default to 20.000đ, 10 runs, 100.000đ a day (add-skill-builder-vi 5.3)', () => {
+    const config = loadConfig(runnerConfigSchema, validEnv);
+    expect(config.SKILL_BUILDER_MAX_VND).toBe(20_000);
+    expect(config.SKILL_BUILDER_MAX_TRIALS).toBe(10);
+    expect(config.SKILL_BUILDER_MAX_VND_PER_DAY).toBe(100_000);
+  });
+
+  it('reports wrong skill builder caps together with the other bad variables, once each', async () => {
+    const result = await runNode(entry, {
+      ...validEnv,
+      LOG_LEVEL: 'shout',
+      SKILL_BUILDER_MAX_VND: '20.000',
+      SKILL_BUILDER_MAX_TRIALS: '0',
+      SKILL_BUILDER_MAX_VND_PER_DAY: '-5',
+    });
+    expect(result.code).not.toBe(0);
+    for (const name of [
+      'LOG_LEVEL',
+      'SKILL_BUILDER_MAX_VND',
+      'SKILL_BUILDER_MAX_TRIALS',
+      'SKILL_BUILDER_MAX_VND_PER_DAY',
+    ]) {
+      expect(result.stderr.match(new RegExp(`${name}: invalid`, 'g'))).toHaveLength(1);
+    }
+    expect(result.stderr).not.toContain('20.000');
+    expect(result.stdout).not.toContain('started');
+  });
+
   it('keeps DEMO_ACTIONS off by default and refuses it in production (add-approval-inbox 1.3)', async () => {
     expect(loadConfig(runnerConfigSchema, validEnv).DEMO_ACTIONS).toBe(false);
     expect(loadConfig(runnerConfigSchema, { ...validEnv, DEMO_ACTIONS: '1' }).DEMO_ACTIONS).toBe(

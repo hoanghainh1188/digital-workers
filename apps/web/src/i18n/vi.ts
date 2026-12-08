@@ -6,6 +6,7 @@ import { payrollVi } from './payroll.vi.ts';
 import { platformVi } from './platform.vi.ts';
 import { reviewsVi } from './reviews.vi.ts';
 import { schedulesVi } from './schedules.vi.ts';
+import { skillBuilderVi } from './skill-builder.vi.ts';
 import { skillsVi } from './skills.vi.ts';
 import { workersVi } from './workers.vi.ts';
 
@@ -362,6 +363,7 @@ export const vi = {
   'form.invalid': 'Giá trị chưa hợp lệ.',
   ...workersVi,
   ...skillsVi,
+  ...skillBuilderVi,
   ...creditVi,
   ...platformVi,
   ...chatVi,

@@ -47,6 +47,8 @@ export type GenerateRequest = {
   readonly messages: ModelMessage[];
   readonly system?: string;
   readonly tools?: ToolSet;
+  /** Forces one tool (the skill builder's `reply`, change add-skill-builder-vi D1). */
+  readonly toolChoice?: { readonly toolName: string };
   readonly maxOutputTokens: number;
   readonly abortSignal?: AbortSignal;
 };
@@ -94,6 +96,9 @@ export function createGateway(deps: GatewayDeps): Gateway {
           messages: request.messages,
           ...(request.system ? { system: request.system } : {}),
           ...(request.tools ? { tools: request.tools } : {}),
+          ...(request.toolChoice
+            ? { toolChoice: { type: 'tool' as const, toolName: request.toolChoice.toolName } }
+            : {}),
           maxOutputTokens: request.maxOutputTokens,
           maxRetries: deps.maxRetries ?? 2,
           ...(request.abortSignal ? { abortSignal: request.abortSignal } : {}),

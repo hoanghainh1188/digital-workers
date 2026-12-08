@@ -1,4 +1,9 @@
-import { CHAT_EVENTS_CHANNEL, type ChatEvent } from '@dw/db';
+import {
+  CHAT_EVENTS_CHANNEL,
+  type ChatEvent,
+  SKILL_BUILDER_EVENTS_CHANNEL,
+  type SkillBuilderEvent,
+} from '@dw/db';
 import pg from 'pg';
 import { z } from 'zod';
 
@@ -8,6 +13,24 @@ const eventSchema = z.strictObject({
   event: z.enum(['message', 'typing']),
   messageId: z.uuid().optional(),
 });
+
+/** Skill builder results (change add-skill-builder-vi D4): ids and the job kind only. */
+const builderEventSchema = z.strictObject({
+  companyId: z.uuid(),
+  sessionId: z.uuid(),
+  memberId: z.uuid(),
+  kind: z.enum(['turn', 'trial']),
+});
+
+const parse = <T>(schema: z.ZodType<T>, payload: string): T | null => {
+  try {
+    const parsed = schema.safeParse(JSON.parse(payload));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    // Not JSON: not ours.
+    return null;
+  }
+};
 
 export interface ChatListenerLogger {
   readonly warn: (details: object, message: string) => void;
@@ -21,12 +44,14 @@ export interface ChatListener {
 }
 
 /**
- * One dedicated connection that LISTENs on `chat_events` (design D3), reconnecting with
+ * One dedicated connection that LISTENs on `chat_events` (design D3) and, on the same
+ * connection, `skill_builder_events` (change add-skill-builder-vi D4), reconnecting with
  * backoff (1 s → 30 s). Payloads are ids only; anything else is ignored.
  */
 export function startChatListener(options: {
   readonly connectionString: string;
   readonly onEvent: (event: ChatEvent) => void;
+  readonly onBuilderEvent?: (event: SkillBuilderEvent) => void;
   readonly logger: ChatListenerLogger;
   readonly unhealthyAfterMs?: number;
   readonly now?: () => number;
@@ -69,17 +94,19 @@ export function startChatListener(options: {
       if (client === next) lost();
     });
     next.on('notification', (message) => {
-      if (message.channel !== CHAT_EVENTS_CHANNEL || !message.payload) return;
-      try {
-        const parsed = eventSchema.safeParse(JSON.parse(message.payload));
-        if (parsed.success) options.onEvent(parsed.data);
-      } catch {
-        // Not JSON: not ours.
+      if (!message.payload) return;
+      if (message.channel === CHAT_EVENTS_CHANNEL) {
+        const event = parse(eventSchema, message.payload);
+        if (event) options.onEvent(event);
+      } else if (message.channel === SKILL_BUILDER_EVENTS_CHANNEL) {
+        const event = parse(builderEventSchema, message.payload);
+        if (event) options.onBuilderEvent?.(event);
       }
     });
     try {
       await next.connect();
       await next.query(`LISTEN ${CHAT_EVENTS_CHANNEL}`);
+      await next.query(`LISTEN ${SKILL_BUILDER_EVENTS_CHANNEL}`);
       if (closed) {
         await next.end();
         return;
