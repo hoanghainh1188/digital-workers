@@ -36,6 +36,8 @@ export interface PayrollWorkerRow extends WorkCounts {
   readonly workerId: string;
   readonly name: string;
   readonly status: WorkerStatusValue;
+  /** Avatar palette index, as on the worker profile (change add-payroll-ui D7). */
+  readonly avatarColor: number;
   readonly departmentId: string;
   readonly departmentName: string;
   readonly chargeMicroVnd: string;
@@ -68,6 +70,10 @@ export interface Payroll {
 export interface PayrollDepartmentRow extends WorkCounts {
   readonly departmentId: string;
   readonly departmentName: string;
+  /** The department's Manager now, as GET /api/departments shows it (add-payroll-ui D7). */
+  readonly head: { readonly id: string; readonly name: string } | null;
+  /** Workers of the department with a payroll row this month. */
+  readonly workerCount: number;
   readonly chargeMicroVnd: string;
   readonly chargeVnd: number;
   /** Share of the company total in ‰ (rounded down); null when the total is 0. */
@@ -183,6 +189,7 @@ interface WorkerInfo {
   readonly id: string;
   readonly name: string;
   readonly status: WorkerStatusValue;
+  readonly avatar_color: number;
   readonly department_id: string;
   readonly department_name: string;
   readonly monthly_budget_vnd: string;
@@ -198,7 +205,7 @@ async function workersOf(
   const ids = withActivity.length > 0 ? withActivity : ['00000000-0000-0000-0000-000000000000'];
   return rowsOf<WorkerInfo>(
     tx,
-    sql`select w.id, w.name, w.status, w.department_id, d.name as department_name,
+    sql`select w.id, w.name, w.status, w.avatar_color, w.department_id, d.name as department_name,
                w.monthly_budget_vnd,
                exists (select 1 from work_time_estimates e
                         where e.company_id = w.company_id and e.worker_id = w.id) as has_estimate
@@ -267,6 +274,7 @@ export async function payroll(
       workerId: info.id,
       name: info.name,
       status: info.status,
+      avatarColor: Number(info.avatar_color),
       departmentId: info.department_id,
       departmentName: info.department_name,
       chargeMicroVnd: micro.toString(),
@@ -303,6 +311,32 @@ export async function payroll(
   };
 }
 
+interface HeadRow {
+  readonly id: string;
+  readonly name: string;
+  readonly department_id: string;
+}
+
+/** The Manager of each department (one per department, members_department_manager_uq). */
+async function departmentHeads(
+  tx: CompanyTx,
+  departmentIds: readonly string[],
+): Promise<Map<string, { id: string; name: string }>> {
+  if (departmentIds.length === 0) return new Map();
+  const rows = await rowsOf<HeadRow>(
+    tx,
+    sql`select p.id, p.name, p.department_id
+          from member_profiles p
+         where p.company_id = app.current_company_id()
+           and p.role = 'manager'
+           and p.department_id in (${sql.join(
+             departmentIds.map((id) => sql`${id}::uuid`),
+             sql`, `,
+           )})`,
+  );
+  return new Map(rows.map((row) => [row.department_id, { id: row.id, name: row.name }]));
+}
+
 /** The company payroll grouped by the workers' current department (Owner / Admin only). */
 export async function payrollByDepartment(
   tx: CompanyTx,
@@ -314,12 +348,15 @@ export async function payrollByDepartment(
     groups.set(row.departmentId, [...(groups.get(row.departmentId) ?? []), row]);
   }
   const total = BigInt(whole.totals.chargeMicroVnd);
+  const heads = await departmentHeads(tx, [...groups.keys()]);
   const departments = [...groups.values()].map((rows): PayrollDepartmentRow => {
     const micro = rows.reduce((sum, row) => sum + BigInt(row.chargeMicroVnd), 0n);
     const first = rows[0] as PayrollWorkerRow;
     return {
       departmentId: first.departmentId,
       departmentName: first.departmentName,
+      head: heads.get(first.departmentId) ?? null,
+      workerCount: rows.length,
       ...rows.reduce<WorkCounts>(addWork, ZERO_WORK),
       chargeMicroVnd: micro.toString(),
       chargeVnd: floorMicroVnd(micro),

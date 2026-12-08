@@ -17,6 +17,7 @@ import {
   workers,
 } from '../src/index.ts';
 import {
+  addMember,
   addModelPrice,
   addSkill,
   addWorker,
@@ -302,6 +303,42 @@ describe('payroll read model', () => {
     expect(whole.workers).toEqual([]);
     expect(whole.totals).toMatchObject({ chargeVnd: 0, succeeded: 0 });
     expect(whole.overhead?.chargeVnd).toBe(0);
+  });
+
+  it('department rows: avatar colour, head (Lan) and worker count; no head; B never leaks', async () => {
+    const a = await seedTenant(app, 'payroll-head-a');
+    const hr = await addDepartment(a, 'Nhân sự');
+    const b = await seedTenant(app, 'payroll-head-b');
+    const named = async (tenant: TenantFixture, name: string) => {
+      const memberId = await addMember(app, tenant, 'manager');
+      const [row] = await withCompany(app, tenant.companyId, (tx) =>
+        tx.execute(sql`select user_id from members where id = ${memberId}`),
+      ).then((result) => result.rows as { user_id: string }[]);
+      await app.pool.query('update auth.users set name = $1 where id = $2', [name, row?.user_id]);
+      return memberId;
+    };
+    const lan = await named(a, 'Lan');
+    await named(b, 'Lan');
+    const colored = await addWorker(app, a, { name: 'Huy' });
+    await withCompany(app, a.companyId, (tx) =>
+      tx.update(workers).set({ avatarColor: 3 }).where(sql`${workers.id} = ${colored}`),
+    );
+    await addWorker(app, a, { name: 'An' });
+    await addWorker(app, a, { name: 'Bình' });
+    await addWorker(app, hr, { name: 'Vy' });
+    await addWorker(app, b, { name: 'Của B' });
+
+    const rows = (await read(a, DEC)).workers;
+    expect(rows.find((row) => row.name === 'Huy')?.avatarColor).toBe(3);
+    expect(rows.find((row) => row.name === 'An')?.avatarColor).toBe(0);
+
+    const grouped = await withCompany(app, a.companyId, (tx) => payrollByDepartment(tx, DEC));
+    expect(
+      grouped.departments.map((row) => [row.departmentName, row.head, row.workerCount]),
+    ).toEqual([
+      ['Kinh doanh', { id: lan, name: 'Lan' }, 3],
+      ['Nhân sự', null, 1],
+    ]);
   });
 
   it('an empty month: no rows, totals 0', async () => {

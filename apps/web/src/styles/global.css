@@ -5,6 +5,7 @@
 @import "../components/approvals/approvals.css";
 @import "../components/reviews/reviews.css";
 @import "../components/schedules/schedules.css";
+@import "../components/payroll/payroll.css";
 
 @theme inline {
   --color-background: var(--background);
