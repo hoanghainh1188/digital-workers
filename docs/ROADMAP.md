@@ -45,7 +45,8 @@ last_updated: 2026-11-28
 | 12 | #13 | `add-channel-zalo-dm` | 6 | (dùng lại màn kết nối kênh) | ✅ |
 | 13 | #14 | `add-payroll-and-morning-report` | 4, 7 | — (API + job, 0.2 #261) | ✅ |
 | 13b | — | `add-payroll-ui` | 13, `payroll.html` (#261) | Bảng lương, báo cáo sáng, định mức giờ công | ✅ |
-| 14 | #15 | `add-skill-builder-vi` | 3, 5 | Trình tạo skill | ⏳ |
+| 14 | #15 | `add-skill-builder-vi` | 3, 5 | — (API + job, 0.2 #277) | ⏳ |
+| 14b | — | `add-skill-builder-ui` | 14, `skill-builder.html` (#277) | Trình tạo kỹ năng, sửa bằng trò chuyện | ⏳ |
 | 15 | #16 | `add-skill-scripts` | 5, 11 | Kiểm duyệt (xem script, chạy thử) | ⏳ |
 | 16 | #17 | `add-credit-topup` | 4 | Nạp credit, sao kê, quản trị platform | ⏳ |
 | — | #73 | `fix-auth-error-messages` | 1a | (sửa thông báo lỗi: đăng xuất, quên mật khẩu, xác minh email) | ✅ |
