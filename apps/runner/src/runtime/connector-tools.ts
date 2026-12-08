@@ -151,7 +151,7 @@ export type ConnectorPlan =
     };
 
 type Allowed = Extract<ConnectorCheck, { kind: 'allowed' }>;
-type WorkerRef = { readonly id: string; readonly name: string };
+export type WorkerRef = { readonly id: string; readonly name: string };
 
 /** What a tool runs against, built only after the grant check (D6, D9). */
 function contextFor(

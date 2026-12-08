@@ -75,6 +75,21 @@ export const keysQuery = queryOptions({
   queryFn: () => api<{ keys: KeyStatus[] }>('/api/platform/provider-keys'),
 });
 
+/** Assistant model of the skill builder (change add-skill-builder-vi D8); null = worker model. */
+export type SkillBuilderModel = { provider: Provider; model: string } | null;
+
+export const skillBuilderModelQuery = queryOptions({
+  queryKey: ['platform', 'skill-builder-model'],
+  queryFn: () => api<{ model: SkillBuilderModel }>('/api/platform/settings/skill-builder-model'),
+});
+
+export function putSkillBuilderModel(model: SkillBuilderModel) {
+  return api<{ model: SkillBuilderModel }>('/api/platform/settings/skill-builder-model', {
+    method: 'PUT',
+    body: { model },
+  });
+}
+
 export type AdjustmentInput = {
   direction: 'credit' | 'debit';
   amountVnd: number;

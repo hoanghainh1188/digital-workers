@@ -1,6 +1,5 @@
 import type { Provider } from '@dw/billing';
 import {
-  type ActionDefinition,
   actionByToolName,
   checkTaskLimits,
   type LimitReason,
@@ -9,15 +8,7 @@ import {
   type Visibility,
 } from '@dw/core';
 import { CONNECTOR_TEXTS } from '@dw/core/connectors';
-import {
-  bumpActivity,
-  type CompanyTx,
-  type Database,
-  type EffectiveSkill,
-  recordStep,
-  recordTaskSkill,
-  withCompany,
-} from '@dw/db';
+import { type Database, withCompany } from '@dw/db';
 import type { ModelMessage, ToolSet } from '@dw/llm';
 import {
   CreditExhaustedError,
@@ -26,25 +17,15 @@ import {
   ProviderCallError,
   UsageNotRecordedError,
 } from '@dw/llm';
-import {
-  type ActionCallContext,
-  type ActionToolOutcome,
-  type DecidedAction,
-  recordActionEnd,
-  runActionTool,
-  runDecidedAction,
-} from './action-tools.ts';
+import { type ActionToolOutcome, type DecidedAction, runDecidedAction } from './action-tools.ts';
 import {
   type ConnectorCheck,
-  type ConnectorRuntime,
-  checkConnectorCall,
-  type Denial,
   describeConnectorCalls,
   planConnectorCall,
 } from './connector-tools.ts';
+import type { LoopSink } from './sink.ts';
 import {
   REPLY_PRIVATELY,
-  runSkillTool,
   SKILL_TOOL_NAMES,
   TOOL_VISIBILITY,
   type ToolOutput,
@@ -58,28 +39,18 @@ export interface LoopLogger {
 
 export interface LoopInput {
   readonly companyId: string;
-  readonly workerId: string;
-  readonly taskId: string;
+  /** Null for a run without a worker or Task (skill-builder trial): "Chi phí chung" (#263). */
+  readonly workerId: string | null;
+  readonly taskId: string | null;
   readonly system: string;
   readonly messages: readonly ModelMessage[];
-  readonly skills: readonly EffectiveSkill[];
   readonly tools: ToolSet;
   /** A group Task: `reply_privately` is offered and answers may go privately (D9). */
   readonly group?: boolean;
   /** When the Task started (process clock: only for the time limit). */
   readonly startedAtMs: number;
-  /** Action tools of the worker (change add-approval-inbox D1), checked against its rules. */
-  readonly actions?: readonly ActionDefinition[];
-  readonly actionContext?: Omit<ActionCallContext, 'workerId' | 'taskId'>;
-  /** Connector tools (change add-connector-google-sheets D6): every call checked in code. */
-  readonly connectors?: ConnectorRuntime & {
-    readonly workerName: string;
-    /**
-     * A call over the worker's grant (D8), in the step's transaction: ends the Task and
-     * records the denial with it. Nothing of the step has been decided or run.
-     */
-    readonly onDenied: (tx: CompanyTx, denial: Denial) => Promise<void>;
-  };
+  /** Where the loop writes and where its tools read (change add-skill-builder-vi D5). */
+  readonly sink: LoopSink;
 }
 
 export interface LoopDeps {
@@ -128,6 +99,7 @@ export type LoopResult =
  */
 export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopResult> {
   const now = deps.now ?? Date.now;
+  const { sink } = input;
   const messages: ModelMessage[] = [...input.messages];
   const known = new Set<string>(SKILL_TOOL_NAMES);
   // Labels of the data the Task has read, and whether the model asked to reply privately.
@@ -223,7 +195,7 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
       chargeVnd += result.chargeVnd;
       partialText = result.text;
       const stillOurs = await withCompany(deps.database, input.companyId, (tx) =>
-        recordStep(tx, input.taskId, result.chargeVnd),
+        sink.recordStep(tx, result.chargeVnd),
       );
       // The reaper ended this Task (heartbeat lost): stop at once, reply nothing (D9).
       if (!stillOurs) return { kind: 'lost', steps };
@@ -252,13 +224,13 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
             readonly read: (signal: AbortSignal) => Promise<ToolOutput>;
             readonly visibility: Visibility;
           };
-      const connectors = input.connectors;
+      const { connectors, actions } = sink;
       // Before the transaction: lines for approval cards that need the connector (D8).
       const described = connectors
         ? await describeConnectorCalls(
             (work) => withCompany(deps.database, input.companyId, work),
-            connectors,
-            { id: input.workerId, name: connectors.workerName },
+            connectors.runtime,
+            connectors.worker,
             result.toolCalls,
             deadline.signal,
           )
@@ -269,7 +241,7 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
         const checks = new Map<string, ConnectorCheck>();
         if (connectors) {
           for (const call of result.toolCalls) {
-            const check = await checkConnectorCall(tx, input.workerId, call.toolName, call.input);
+            const check = await connectors.check(tx, call.toolName, call.input);
             if (check.kind === 'denied') {
               await connectors.onDenied(tx, check.denial);
               return { stop: { kind: 'denied' as const }, results: [] };
@@ -287,8 +259,8 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
             }
             if (check.kind !== 'allowed') continue;
             const plan = planConnectorCall(
-              connectors,
-              { id: input.workerId, name: connectors.workerName },
+              connectors.runtime,
+              connectors.worker,
               check,
               described.get(call.toolCallId),
             );
@@ -299,22 +271,19 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
             // Passed the grant check and really runs (not a `needs_check` connection):
             // counted for the monitor (D12).
             if (plan.kind === 'read') {
-              await bumpActivity(tx, input.workerId, 'connectorCalls');
+              await connectors.onCall(tx);
               results.push({ call, read: plan.run, visibility: check.tool.visibility });
               continue;
             }
-            if (!input.actionContext) {
+            if (!actions) {
               results.push({ call, output: { ok: false, text: TOOL_UNAVAILABLE } });
               continue;
             }
-            await bumpActivity(tx, input.workerId, 'connectorCalls');
-            const outcome = await runActionTool(
-              tx,
-              { ...input.actionContext, workerId: input.workerId, taskId: input.taskId },
-              plan.action,
-              plan.payload,
-              { context: plan.context, onAuthFailed: plan.onAuthFailed },
-            );
+            await connectors.onCall(tx);
+            const outcome = await actions.run(tx, plan.action, plan.payload, {
+              context: plan.context,
+              onAuthFailed: plan.onAuthFailed,
+            });
             if (outcome.kind === 'run') {
               results.push({ call, run: outcome.run });
               continue;
@@ -329,14 +298,9 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
             results.push({ call, output: { ok: true, text: REPLY_PRIVATELY.result } });
             continue;
           }
-          const action = actionByToolName(input.actions ?? [], call.toolName);
-          if (action && input.actionContext) {
-            const outcome = await runActionTool(
-              tx,
-              { ...input.actionContext, workerId: input.workerId, taskId: input.taskId },
-              action,
-              call.input,
-            );
+          const action = actions ? actionByToolName(actions.definitions, call.toolName) : undefined;
+          if (action && actions) {
+            const outcome = await actions.run(tx, action, call.input);
             if (outcome.kind === 'run') {
               results.push({ call, run: outcome.run });
               continue;
@@ -346,12 +310,10 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
             results.push({ call, output: outcome.output });
             continue;
           }
-          // A tool outside the list built in code is never run (spec "Tool do code quyết định").
-          const output = known.has(call.toolName)
-            ? await runSkillTool(tx, input.skills, call.toolName, call.input)
-            : await runSkillTool(tx, input.skills, '', call.input);
-          // The first skill loaded is the Task's kind of work (change 13 D3), once.
-          if (output.ok && output.skillId) await recordTaskSkill(tx, input.taskId, output.skillId);
+          // Skill tools, and any other name: the sink decides (a Task never runs an unknown tool).
+          const output = await sink.runSkillTool(tx, call.toolName, call.input);
+          // The first skill loaded is the run's kind of work (change 13 D3), once.
+          if (output.ok && output.skillId) await sink.onSkillLoaded(tx, output.skillId);
           // Only data actually returned counts; the label comes from code, by tool.
           if (output.ok && known.has(call.toolName)) {
             read.push(TOOL_VISIBILITY[call.toolName as keyof typeof TOOL_VISIBILITY]);
@@ -380,7 +342,9 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
                     // "started, outcome unknown", which is true.
                     onEnd: (outcome) =>
                       withCompany(deps.database, input.companyId, (tx) =>
-                        recordActionEnd(tx, input.taskId, entry.run.action.key, outcome),
+                        actions
+                          ? actions.onEnd(tx, entry.run.action.key, outcome)
+                          : Promise.resolve(),
                       ).catch((error: unknown) =>
                         deps.logger.warn(
                           { ...log, action: entry.run.action.key, error: errorName(error) },

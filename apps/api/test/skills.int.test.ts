@@ -390,6 +390,53 @@ describe('skill library (specs skill-library, skill-package)', () => {
     });
   });
 
+  describe('Chặn gửi duyệt khi còn [CẦN BỔ SUNG (change 14, 2.1)', () => {
+    const withGaps = (name: string) =>
+      skillMd(
+        name,
+        '# Xác nhận đơn\n\n## Các bước\n\n1. Tra tồn kho.\n\n[CẦN BỔ SUNG: Hết hàng thì làm gì?]\n\n## Không được làm\n\n[CẦN BỔ SUNG: Có việc gì không được làm?]\n',
+      );
+    const reviewCount = async (companyId: string, skillId: string) =>
+      (
+        await sqlIn(
+          harness,
+          companyId,
+          `select count(*)::int as n from reviews r join skill_versions v on v.id = r.skill_version_id
+            where v.skill_id = $1`,
+          [skillId],
+        )
+      )[0]?.n;
+
+    it('2 dấu → 422 missing_sections kèm tên mục, không có Review, vẫn Nháp; bỏ dấu → gửi được', async () => {
+      const name = skillName('xac-nhan-don');
+      const id = await createSkill(t.app, a.member.cookie, withGaps(name));
+      const refused = await submit(t.app, a.member.cookie, id);
+      expect(refused.statusCode).toBe(422);
+      expect(refused.json().error).toMatchObject({
+        code: 'missing_sections',
+        details: { count: 2, sections: ['Các bước', 'Không được làm'] },
+      });
+      expect((await versionRow(a.companyId, id, 1))?.status).toBe('draft');
+      expect(await reviewCount(a.companyId, id)).toBe(0);
+
+      expect((await edit(t.app, a.member.cookie, id, skillMd(name))).statusCode).toBe(200);
+      expect((await submit(t.app, a.member.cookie, id)).statusCode).toBe(200);
+      expect((await versionRow(a.companyId, id, 1))?.status).toBe('pending');
+      expect(await reviewCount(a.companyId, id)).toBe(1);
+    });
+
+    it('id kỹ năng công ty B → 404, B không đổi', async () => {
+      const id = await createSkill(t.app, b.owner.cookie, withGaps(skillName('xac-nhan-don')));
+      const { draftRevision } = await detailOf(t.app, b.owner.cookie, id);
+      const res = await call(t.app, 'POST', `/api/skills/${id}/draft/submit`, a.owner.cookie, {
+        revision: draftRevision,
+        proposedRisk: 'low',
+      });
+      expect(res.statusCode).toBe(404);
+      expect((await versionRow(b.companyId, id, 1))?.status).toBe('draft');
+    });
+  });
+
   describe('Tách công ty cho mọi route nhóm 4 (4.4)', () => {
     it('công ty A đọc / sửa / gửi duyệt / duyệt / quay lại / lưu trữ kỹ năng B → 404, B không đổi', async () => {
       const skill = await approvedSkill(t.app, b.owner.cookie);

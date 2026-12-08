@@ -1,0 +1,34 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderSkillMd (spec "Khung SKILL.md cố định") > writes frontmatter, title and the 5 sections in order 1`] = `
+"---
+name: "xac-nhan-don-dai-ly"
+description: "Kiểm tồn kho, tính tiền và soạn tin xác nhận đơn cho đại lý. Dùng khi đại lý nhắn đặt hàng."
+---
+# Xác nhận đơn đại lý
+
+## Khi nào dùng
+
+- Đại lý nhắn đặt hàng qua Zalo hoặc Telegram.
+
+## Cần có
+
+- Sheet tồn kho
+- Bảng giá đại lý \`bang-gia-2026.xlsx\`
+
+## Các bước
+
+1. Đọc tên hàng và số lượng.
+2. Tra tồn kho.
+3. Tính tiền theo bảng giá.
+4. Soạn tin xác nhận.
+
+## Không được làm
+
+- Không tự hứa ngày giao khi hết hàng.
+
+## Kết quả trả về
+
+- Tin xác nhận đơn gửi cho người giao việc duyệt.
+"
+`;

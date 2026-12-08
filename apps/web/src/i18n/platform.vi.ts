@@ -144,6 +144,14 @@ export const platformVi = {
   'platform.pricing.status.superseded': 'Từ {date} · đã thay',
   'platform.pricing.empty':
     'Chưa có giá nào. Mô hình chưa có giá thì không gọi được: thêm giá trước khi bật worker.',
+  'platform.pricing.builder.title': 'Mô hình trợ lý tạo kỹ năng',
+  'platform.pricing.builder.label': 'Mô hình',
+  'platform.pricing.builder.default': 'Dùng mô hình chung của worker',
+  'platform.pricing.builder.note':
+    'Chỉ chọn được mô hình đang có giá. Đổi xong áp dụng từ lượt sau của mọi phiên tạo kỹ năng. Chạy thử luôn dùng mô hình của worker.',
+  'platform.pricing.builder.save': 'Lưu',
+  'platform.pricing.builder.saved': 'Đã lưu.',
+  'error.MODEL_NOT_PRICED': 'Mô hình này chưa có giá đang hiệu lực. Thêm giá trước rồi chọn lại.',
   'platform.provider.anthropic': 'Anthropic',
   'platform.provider.openai': 'OpenAI',
 

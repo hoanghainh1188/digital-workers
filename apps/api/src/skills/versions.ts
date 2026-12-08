@@ -14,6 +14,7 @@ import {
   type Check,
   checkFile,
   checkPackage,
+  findMissingMarkers,
   type PackageFile,
   riskAllowed,
   SKILL_MD,
@@ -38,6 +39,7 @@ import {
   loadVersion,
   loadVersions,
   readFiles,
+  readSkillMd,
   removeFile,
   type SkillRow,
   type VersionRow,
@@ -217,6 +219,10 @@ export async function deleteDraftFile(
   );
 }
 
+/** 422 while SKILL.md still has `[CẦN BỔ SUNG` (D10 of change 14): count and section names. */
+const missingSections = (missing: { count: number; sections: readonly string[] }) =>
+  rejected(422, SKILL_ERRORS.missingSections, missing);
+
 const scriptRiskHigh = () =>
   rejected(400, SKILL_ERRORS.scriptRiskHigh, [{ path: 'risk', message: 'script_risk_high' }]);
 
@@ -237,6 +243,8 @@ export async function submitDraft(
   const draft = versions.find((v) => v.status === 'draft');
   if (!draft) return rejected(409, SKILL_ERRORS.noDraft);
   if (draft.revision !== input.revision) return draftChanged();
+  const missing = findMissingMarkers(await readSkillMd(tx, draft.id));
+  if (missing.count > 0) return missingSections(missing);
   if (!riskAllowed(input.proposedRisk, draft.hasScripts)) return scriptRiskHigh();
   const scan = await scanSkillVersionReview(tx, draft, await scanContext(tx));
   if (riskRank(input.proposedRisk) < riskRank(scan.risk)) {

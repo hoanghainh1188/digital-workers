@@ -348,6 +348,45 @@ test.describe
       }
     });
 
+    test('add-skill-builder-vi 2.3 assistant model: choose a priced model, it stays after reload', async ({
+      page: _unused,
+    }, testInfo) => {
+      await admin.setViewportSize({ width: 1280, height: 900 });
+      await admin.goto('/platform/pricing');
+      const select = admin.getByLabel(vi['platform.pricing.builder.label']);
+      await expect(select).toHaveValue('');
+      await expect(select.locator('option').first()).toHaveText(
+        vi['platform.pricing.builder.default'],
+      );
+      // 10.2 added claude-sonnet-5-5 effective now: it is the one priced model offered.
+      await select.selectOption('anthropic:claude-sonnet-5-5');
+      await admin.getByRole('button', { name: vi['platform.pricing.builder.save'] }).click();
+      await expect(admin.getByRole('status')).toHaveText(vi['platform.pricing.builder.saved']);
+      await admin.reload();
+      await expect(admin.getByLabel(vi['platform.pricing.builder.label'])).toHaveValue(
+        'anthropic:claude-sonnet-5-5',
+      );
+      await admin.screenshot({ path: testInfo.outputPath('platform-builder-model.png') });
+
+      // A price ended between loading the page and saving: the API refuses with 400.
+      await admin.route('**/api/platform/settings/skill-builder-model', (route) =>
+        route.request().method() === 'PUT'
+          ? route.fulfill({
+              status: 400,
+              json: { error: { code: 'MODEL_NOT_PRICED', message: 'MODEL_NOT_PRICED' } },
+            })
+          : route.continue(),
+      );
+      await admin.getByLabel(vi['platform.pricing.builder.label']).selectOption('');
+      await admin.getByRole('button', { name: vi['platform.pricing.builder.save'] }).click();
+      await expect(admin.getByRole('alert')).toHaveText(vi['error.MODEL_NOT_PRICED']);
+      await admin.unroute('**/api/platform/settings/skill-builder-model');
+      await admin.reload();
+      await expect(admin.getByLabel(vi['platform.pricing.builder.label'])).toHaveValue(
+        'anthropic:claude-sonnet-5-5',
+      );
+    });
+
     test('fix-auth-error-messages 4.3 a refused sign-out keeps the platform admin on the page', async () => {
       await admin.setViewportSize({ width: 1280, height: 900 });
       await admin.goto('/platform/companies');
