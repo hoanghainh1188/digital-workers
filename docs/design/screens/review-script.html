@@ -540,20 +540,17 @@
           <li><b>FR-14-03</b>: mỗi lần chạy thử là một <code>SkillRun</code> (thời gian, kích thước file, chi phí) → bảng "Các lần chạy thử".</li>
           <li><b>FR-14-04</b>: worker Thử việc chỉ chạy script với dữ liệu giả; worker Chính thức chỉ sau khi version được duyệt (#238).</li>
         </ul>
-        <h3>Đề xuất để chốt trong design.md (chờ Harry)</h3>
+        <h3>Đã chốt (Harry, 09/12/2026) — ghi vào design.md và 0.2 khi propose</h3>
         <ul>
-          <li><b>Ai chạy thử:</b> chỉ Owner / Admin (người quyết). Trưởng phòng và người gửi xem được script, phát hiện và kết quả chạy thử, không chạy.</li>
-          <li><b>Giới hạn mỗi lần:</b> 120 giây, file vào ≤ 5 file / 10 MB, file ra ≤ 20 MB. Quá thời gian → dừng, không có file ra, chỉ tính phần đã dùng (mô hình + thời gian sandbox; Anthropic tính tối thiểu 5 phút mỗi container).</li>
-          <li><b>Chi phí chạy thử:</b> trừ credit công ty vào "Chi phí chung" (như trình tạo kỹ năng, #280); trần 10 lần chạy thử mỗi kiểm duyệt.</li>
-          <li><b>File giả:</b> người duyệt tải lên, gắn nhãn GIẢ, không lưu cùng kỹ năng; xoá khi kiểm duyệt được quyết. Có cảnh báo dữ liệu ra nước ngoài (NFR-04).</li>
-          <li><b>Quét lại khi version đổi:</b> lần chạy thử gắn với <code>scanRevision</code>; quét lại (409 <code>review_changed</code>) thì điều kiện "đã chạy thử" và "đã xem script" bị bỏ, phải làm lại.</li>
-          <li><b>Giao kỹ năng có script đã duyệt</b> cho worker khác: không bắt chạy thử lại (script đã xem ở lần duyệt version), chỉ hiện tag và đường dẫn tới kiểm duyệt version.</li>
-        </ul>
-        <h3>Còn mở</h3>
-        <ul>
-          <li><code>SkillRun</code> của worker thật (không phải chạy thử) hiện ở đâu: chi tiết việc trong hồ sơ worker? Màn này chỉ vẽ phần kiểm duyệt.</li>
-          <li>OpenAI: dùng công cụ tương đương hay chỉ hỗ trợ Anthropic trong MVP (kỹ năng có script chỉ chạy với worker dùng mô hình Anthropic)?</li>
-          <li>Trình tạo kỹ năng (change 14) đang ghi "Chạy script chưa hỗ trợ khi chạy thử": mở luôn ở change 15 hay để sau?</li>
+          <li><b>1. Ai chạy thử:</b> chỉ Owner / Admin (người quyết). Trưởng phòng và người gửi xem được script, phát hiện và kết quả chạy thử, không chạy.</li>
+          <li><b>2. Giới hạn mỗi lần:</b> 120 giây, file vào ≤ 5 file / 10 MB, file ra ≤ 20 MB. Quá thời gian → dừng, không có file ra, chỉ tính phần đã dùng (mô hình + thời gian sandbox; Anthropic tính tối thiểu 5 phút mỗi container).</li>
+          <li><b>3. Chi phí chạy thử:</b> trừ credit công ty vào "Chi phí chung" (như trình tạo kỹ năng, #280); tối đa <b>10 lần chạy thử mỗi kiểm duyệt</b>.</li>
+          <li><b>4. Quét lại:</b> lần chạy thử và dấu "đã xem" gắn với <code>scanRevision</code>; quét lại (409 <code>review_changed</code>) thì phải xem script và chạy thử lại.</li>
+          <li><b>5. Giao kỹ năng có script đã duyệt</b> cho worker khác: không bắt chạy thử lại; chỉ hiện tag "Có script" và đường dẫn tới kiểm duyệt version.</li>
+          <li><b>6. <code>SkillRun</code> của worker thật</b> hiện trong <b>chi tiết việc</b> (dòng thời gian của <code>Task</code>): thời gian, file vào / ra, chi phí. Không thêm màn mới.</li>
+          <li><b>7. Chỉ Anthropic trong MVP:</b> kỹ năng có script chỉ chạy khi mô hình worker là Anthropic (code execution); OpenAI để sau.</li>
+          <li><b>8. Trình tạo kỹ năng (change 14) không chạy script</b> khi chạy thử, để sau MVP; script chỉ chạy thử ở màn kiểm duyệt.</li>
+          <li>File giả: người duyệt tải lên, gắn nhãn GIẢ, không lưu cùng kỹ năng, xoá khi kiểm duyệt được quyết; có cảnh báo dữ liệu ra nước ngoài (NFR-04).</li>
         </ul>
       </details>
     </main>
