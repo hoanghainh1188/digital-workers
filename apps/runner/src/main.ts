@@ -136,9 +136,12 @@ const onBudgetExhausted = createBudgetAlerter({
   logger,
 });
 const onBudgetWarning = createBudgetWarner({ mailer, webOrigin: config.WEB_ORIGIN, logger });
+// Skill scripts run only in the model provider's sandbox (change add-skill-scripts D1).
+const sandbox = createSandbox({ database, keys, logger });
 const handlers = createTaskHandlers({
   database,
   gateway,
+  scripts: { sandbox, webOrigin: config.WEB_ORIGIN },
   channel: webChannel,
   channels: { telegram, zalo },
   approvals: { actions: workerActions({ demo: config.DEMO_ACTIONS }), queue: handle.approvals },
@@ -341,7 +344,6 @@ await handle.boss.work(QUEUE_NAMES.skillBuilderSweep, { batchSize: 1 }, async ()
 });
 await handle.boss.schedule(QUEUE_NAMES.skillBuilderSweep, '*/10 * * * *');
 // Script trial runs of reviews (change add-skill-scripts D9): ids only, never retried.
-const sandbox = createSandbox({ database, keys, logger });
 const runScriptTrial = createScriptTrialJob({
   database,
   sandbox,

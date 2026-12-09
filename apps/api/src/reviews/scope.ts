@@ -118,8 +118,8 @@ export async function scanAssignmentReview(
 }
 
 /**
- * Versions in use of the worker's active skills. Script skills stop on activation (#088,
- * worker-skills) and wait for change 15, so a promotion does not weigh them.
+ * Versions in use of the worker's active skills. Script skills that are not script-reviewed
+ * stop on activation (#088, add-skill-scripts D12), so a promotion does not weigh them.
  */
 async function effectiveVersions(tx: CompanyTx, workerId: string): Promise<VersionRow[]> {
   const rows = await tx
@@ -130,7 +130,9 @@ async function effectiveVersions(tx: CompanyTx, workerId: string): Promise<Versi
   const versions: VersionRow[] = [];
   for (const row of rows) {
     const version = row.versionId ? await versionById(tx, row.versionId) : null;
-    if (version && !version.hasScripts) versions.push(version);
+    if (version && (!version.hasScripts || version.scriptReviewedAt !== null)) {
+      versions.push(version);
+    }
   }
   return versions;
 }

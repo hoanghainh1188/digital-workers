@@ -200,6 +200,23 @@ export async function recordStep(
 }
 
 /**
+ * Adds a skill script run's charge to a running Task (change add-skill-scripts D5): not a step,
+ * but it counts toward the Task's charge limit. False when the Task is not running any more.
+ */
+export async function addTaskCharge(
+  tx: CompanyTx,
+  taskId: string,
+  chargeVnd: number,
+): Promise<boolean> {
+  const rows = await tx
+    .update(tasks)
+    .set({ chargeVnd: sql`${tasks.chargeVnd} + ${chargeVnd}`, heartbeatAt: sql`now()` })
+    .where(and(eq(tasks.id, taskId), eq(tasks.status, 'running')))
+    .returning({ id: tasks.id });
+  return rows.length > 0;
+}
+
+/**
  * Records the Task's kind of work: the first skill `load_skill` returned (change
  * add-payroll-and-morning-report D3). Later loads never overwrite it. A skill the
  * company cannot see (RLS) is ignored, so the step never fails on it.

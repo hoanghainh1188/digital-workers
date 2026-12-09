@@ -85,6 +85,7 @@ const STOP_REASON_LABELS: Readonly<Record<string, string>> = {
   credit_exhausted: 'hết credit',
   budget_exhausted: 'hết ngân sách tháng',
   permission_denied: 'thiếu quyền dữ liệu',
+  script_timeout: 'script chạy quá thời gian',
   no_access: 'không có quyền dùng worker',
   worker_unavailable: 'worker không sẵn sàng',
 };

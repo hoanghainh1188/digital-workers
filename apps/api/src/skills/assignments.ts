@@ -196,7 +196,8 @@ export async function assignSkill(
   );
   if (!reviewed) return ok({ status });
   const review = await openAssignmentReview(tx, actor, workerId, skillId, current);
-  if (!isDecider(actor)) return ok(pendingGate(review));
+  // A script skill is never approved quickly, not even when Owner gives it (D12): 202.
+  if (!isDecider(actor) || current.hasScripts) return ok(pendingGate(review));
   const outcome = await decideDirect(tx, actor, review);
   if (!outcome.ok) return outcome;
   return outcome.value === 'approved' ? ok({ status: 'active' }) : ok(pendingGate(review));
@@ -222,7 +223,7 @@ export async function removeSkill(
 
 /**
  * The approval of a `skill_assignment` review (D6): the request is still pending and the
- * rules still allow it (worker not offboarded, skill not archived, no scripts).
+ * rules still allow it (worker not offboarded, skill not archived).
  */
 export async function activateAssignment(
   tx: CompanyTx,

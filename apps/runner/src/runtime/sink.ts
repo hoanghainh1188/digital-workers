@@ -20,6 +20,15 @@ import {
   type Denial,
   type WorkerRef,
 } from './connector-tools.ts';
+import {
+  executeScriptRun,
+  planScriptRun,
+  type ScriptOutcome,
+  type ScriptPlan,
+  type ScriptPlanResult,
+  type ScriptRules,
+  type ScriptRunContext,
+} from './script-tool.ts';
 import { runSkillTool, SKILL_TOOL_NAMES, type ToolOutput } from './skill-tools.ts';
 
 /**
@@ -38,6 +47,20 @@ export interface LoopSink {
   readonly connectors?: SinkConnectors;
   /** Action tools and their approval rules (change add-approval-inbox D1). */
   readonly actions?: SinkActions;
+  /** `run_skill_script` (change add-skill-scripts D5): checks in the step, run after it. */
+  readonly scripts?: SinkScripts;
+}
+
+export interface SinkScripts {
+  /** In the step's transaction; `pending` = calls of this step already planned. */
+  readonly plan: (tx: CompanyTx, input: unknown, pending: number) => Promise<ScriptPlanResult>;
+  /** After the step committed, outside any transaction. */
+  /** `abortSignal`: stopping the Task (time limit today, cancel / pause later) stops the run. */
+  readonly execute: (
+    plan: ScriptPlan,
+    deadline: Date,
+    abortSignal?: AbortSignal,
+  ) => Promise<ScriptOutcome>;
 }
 
 export interface SinkConnectors {
@@ -81,6 +104,10 @@ export interface TaskSinkInput {
     readonly workerName: string;
     readonly onDenied: (tx: CompanyTx, denial: Denial) => Promise<void>;
   };
+  /** The worker's script rules (D5): always known, for `load_skill`. */
+  readonly scriptRules?: ScriptRules;
+  /** The sandbox: without it no script runs (the tool is not offered either). */
+  readonly scripts?: Omit<ScriptRunContext, 'workerId' | 'taskId'>;
 }
 
 const SKILL_TOOLS = new Set<string>(SKILL_TOOL_NAMES);
@@ -94,7 +121,13 @@ export function taskSink(input: TaskSinkInput): LoopSink {
     recordStep: (tx, chargeVnd) => recordStep(tx, taskId, chargeVnd),
     // A tool outside the list built in code is never run (spec "Tool do code quyết định").
     runSkillTool: (tx, toolName, toolInput) =>
-      runSkillTool(tx, input.skills, SKILL_TOOLS.has(toolName) ? toolName : '', toolInput),
+      runSkillTool(
+        tx,
+        input.skills,
+        SKILL_TOOLS.has(toolName) ? toolName : '',
+        toolInput,
+        input.scriptRules,
+      ),
     onSkillLoaded: (tx, skillId) => recordTaskSkill(tx, taskId, skillId),
     ...(actions
       ? {
@@ -109,6 +142,30 @@ export function taskSink(input: TaskSinkInput): LoopSink {
                 connector,
               ),
             onEnd: (tx, actionKey, outcome) => recordActionEnd(tx, taskId, actionKey, outcome),
+          },
+        }
+      : {}),
+    ...(input.scripts && input.scriptRules
+      ? {
+          scripts: {
+            plan: (tx, toolInput, pending) =>
+              planScriptRun(
+                tx,
+                {
+                  skills: input.skills,
+                  rules: input.scriptRules as ScriptRules,
+                  taskId,
+                  pending,
+                },
+                toolInput,
+              ),
+            execute: (plan, deadline, abortSignal) =>
+              executeScriptRun(
+                { ...(input.scripts as ScriptRunContext), workerId, taskId },
+                plan,
+                deadline,
+                abortSignal,
+              ),
           },
         }
       : {}),

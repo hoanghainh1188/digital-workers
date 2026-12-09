@@ -24,6 +24,7 @@ import { type PlatformRouteDeps, registerPlatformRoutes } from './routes/platfor
 import { type ReviewRouteDeps, registerReviewRoutes } from './routes/reviews.ts';
 import { registerScheduleRoutes } from './routes/schedules.ts';
 import { registerSkillBuilderRoutes, type SkillBuilderRouteDeps } from './routes/skill-builder.ts';
+import { registerSkillRunRoutes } from './routes/skill-runs.ts';
 import { registerSkillRoutes } from './routes/skills.ts';
 import { registerTenancyRoutes, type TenancyRouteDeps } from './routes/tenancy.ts';
 import { registerWorkerAlertRoutes } from './routes/worker-alerts.ts';
@@ -75,6 +76,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerInvitationRoutes(app, deps.platform);
     registerWorkerRoutes(app, deps.platform);
     registerSkillRoutes(app, deps.platform);
+    registerSkillRunRoutes(app, deps.platform);
     registerSkillBuilderRoutes(app, deps.platform);
     registerReviewRoutes(app, deps.platform);
     registerWorkerAlertRoutes(app, deps.platform);

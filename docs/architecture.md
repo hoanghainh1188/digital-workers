@@ -219,6 +219,10 @@ interface ChannelAdapter {
 - Chi phí: `SkillRun` + `CostEntry` token cho từng lượt mô hình + `CostEntry` `kind = sandbox` theo `sandbox_prices` (Anthropic $0,05 / giờ, tối thiểu 5 phút; #291).
 - Dữ liệu vào (#292): worker Chính thức gửi file văn bản do mô hình viết từ dữ liệu đã đọc qua tool có kiểm quyền + file trong gói kỹ năng; Thử việc chỉ file mẫu trong gói. File ra lưu 90 ngày, trả bằng link tải trên web (#293).
 - Kiểm duyệt (#295, #296): duyệt version có script cần người duyệt đã mở mọi file `scripts/` và ≥ 1 lần chạy thử (Owner / Admin, file giả) Xong ở lần quét hiện tại.
+- Worker (change 15 nửa 2): tool `run_skill_script` chỉ khai báo khi có kỹ năng script đang hiệu lực, mô hình Anthropic, và worker Thử việc hoặc version đã kiểm duyệt script. Kiểm quyền trong transaction của bước, script chạy sau commit (như đọc connector). Tiền cộng vào `chargeVnd` của `Task`; lần chạy đánh dấu `private` nên trong nhóm đi theo luật gửi riêng. Kết quả và log bọc `<data source="script:<run>/…">`.
+- File ra trả bằng `[[file:<id>]]` trong tin trả lời; runtime đổi thành link trang web `/files/<run>/<file>` (chỉ file ra của chính `Task` đó, id lạ bị bỏ). Trang này bắt đăng nhập (quay lại sau khi đăng nhập) rồi tải qua `GET /api/skill-runs/<run>/files/<file>`. Route tải kiểm quyền: người giao việc, Owner / Admin, Trưởng phòng của phòng worker; file chạy thử theo quyền xem `Review`; người khác 404.
+- Giao kỹ năng có script cho worker Chính thức / Tạm nghỉ luôn qua `Review` mức cao, kể cả Owner giao (D12). Chính thức hoá chỉ Tạm khoá phần giao có script mà version chưa kiểm duyệt script.
+- Dọn hằng đêm (`app.skill_script_retention`, chạy cùng việc dọn 03:30): file của `SkillRun` quá 90 ngày mất nội dung (còn tên, cỡ); file giả của `Review` còn chờ quá 30 ngày bị xoá cùng file ra của chạy thử. `SkillRun` và `CostEntry` giữ nguyên. Xoá lại ở nhà cung cấp (`cleanup_pending`) chạy 15 phút một lần.
 - Không bao giờ chạy script của khách trên máy chủ platform.
 
 ## 7. Dữ liệu và bảo mật

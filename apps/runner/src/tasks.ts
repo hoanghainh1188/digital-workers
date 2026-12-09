@@ -48,14 +48,16 @@ import {
   workerApprovalFacts,
 } from '@dw/db';
 import type { ApprovalQueue, GrantQueue, ScheduleQueue, TaskJob, TaskQueue } from '@dw/db/queue';
-import type { Gateway } from '@dw/llm';
+import type { Gateway, Sandbox } from '@dw/llm';
 import { approversNamed, summaryOf } from './approval-view.ts';
 import { createRouter, type Route } from './routing.ts';
 import { actionToolSet } from './runtime/action-tools.ts';
 import { type ConnectorRuntime, connectorToolSet, type Denial } from './runtime/connector-tools.ts';
 import { loadTaskContext } from './runtime/context.ts';
+import { resolveFileLinks } from './runtime/file-links.ts';
 import { type LoopLogger, runLoop } from './runtime/loop.ts';
 import { toModelMessages } from './runtime/messages.ts';
+import { type ScriptRules, scriptToolOffered, scriptToolSet } from './runtime/script-tool.ts';
 import { taskSink } from './runtime/sink.ts';
 import { groupToolSet, skillToolSet } from './runtime/skill-tools.ts';
 import { repeatTyping } from './runtime/typing.ts';
@@ -98,6 +100,12 @@ export interface TaskHandlerDeps {
   };
   /** The manager's notice of a failed scheduled Task (change add-schedules D6). */
   readonly schedules?: ScheduleQueue;
+  /** Skill scripts (change add-skill-scripts D5): without a sandbox, `run_skill_script` is never offered. */
+  readonly scripts?: {
+    readonly sandbox: Sandbox;
+    /** Origin of the `/files/<run>/<file>` download pages linked in answers (D5). */
+    readonly webOrigin: string;
+  };
   /** Connector tools (change add-connector-google-sheets): without them, none are offered. */
   readonly connectors?: Omit<ConnectorRuntime, 'onAuthFailed'> & {
     /** `grant.notify`: the manager hears of a denied Task once (D8). */
@@ -128,6 +136,7 @@ const CANCEL_REASON: Readonly<Record<NoticeKind, StopReason>> = {
   credit_exhausted_midway: 'credit_exhausted',
   runner_lost: 'runner_lost',
   permission_denied: 'permission_denied',
+  script_timeout: 'script_timeout',
   error: 'error',
 };
 
@@ -223,6 +232,11 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           connectorTools: deps.connectors ? await connectorToolSet(tx, task.workerId) : {},
         }),
       );
+      const scriptRules: ScriptRules = {
+        provider: deps.model.provider,
+        probation: context.profile.status === 'probation',
+      };
+      const offerScripts = Boolean(deps.scripts) && scriptToolOffered(context.skills, scriptRules);
       // Set when the step that went over a grant ended the Task (D8); false: already ended.
       let deniedEnded = false;
       const denied: { warning: BudgetWarning | null } = { warning: null };
@@ -252,6 +266,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
             ...(group ? groupToolSet() : skillToolSet()),
             ...actionToolSet(deps.approvals?.actions ?? []),
             ...connectorTools,
+            ...(offerScripts ? scriptToolSet() : {}),
           },
           group,
           startedAtMs,
@@ -259,6 +274,18 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
             workerId: task.workerId,
             taskId: task.id,
             skills: context.skills,
+            scriptRules,
+            ...(deps.scripts
+              ? {
+                  scripts: {
+                    database: deps.database,
+                    sandbox: deps.scripts.sandbox,
+                    model: deps.model,
+                    companyId: task.companyId,
+                    logger: deps.logger,
+                  },
+                }
+              : {}),
             ...(deps.approvals
               ? {
                   actions: {
@@ -319,7 +346,14 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           replyTo,
         );
       } else if (result.kind === 'answer' && result.text.trim()) {
-        await end(task, 'succeeded', null, result.text.trim(), 'worker', '', {
+        // `[[file:<id>]]` → download link of this Task's own output, others dropped (D5).
+        const scripts = deps.scripts;
+        const text = scripts
+          ? await withCompany(deps.database, task.companyId, (tx) =>
+              resolveFileLinks(tx, { taskId: task.id, webOrigin: scripts.webOrigin }, result.text),
+            )
+          : result.text;
+        await end(task, 'succeeded', null, text.trim(), 'worker', '', {
           visibility: result.visibility,
           replyTo,
           scheduleLabel,
@@ -336,7 +370,8 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
           result.reason === 'credit_exhausted' ? 'credit_exhausted_midway' : result.reason;
         await end(
           task,
-          'stopped',
+          // A script past its deadline is a failure, not a limit (change add-skill-scripts D2).
+          result.reason === 'script_timeout' ? 'failed' : 'stopped',
           result.reason,
           noticeText(notice, name),
           'notice',

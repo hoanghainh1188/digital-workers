@@ -10,7 +10,16 @@ import { addMember, addWorker, seedTenant, type TenantFixture } from '@dw/db/tes
 import { createMemoryMailer } from '@dw/mail';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ChannelJobHandlers, createChannelJobHandlers } from '../src/channel-jobs.ts';
-import { makeRuntime, memoryLogger, rows, startDatabase } from './support.ts';
+import {
+  addScriptSkill,
+  answerWithFileLink,
+  makeRuntime,
+  memoryLogger,
+  outputLinks,
+  rows,
+  scriptDeps,
+  startDatabase,
+} from './support.ts';
 
 /** Runner side of change add-channel-zalo-dm (tasks 2.2, 2.3), against the fake Zalo. */
 
@@ -168,6 +177,19 @@ describe('runner on Zalo (change add-channel-zalo-dm group 2)', () => {
       'select source from tasks',
     );
     expect(task?.source).toBe('zalo');
+  });
+
+  it('a Zalo Task that ran a script gets the download link (skill scripts 5.2)', async () => {
+    const s = await setUp(db.app, fake, 'zl-script');
+    const skill = await addScriptSkill(db.app, s.tenant, s.workerId);
+    const rt = makeRuntime(db.app, {
+      extra: { channels: { zalo }, typingRepeatMs: 20, scripts: scriptDeps(db.app) },
+    });
+    answerWithFileLink(rt.fake, skill);
+    await say(rt, s, 'Lập phiếu');
+    await rt.drain();
+    const [link] = await outputLinks(db.app, s.tenant.companyId);
+    expect(sent()).toEqual([{ chat: OWNER_ZALO, text: `Phiếu đây: ${link}` }]);
   });
 
   it('a Zalo Task that hits an approval rule → "Việc này cần … duyệt" on Zalo, the action has not run (3.3)', async () => {

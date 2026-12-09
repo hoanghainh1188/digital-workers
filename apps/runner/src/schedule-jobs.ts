@@ -36,6 +36,7 @@ import {
   scheduleRunById,
   schedulesDue,
   scheduleTaskInFlight,
+  scriptRetentionBatch,
   taskById,
   withCompany,
   workers,
@@ -356,17 +357,33 @@ export function createScheduleJobs(deps: ScheduleJobDeps): ScheduleJobs {
       runs: 0,
     };
     const rounds = deps.retentionMaxRounds ?? 200;
-    for (let round = 0; round < rounds; round++) {
+    let done = false;
+    for (let round = 0; round < rounds && !done; round++) {
       const batch = await retentionCleanupBatch(deps.database, deps.retentionBatch ?? 5000);
       total.messages += batch.messages;
       total.audit += batch.audit;
       total.runs += batch.runs;
-      if (batch.messages + batch.audit + batch.runs === 0) {
-        deps.logger.info(total, 'retention cleanup done');
+      done = batch.messages + batch.audit + batch.runs === 0;
+    }
+    if (done) deps.logger.info(total, 'retention cleanup done');
+    else deps.logger.warn(total, 'retention cleanup stopped at the round limit');
+    await scriptRetention(rounds);
+  }
+
+  /** Script run files after 90 days, fake files of pending reviews after 30 (add-skill-scripts D11). */
+  async function scriptRetention(rounds: number): Promise<void> {
+    const total = { filesPurged: 0, trialFilesDeleted: 0 };
+    for (let round = 0; round < rounds; round++) {
+      // Files hold up to 30 MB a run: smaller batches than rows of text.
+      const batch = await scriptRetentionBatch(deps.database, deps.retentionBatch ?? 500);
+      total.filesPurged += batch.filesPurged;
+      total.trialFilesDeleted += batch.trialFilesDeleted;
+      if (batch.filesPurged + batch.trialFilesDeleted === 0) {
+        deps.logger.info(total, 'script file cleanup done');
         return;
       }
     }
-    deps.logger.warn(total, 'retention cleanup stopped at the round limit');
+    deps.logger.warn(total, 'script file cleanup stopped at the round limit');
   }
 
   /** One email per (worker, probation end), to the worker's manager (design D12). */

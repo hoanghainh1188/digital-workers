@@ -1,0 +1,2 @@
+ALTER TABLE "tasks" DROP CONSTRAINT "tasks_stop_reason_known";--> statement-breakpoint
+ALTER TABLE "tasks" ADD CONSTRAINT "tasks_stop_reason_known" CHECK ("tasks"."stop_reason" IS NULL OR "tasks"."stop_reason" IN ('max_steps', 'max_seconds', 'max_charge', 'credit_exhausted', 'budget_exhausted', 'runner_lost', 'error', 'worker_suspended', 'worker_offboarded', 'worker_unavailable', 'no_access', 'approval_rejected', 'approval_expired', 'permission_denied', 'script_timeout'));

@@ -31,7 +31,16 @@ import {
 import { createMemoryMailer } from '@dw/mail';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createChannelJobHandlers } from '../src/channel-jobs.ts';
-import { makeRuntime, memoryLogger, rows, startDatabase } from './support.ts';
+import {
+  addScriptSkill,
+  answerWithFileLink,
+  makeRuntime,
+  memoryLogger,
+  outputLinks,
+  rows,
+  scriptDeps,
+  startDatabase,
+} from './support.ts';
 
 /** Runner side of change add-channel-telegram (tasks 6.1–6.4), against the fake Bot API. */
 
@@ -283,6 +292,37 @@ describe('runner on Telegram (change add-channel-telegram group 6)', () => {
         .callsOf('sendMessage')
         .find((c) => String(c.payload.chat_id) === GROUP_CHAT);
       expect(groupCall?.payload.reply_parameters).toMatchObject({ message_id: 77 });
+    });
+
+    it('a script output link goes to the assigner privately; the group only hears so (skill scripts 5.2)', async () => {
+      const s = await setUp(db.app, fake, 'tg-script-link');
+      const skill = await addScriptSkill(db.app, s.tenant, s.workerId);
+      const rt = makeRuntime(db.app, {
+        extra: { channels: { telegram }, typingRepeatMs: 20, scripts: scriptDeps(db.app) },
+      });
+      answerWithFileLink(rt.fake, skill);
+      await say(rt, s, s.groupConversationId, s.tenant.ownerMemberId, 'Lập phiếu', '91');
+      await rt.drain();
+      const [link] = await outputLinks(db.app, s.tenant.companyId);
+      const messages = sent();
+      expect(messages.find((m) => m.chat === OWNER_TG)?.text).toBe(`Phiếu đây: ${link}`);
+      const inGroup = messages.filter((m) => m.chat === GROUP_CHAT);
+      expect(inGroup).toHaveLength(1);
+      expect(inGroup[0]?.text).toMatch(/^Đã gửi riêng cho /);
+      expect(JSON.stringify(inGroup)).not.toContain('skill-runs');
+    });
+
+    it('a 1:1 Telegram Task gets the link in its answer (skill scripts 5.2)', async () => {
+      const s = await setUp(db.app, fake, 'tg-script-direct');
+      const skill = await addScriptSkill(db.app, s.tenant, s.workerId);
+      const rt = makeRuntime(db.app, {
+        extra: { channels: { telegram }, typingRepeatMs: 20, scripts: scriptDeps(db.app) },
+      });
+      answerWithFileLink(rt.fake, skill);
+      await say(rt, s, s.directId, s.tenant.ownerMemberId, 'Lập phiếu');
+      await rt.drain();
+      const [link] = await outputLinks(db.app, s.tenant.companyId);
+      expect(sent()).toEqual([{ chat: OWNER_TG, text: `Phiếu đây: ${link}` }]);
     });
 
     it('load_skill alone keeps the answer in the group, replying to the request', async () => {

@@ -210,6 +210,12 @@ export async function trialRunsOf(tx: CompanyTx, reviewId: string): Promise<Skil
     .orderBy(desc(skillRuns.startedAt));
 }
 
+/** Script runs of a Task so far, whatever their result (limit 3, D5). */
+export async function taskScriptRunCount(tx: CompanyTx, taskId: string): Promise<number> {
+  const [row] = await tx.select({ n: count() }).from(skillRuns).where(eq(skillRuns.taskId, taskId));
+  return row?.n ?? 0;
+}
+
 export async function trialCount(tx: CompanyTx, reviewId: string): Promise<number> {
   const [row] = await tx
     .select({ n: count() })
@@ -423,4 +429,47 @@ export async function cleanupPendingSkillRuns(
     [limit],
   );
   return rows.map((row) => ({ companyId: row.company_id, runId: row.run_id }));
+}
+
+/**
+ * Output files of `taskId`'s script runs among `ids` (change add-skill-scripts D5): a link
+ * the model writes is kept only for one of these. Another company's id is not visible (RLS).
+ */
+export async function taskOutputFiles(
+  tx: CompanyTx,
+  taskId: string,
+  ids: readonly string[],
+): Promise<Array<{ id: string; runId: string; filename: string }>> {
+  if (ids.length === 0) return [];
+  return tx
+    .select({ id: skillRunFiles.id, runId: skillRunFiles.runId, filename: skillRunFiles.filename })
+    .from(skillRunFiles)
+    .innerJoin(skillRuns, eq(skillRuns.id, skillRunFiles.runId))
+    .where(
+      and(
+        eq(skillRuns.taskId, taskId),
+        eq(skillRunFiles.direction, 'out'),
+        inArray(skillRunFiles.id, [...ids]),
+      ),
+    );
+}
+
+export interface ScriptRetentionBatch {
+  readonly filesPurged: number;
+  readonly trialFilesDeleted: number;
+}
+
+/** One batch of the nightly script-file clean-up (D11), across companies. */
+export async function scriptRetentionBatch(
+  database: Pick<Database, 'pool'>,
+  batchLimit: number,
+): Promise<ScriptRetentionBatch> {
+  const { rows } = await database.pool.query<{
+    files_purged: string;
+    trial_files_deleted: string;
+  }>('select * from app.skill_script_retention($1)', [batchLimit]);
+  return {
+    filesPurged: Number(rows[0]?.files_purged ?? 0),
+    trialFilesDeleted: Number(rows[0]?.trial_files_deleted ?? 0),
+  };
 }

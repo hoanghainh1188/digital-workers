@@ -46,6 +46,7 @@ export const ALLOWED_IMPORTS: readonly string[] = [
   'operator',
   'heapq',
   'bisect',
+  'time',
   // shipped in the sandbox
   'pandas',
   'numpy',

@@ -22,6 +22,10 @@ export interface EffectiveSkill {
   readonly description: string;
   readonly versionId: string;
   readonly number: number;
+  /** The version has `scripts/` (change add-skill-scripts). */
+  readonly hasScripts: boolean;
+  /** Set when a review with script conditions approved this version (D7). */
+  readonly scriptReviewedAt: Date | null;
 }
 
 /**
@@ -38,6 +42,8 @@ export async function effectiveSkills(tx: CompanyTx, workerId: string): Promise<
       description: skillVersions.description,
       versionId: skillVersions.id,
       number: skillVersions.number,
+      hasScripts: skillVersions.hasScripts,
+      scriptReviewedAt: skillVersions.scriptReviewedAt,
     })
     .from(workerSkills)
     .innerJoin(skills, eq(skills.id, workerSkills.skillId))
@@ -69,7 +75,8 @@ export async function workersHoldingSkill(tx: CompanyTx, skillId: string): Promi
 
 /**
  * Runs in the transaction that makes a probation worker active (design D8, 0.2 #088):
- * its script skills stop being in effect (`suspended`) until review exists (change 11).
+ * its script skills whose version in use is not script-reviewed stop being in effect
+ * (`suspended`); script-reviewed ones stay (change add-skill-scripts D12).
  */
 export async function suspendScriptSkillsOnActivation(
   tx: CompanyTx,
@@ -80,7 +87,7 @@ export async function suspendScriptSkillsOnActivation(
     .select({ id: skills.id })
     .from(skills)
     .innerJoin(skillVersions, eq(skillVersions.id, skills.currentVersionId))
-    .where(eq(skillVersions.hasScripts, true));
+    .where(and(eq(skillVersions.hasScripts, true), isNull(skillVersions.scriptReviewedAt)));
   const suspended = await tx
     .update(workerSkills)
     .set({ status: 'suspended', decidedByMemberId: null, decidedAt: sql`now()` })

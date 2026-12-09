@@ -169,6 +169,20 @@
       "when": 1796778721906,
       "tag": "0023_skill_run_request",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796781471557,
+      "tag": "0024_task_script_timeout",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796782258334,
+      "tag": "0025_skill_script_retention",
+      "breakpoints": true
     }
   ]
 }

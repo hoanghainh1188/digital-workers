@@ -30,6 +30,23 @@ export const SCRIPT_TOOL_TEXTS = {
   notScriptReviewed: 'Version kỹ năng này chưa qua kiểm duyệt script nên chưa chạy được.',
   tooManyRuns: `Đã chạy script tối đa ${SCRIPT_RUNS_PER_TASK} lần trong việc này.`,
   sendLinkHint: 'Gửi link tải cho người giao việc bằng [[file:<id>]].',
+  /** `load_skill` of a skill with scripts (D5). */
+  scriptsHeading: '## Script',
+  canRun: 'Chạy script bằng công cụ run_skill_script.',
+  probationNote:
+    'Bạn đang thử việc: chỉ chạy script với file có sẵn trong gói kỹ năng (packageInputs), không gửi file tự viết hay yêu cầu riêng.',
+  modelUnavailable: 'Script của kỹ năng này chưa chạy được với mô hình hiện tại.',
+  /** Tool result (D5). */
+  status: {
+    succeeded: 'Script chạy xong.',
+    timed_out: 'Script chạy quá thời gian nên đã bị dừng.',
+    stopped: 'Lần chạy đã bị dừng.',
+    output_too_large: 'File kết quả quá giới hạn (tối đa 10 file, tổng 20 MB) nên không lấy về.',
+    failed: 'Script không chạy được.',
+  },
+  outputsHeading: 'File kết quả:',
+  noOutputs: 'Không có file kết quả.',
+  logHeading: 'Nhật ký (4 KB cuối):',
 } as const;
 
 /** Trial-run refusals on the review screen (D8). */
@@ -40,4 +57,9 @@ export const SCRIPT_TRIAL_TEXTS = {
   noScriptConditions: 'Lần kiểm duyệt này không có script cần chạy thử.',
   /** Fixed request of a probation run (D5): no free-form text reaches the sandbox. */
   probationInstruction: 'Chạy script với các file mẫu đã chọn.',
+} as const;
+
+/** Download of a script run's file (D8, spec data-retention). */
+export const SCRIPT_FILE_TEXTS = {
+  expired: 'Không tải được: file đã quá 90 ngày nên đã bị xoá.',
 } as const;

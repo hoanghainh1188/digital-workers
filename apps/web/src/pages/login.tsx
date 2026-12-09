@@ -13,7 +13,8 @@ import { authClient } from '@/lib/auth-client';
 import { type FieldErrors, fromZodIssues, toFieldErrors } from '@/lib/form-errors';
 import { forgetMe } from '@/lib/queries';
 
-export function LoginPage() {
+/** `returnTo`: a checked path on this site (`safeReturnPath`), `/` by default. */
+export function LoginPage({ returnTo = '/' }: { returnTo?: string } = {}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
@@ -49,7 +50,7 @@ export function LoginPage() {
         return;
       }
       forgetMe(queryClient);
-      await navigate({ to: '/' });
+      await navigate({ href: returnTo });
     } catch {
       setFailure(t('app.error.network'));
     } finally {
@@ -65,7 +66,7 @@ export function LoginPage() {
           {failure}
         </Callout>
       ) : null}
-      <GoogleSignIn />
+      <GoogleSignIn callbackURL={returnTo} />
       <form className="grid gap-4" noValidate onSubmit={onSubmit}>
         <Field id="email" label={t('login.email')} error={errors.email}>
           {(aria) => (

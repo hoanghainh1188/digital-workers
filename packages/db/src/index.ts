@@ -69,6 +69,7 @@ export {
 } from './skills.ts';
 export {
   type AttentionKind,
+  addTaskCharge,
   claimTask,
   closeWindowIfDue,
   databaseNow,

@@ -5,8 +5,11 @@ import { authClient } from '@/lib/auth-client';
 import { publicConfigQuery } from '@/lib/queries';
 import { Divider } from './auth-layout.tsx';
 
-/** "Continue with Google" + divider, shown only when the API has Google configured. */
-export function GoogleSignIn() {
+/**
+ * "Continue with Google" + divider, shown only when the API has Google configured.
+ * `callbackURL`: a path on this site to land on afterwards (already checked by the caller).
+ */
+export function GoogleSignIn({ callbackURL = '/' }: { callbackURL?: string } = {}) {
   const config = useQuery(publicConfigQuery);
   if (!config.data?.googleEnabled) return null;
   return (
@@ -15,7 +18,7 @@ export function GoogleSignIn() {
         type="button"
         variant="google"
         block
-        onClick={() => authClient.signIn.social({ provider: 'google', callbackURL: '/' })}
+        onClick={() => authClient.signIn.social({ provider: 'google', callbackURL })}
       >
         <GoogleLogo />
         {t('signup.google')}

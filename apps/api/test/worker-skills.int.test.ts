@@ -8,7 +8,7 @@ import {
   type TestApp,
 } from './support/harness.ts';
 import { call, seedOrg, sqlIn } from './support/org.ts';
-import { throughReview } from './support/reviews.ts';
+import { approveFully, reviewDetail, throughReview } from './support/reviews.ts';
 import { approvedSkill, assign, createSkill, raw, skillMd, skillName } from './support/skills.ts';
 import { addAccounting, transition, type WorkerTenant, workerIn } from './support/workers.ts';
 
@@ -152,16 +152,29 @@ describe('worker skills (spec worker-skills)', () => {
   });
 
   describe('Kỹ năng có script (6.2, 6.3)', () => {
-    it('có scripts/ → rủi ro cao, không giao được cho worker chính thức khi chưa kiểm duyệt (test bắt buộc)', async () => {
+    // Change add-skill-scripts D12 replaces the old "→ 409 SKILL_NEEDS_REVIEW" test.
+    it('có scripts/ → rủi ro cao; giao cho worker Chính thức / Tạm nghỉ → 202 + Review mức cao, kể cả Owner', async () => {
       const skill = await approvedSkill(t.app, a.owner.cookie, { scripts: true });
       const detail = (await call(t.app, 'GET', `/api/skills/${skill.id}`, a.owner.cookie)).json();
       expect(detail).toMatchObject({ risk: 'high', hasScripts: true });
       for (const status of ['active', 'suspended'] as const) {
         const worker = await workerIn(t, a, status);
         const res = await assign(t.app, a.owner.cookie, worker, skill.id);
-        expect(res.statusCode).toBe(409);
-        expect(res.json().error.code).toBe('SKILL_NEEDS_REVIEW');
-        expect(await rowsOf(a.companyId, worker)).toEqual([]);
+        expect(res.statusCode).toBe(202);
+        expect(res.json()).toMatchObject({ risk: 'high', status: 'pending' });
+        expect(await rowsOf(a.companyId, worker)).toEqual([
+          { skill_id: skill.id, status: 'pending' },
+        ]);
+        // Version script-reviewed already: no script conditions on this review.
+        const review = await reviewDetail(t.app, a.owner.cookie, res.json().reviewId);
+        expect(review.kind).toBe('skill_assignment');
+        expect(review.script?.required ?? false).toBe(false);
+        expect((await approveFully(t.app, a.owner.cookie, res.json().reviewId)).statusCode).toBe(
+          200,
+        );
+        expect(await rowsOf(a.companyId, worker)).toEqual([
+          { skill_id: skill.id, status: 'active' },
+        ]);
       }
       const probation = await workerIn(t, a, 'probation');
       expect((await assign(t.app, a.admin.cookie, probation, skill.id)).json().status).toBe(
@@ -172,28 +185,77 @@ describe('worker skills (spec worker-skills)', () => {
       );
     });
 
-    it('worker Thử việc có kỹ năng script lên Chính thức → Tạm khoá, kỹ năng khác giữ nguyên', async () => {
-      const script = await approvedSkill(t.app, a.owner.cookie, { scripts: true });
+    it('version có script duyệt từ trước change 15 → Review có điều kiện script, worker chưa dùng', async () => {
+      const skill = await approvedSkill(t.app, a.owner.cookie, { scripts: true });
+      await sqlIn(
+        harness,
+        a.companyId,
+        'update skill_versions set script_reviewed_at = null, script_review_id = null where skill_id = $1',
+        [skill.id],
+      );
+      const worker = await workerIn(t, a, 'active');
+      const res = await assign(t.app, a.admin.cookie, worker, skill.id);
+      expect(res.statusCode).toBe(202);
+      const review = await reviewDetail(t.app, a.admin.cookie, res.json().reviewId);
+      expect(review.script).toMatchObject({ required: true });
+      expect(await rowsOf(a.companyId, worker)).toEqual([
+        { skill_id: skill.id, status: 'pending' },
+      ]);
+    });
+
+    it('giao kỹ năng có script cho worker công ty khác → 404, không có yêu cầu hay Review', async () => {
+      const skill = await approvedSkill(t.app, a.owner.cookie, { scripts: true });
+      const theirs = await workerIn(t, b, 'active');
+      const before = await sqlIn(harness, a.companyId, 'select count(*)::int as n from reviews');
+      const res = await assign(t.app, a.admin.cookie, theirs, skill.id);
+      expect(res.statusCode).toBe(404);
+      expect(await sqlIn(harness, a.companyId, 'select count(*)::int as n from reviews')).toEqual(
+        before,
+      );
+      expect(await rowsOf(b.companyId, theirs)).toEqual([]);
+    });
+
+    it('worker Thử việc lên Chính thức → chỉ kỹ năng script chưa kiểm duyệt script Tạm khoá', async () => {
+      const reviewed = await approvedSkill(t.app, a.owner.cookie, { scripts: true });
+      const legacy = await approvedSkill(t.app, a.owner.cookie, { scripts: true });
+      await sqlIn(
+        harness,
+        a.companyId,
+        'update skill_versions set script_reviewed_at = null, script_review_id = null where skill_id = $1',
+        [legacy.id],
+      );
       const plain = await approvedSkill(t.app, a.owner.cookie);
       const worker = await workerIn(t, a, 'probation');
-      await assign(t.app, a.owner.cookie, worker, script.id);
-      await decide(a.owner.cookie, worker, script.id, 'approve');
+      for (const skill of [reviewed, legacy]) {
+        await assign(t.app, a.owner.cookie, worker, skill.id);
+        await decide(a.owner.cookie, worker, skill.id, 'approve');
+      }
       await assign(t.app, a.owner.cookie, worker, plain.id);
-      const res = await transition(t.app, a.owner.cookie, worker, 'activate', 'probation');
-      expect(res.statusCode).toBe(200);
+      // A script skill that stays in effect weighs on the promotion: a full (high) review.
+      expect(
+        await throughReview(t.app, a.owner.cookie, () =>
+          transition(t.app, a.owner.cookie, worker, 'activate', 'probation'),
+        ),
+      ).toBe(200);
       const rows = Object.fromEntries(
         (await rowsOf(a.companyId, worker)).map((r) => [r.skill_id, r.status]),
       );
-      expect(rows).toEqual({ [script.id]: 'suspended', [plain.id]: 'active' });
+      expect(rows).toEqual({
+        [reviewed.id]: 'active',
+        [legacy.id]: 'suspended',
+        [plain.id]: 'active',
+      });
       expect((await audits(a.companyId, 'worker_skill.suspended')).at(-1)?.target_id).toBe(
-        `${worker}:${script.id}`,
+        `${worker}:${legacy.id}`,
       );
       const view = await list(a.owner.cookie, worker);
-      expect(view.skills.find((s: { skillId: string }) => s.skillId === script.id).status).toBe(
+      expect(view.skills.find((s: { skillId: string }) => s.skillId === legacy.id).status).toBe(
         'suspended',
       );
     });
-    it('duyệt version thêm scripts/ → worker Chính thức Tạm khoá, worker Thử việc dùng version mới (#115)', async () => {
+
+    // Change add-skill-scripts D12 replaces #115 here: an approved script version is script-reviewed.
+    it('duyệt version thêm scripts/ (đủ điều kiện script) → worker Chính thức và Thử việc đều dùng version mới', async () => {
       const skill = await approvedSkill(t.app, a.owner.cookie);
       const active = await workerIn(t, a, 'active');
       const probation = await workerIn(t, a, 'probation');
@@ -225,9 +287,14 @@ describe('worker skills (spec worker-skills)', () => {
           }),
         ),
       ).toBe(200);
-      expect(await rowsOf(a.companyId, active)).toEqual([
-        { skill_id: skill.id, status: 'suspended' },
-      ]);
+      expect(await rowsOf(a.companyId, active)).toEqual([{ skill_id: skill.id, status: 'active' }]);
+      const [version] = await sqlIn(
+        harness,
+        a.companyId,
+        'select script_reviewed_at is not null as reviewed from skill_versions where skill_id = $1 and number = 2',
+        [skill.id],
+      );
+      expect(version).toEqual({ reviewed: true });
       expect(await rowsOf(a.companyId, probation)).toEqual([
         { skill_id: skill.id, status: 'active' },
       ]);

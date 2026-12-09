@@ -14,11 +14,13 @@ import type { ReactNode } from 'react';
 import { z } from 'zod';
 import { AppShell, type SignedInMe } from '@/components/app/app-shell';
 import { NotFoundPage } from '@/components/app/not-found';
+import { RunFileDownload } from '@/components/files/run-file-download';
 import { PlatformShell } from '@/components/platform/platform-shell';
 import { Callout } from '@/components/ui/callout';
 import { t } from '@/i18n/t';
 import { INBOX_BOXES } from '@/lib/approvals';
 import { type Me, meQuery } from '@/lib/queries';
+import { safeReturnPath } from '@/lib/return-to';
 import { REVIEW_TABS } from '@/lib/reviews';
 import { ApprovalsPage } from '@/pages/approvals';
 import { ChatPage } from '@/pages/chat';
@@ -68,6 +70,9 @@ const guestOnly = async ({ context }: { context: RouterContext }) => {
   if (await loadMe(context)) throw redirect({ to: '/' });
 };
 
+/** `/login?redirect=/files/…`: where to go once signed in (only a path on this site). */
+const loginSearch = z.object({ redirect: z.string().optional().catch(undefined) });
+
 const signupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/signup',
@@ -78,8 +83,14 @@ const signupRoute = createRoute({
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
-  beforeLoad: guestOnly,
-  component: LoginPage,
+  validateSearch: loginSearch,
+  beforeLoad: async ({ context, search }) => {
+    if (await loadMe(context)) throw redirect({ href: safeReturnPath(search.redirect) });
+  },
+  component: function LoginRoute() {
+    const { redirect: returnTo } = loginRoute.useSearch();
+    return <LoginPage returnTo={safeReturnPath(returnTo)} />;
+  },
 });
 
 /** Where a platform admin belongs: TOTP setup until it is on, then the admin pages. */
@@ -407,6 +418,24 @@ const connectorsRoute = createRoute({
   component: () => <InApp render={(me) => <ConnectorsPage me={me} />} />,
 });
 
+/**
+ * Download link of a script output, sent in chat (change add-skill-scripts D8). Not signed
+ * in → sign in, then back here; the API decides who may download (others see "not found").
+ */
+const runFileRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/files/$runId/$fileId',
+  beforeLoad: async ({ context, location }) => {
+    const me = await loadMe(context);
+    if (!me) throw redirect({ to: '/login', search: { redirect: location.href } });
+    await requireCompany({ context });
+  },
+  component: function RunFileRoute() {
+    const { runId, fileId } = runFileRoute.useParams();
+    return <InApp render={() => <RunFileDownload runId={runId} fileId={fileId} />} />;
+  },
+});
+
 /** Second sign-in step; reachable only with Better Auth's challenge cookie. */
 const twoFactorRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -520,6 +549,7 @@ const routeTree = rootRoute.addChildren([
   creditRoute,
   payrollRoute,
   connectorsRoute,
+  runFileRoute,
   twoFactorRoute,
   platformSetupRoute,
   platformCompaniesRoute,

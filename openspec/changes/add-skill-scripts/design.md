@@ -130,7 +130,7 @@ Khai báo trong `skill-tools.ts`, dựng theo luật `skill-scripts`:
 - **`inputs` của Chính thức**: là văn bản do mô hình viết. Mô hình chỉ có trong ngữ cảnh những gì worker được đọc (tool connector đã kiểm `WorkerGrant`, tin của người giao việc), nên điều kiện "chỉ dữ liệu worker có quyền đọc" (FR-14-02) được giữ: tool không có đường nào để đọc thêm dữ liệu.
   - Đã cân nhắc: cho tham chiếu kết quả tool trước (`fromToolCall`). Bỏ trong MVP: phức tạp hơn mà không chặn thêm được gì.
 - **Visibility**: `run_skill_script` là `private` (như `read_skill_file`), nên trong nhóm thì kết quả đi theo luật gửi riêng (#160).
-- **Kết quả trả mô hình**: trạng thái, danh sách file ra, nội dung file văn bản (cắt 32 KB, `truncateUtf8`), log 4 KB cuối, tất cả trong `wrapData('script:<run id>/…')`. Thêm dòng hướng dẫn cố định: "Gửi link tải cho người giao việc bằng `[[file:<id>]]`". Khi gửi tin, sink thay chỗ đó bằng link web tuyệt đối (`/api/skill-runs/<run>/files/<file>`). Mô hình không tự bịa được link: id lạ thì bị bỏ.
+- **Kết quả trả mô hình**: trạng thái, danh sách file ra, nội dung file văn bản (cắt 32 KB, `truncateUtf8`), log 4 KB cuối, tất cả trong `wrapData('script:<run id>/…')`. Thêm dòng hướng dẫn cố định: "Gửi link tải cho người giao việc bằng `[[file:<id>]]`". Khi gửi tin, sink thay chỗ đó bằng link web tuyệt đối tới trang `/files/<run>/<file>`. Trang này chưa đăng nhập thì chuyển sang `/login?redirect=…` (chỉ nhận đường dẫn trong site), rồi tải file qua `GET /api/skill-runs/<run>/files/<file>` và báo bằng tiếng Việt khi file đã dọn / không có quyền (một người chỉ thuộc một công ty nên không có trường hợp đổi công ty). Mô hình không tự bịa được link: id lạ thì bị bỏ.
 - `load_skill` của kỹ năng có script ghi thêm danh sách script và câu "dùng `run_skill_script`", hoặc câu "chưa chạy được với mô hình hiện tại" / "chưa qua kiểm duyệt script".
 
 ### D6. `SkillRun` và file (`packages/db`)
@@ -202,7 +202,7 @@ Job chết giữa chừng (deploy): dòng `running` có `claimed_at` quá 5 phú
 
 ### D10. Bộ quét (`packages/scanner`)
 
-- `ALLOWED_IMPORTS` = thư viện chuẩn an toàn (`csv json math decimal datetime re statistics collections itertools functools string textwrap unicodedata os os.path pathlib sys argparse io zipfile typing dataclasses enum fractions random uuid hashlib base64 calendar locale copy operator heapq bisect`) + thư viện có sẵn trong sandbox theo tài liệu (`pandas numpy scipy sklearn statsmodels matplotlib seaborn pyarrow openpyxl xlsxwriter xlrd PIL pptx docx pypdf pdfplumber pypdfium2 pdf2image pdfkit tabula reportlab img2pdf sympy mpmath tqdm dateutil pytz joblib`).
+- `ALLOWED_IMPORTS` = thư viện chuẩn an toàn (`csv json math decimal datetime re statistics collections itertools functools string textwrap unicodedata os os.path pathlib sys argparse io zipfile typing dataclasses enum fractions random uuid hashlib base64 calendar locale copy operator heapq bisect time`) + thư viện có sẵn trong sandbox theo tài liệu (`pandas numpy scipy sklearn statsmodels matplotlib seaborn pyarrow openpyxl xlsxwriter xlrd PIL pptx docx pypdf pdfplumber pypdfium2 pdf2image pdfkit tabula reportlab img2pdf sympy mpmath tqdm dateutil pytz joblib`).
   - `os` và `sys` được phép, vì các luật `script_shell` / `script_env` / `script_path` đã bắt phần nguy hiểm của chúng.
 - `script_import` → mức **trung bình**, câu "Thư viện không có sẵn trong sandbox: {module}. Sandbox không có mạng nên không cài thêm được."
 - `script_eval` mở rộng: `importlib`, `ctypes`, `pickle.load(s)`, `marshal`, `__builtins__`.
@@ -235,6 +235,7 @@ Phần giao đang Tạm khoá từ trước giữ nguyên, muốn dùng lại th
 
 ## Risks / Trade-offs
 
+- **[Trần tiền mỗi `Task` (#123) chỉ kiểm trước lượt gọi mô hình]** → một lần chạy script (tối đa 120 giây sandbox + các lượt mô hình trong đó) có thể làm `Task` vượt trần một chút; lượt gọi tiếp theo mới dừng. Chấp nhận vì lần chạy đã bị giới hạn thời gian và 3 lần / `Task`.
 - **[API Skills / code execution còn beta, có thể đổi]** → mọi chi tiết gói gọn trong `sandbox.ts`. Bộ test hợp đồng ghi lại đúng dạng gọi. Lúc apply, đọc lại tài liệu và ghi phiên bản tool / header vào PR.
 - **[Mô hình trong sandbox không chạy đúng lệnh, tự viết code khác]** (bản vẽ: "tự vẽ mã QR") → vẫn nằm trong sandbox không mạng, bị giới hạn 120 giây và 4 lượt. Người duyệt thấy log khi chạy thử. Không có cách ép tuyệt đối trừ khi bỏ mô hình, mà Anthropic không có API chạy code không qua mô hình.
 - **[Dữ liệu ra nước ngoài]** → chỉ file được chọn đi ra, xoá ngay sau mỗi lần chạy. Luồng này nằm trong điều khoản NFR-04 (như gọi mô hình). Ghi thêm "file gửi vào sandbox" vào `architecture.md` mục 8.

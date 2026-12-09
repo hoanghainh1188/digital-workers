@@ -49,6 +49,7 @@ describe('script rules (task 3.3)', () => {
     'import os',
     'import os.path\nimport sys',
     'from pathlib import Path\np = Path("out/a.csv")',
+    'import time\ntime.sleep(1)',
   ])('%j → no library finding', (code) => {
     expect(scanScript(code)).toEqual(['executable_file']);
   });

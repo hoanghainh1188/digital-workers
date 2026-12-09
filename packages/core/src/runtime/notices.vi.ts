@@ -17,6 +17,7 @@ export type NoticeKind =
   | 'credit_exhausted_midway'
   | 'runner_lost'
   | 'permission_denied'
+  | 'script_timeout'
   | 'error';
 
 const NOTICES: Readonly<Record<NoticeKind, (workerName: string) => string>> = {
@@ -38,6 +39,9 @@ const NOTICES: Readonly<Record<NoticeKind, (workerName: string) => string>> = {
   // Change add-connector-google-sheets D8: the same sentence wherever the Task came from.
   permission_denied: () =>
     'Worker không có quyền làm việc này với dữ liệu được yêu cầu nên đã dừng. Người quản lý đã được báo.',
+  // Change add-skill-scripts D2: the Task ends failed when a script runs past its deadline.
+  script_timeout: () =>
+    'Script của kỹ năng chạy quá thời gian cho phép nên việc này đã dừng. Hãy chia nhỏ dữ liệu hoặc báo người quản lý.',
   error: () => 'Có lỗi khi làm việc này. Vui lòng thử lại sau.',
 };
 
