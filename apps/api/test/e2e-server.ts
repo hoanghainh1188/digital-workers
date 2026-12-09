@@ -53,19 +53,26 @@ import {
   createRecordingChannelQueue,
   createRecordingGrantQueue,
   createRecordingSkillBuilderQueue,
-  createRecordingSkillScriptQueue,
   type ScheduleNotifyJob,
   type ScheduleQueue,
+  type SkillScriptQueue,
   type TaskJob,
   type TaskQueue,
 } from '@dw/db/queue';
 import { addModelPrice } from '@dw/db/testing/fixtures';
 import { createGateway } from '@dw/llm';
-import { createFakeModels, type FakeReply, type FakeRequest } from '@dw/llm/testing';
+import {
+  createFakeModels,
+  type FakeReply,
+  type FakeRequest,
+  type FakeScriptOutcome,
+  fakeSandbox,
+} from '@dw/llm/testing';
 import { createMemoryMailer } from '@dw/mail';
 // Test-only bridge to the runner: the same handlers apps/runner/src/main.ts wires to pg-boss.
 import { type ApprovalJobs, createApprovalJobs } from '../../runner/src/approval-jobs.ts';
 import { createScheduleJobs, type ScheduleJobs } from '../../runner/src/schedule-jobs.ts';
+import { createScriptTrialJob } from '../../runner/src/skill-scripts/trial.ts';
 import { createTaskHandlers, type TaskHandlers } from '../../runner/src/tasks.ts';
 import { buildApp } from '../src/app.ts';
 import { startChatListener } from '../src/chat/listener.ts';
@@ -181,6 +188,38 @@ const scheduleQueue: ScheduleQueue = {
         .catch((error: unknown) => logger.error({ error }, 'e2e schedule notice failed'));
     }, 250),
 };
+// Script trial runs of reviews (change 15b D7): a fake Anthropic sandbox, run in this process
+// after the request's transaction has committed. `tao_phieu.py` ends after about 1 second with
+// one output file; `cham.py` runs until it is stopped (the job polls `stop_requested`).
+const WORKER_MODEL = { provider: 'anthropic', id: FAKE_MODEL } as const;
+// Claiming a run is atomic (claimSkillRun), so each job runs twice to ride out a slow commit.
+const TRIAL_START_DELAYS_MS = [250, 1_500];
+function e2eScript(input: { readonly text: string }): FakeScriptOutcome {
+  if (input.text.includes('scripts/cham.py')) return { hangOnTurn: 1 };
+  return {
+    delayMs: 1_000,
+    log: 'Đã tạo phiếu cho đơn DH-1042.',
+    files: [{ filename: 'phieu-DH-1042.pdf', mediaType: 'application/pdf', size: 2_048 }],
+  };
+}
+const runScriptTrial = createScriptTrialJob({
+  database,
+  sandbox: fakeSandbox({ database, script: e2eScript, logger }),
+  workerModel: WORKER_MODEL,
+  logger,
+  stopPollMs: 500,
+});
+const skillScriptQueue: SkillScriptQueue = {
+  trial: async (job) => {
+    for (const ms of TRIAL_START_DELAYS_MS) {
+      setTimeout(() => {
+        runScriptTrial(job).catch((error: unknown) =>
+          logger.error({ error }, 'e2e script trial failed'),
+        );
+      }, ms);
+    }
+  },
+};
 const webChannel = createWebChannel(database);
 const secrets = createSecretBox(config.ENCRYPTION_KEY);
 approvalJobs = createApprovalJobs({
@@ -205,7 +244,7 @@ handlers = createTaskHandlers({
   channel: webChannel,
   approvals: { actions: workerActions({ demo: true }), queue: approvalQueue },
   queue: chatQueue,
-  model: { provider: 'anthropic', id: FAKE_MODEL },
+  model: WORKER_MODEL,
   limits: DEFAULT_TASK_LIMITS,
   window: WINDOW,
   logger,
@@ -233,7 +272,8 @@ const platform = createPlatform({
   chatWindow: WINDOW,
   channelQueue: createRecordingChannelQueue(),
   skillBuilderQueue: createRecordingSkillBuilderQueue(),
-  skillScriptQueue: createRecordingSkillScriptQueue(),
+  skillScriptQueue,
+  workerModel: WORKER_MODEL,
   approvalQueue,
   demoActions: config.DEMO_ACTIONS,
   connectors: { connect: connectAny },

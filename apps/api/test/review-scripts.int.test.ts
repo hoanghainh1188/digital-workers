@@ -108,6 +108,56 @@ describe('review scripts (spec reviews, skill-scripts)', () => {
       expect(list.reviews.find((r: { id: string }) => r.id === reviewId)?.hasScripts).toBe(true);
     });
 
+    it('cờ hasScripts: version có script có cờ, version không script không có, không lẫn công ty (15b 1.2)', async () => {
+      const { reviewId } = await scriptReview();
+      const plain = await scriptReview(a.owner.cookie, {});
+      const list = (await call(t.app, 'GET', '/api/reviews?status=pending', a.admin.cookie)).json();
+      const flag = (id: string) =>
+        list.reviews.find((r: { id: string }) => r.id === id)?.hasScripts as boolean | undefined;
+      expect(flag(reviewId)).toBe(true);
+      expect(flag(plain.reviewId)).toBe(false);
+      for (const review of list.reviews as { kind: string; hasScripts: boolean }[]) {
+        if (review.kind !== 'skill_version' && review.kind !== 'skill_assignment') {
+          expect(review.hasScripts).toBe(false);
+        }
+      }
+      const other = (
+        await call(t.app, 'GET', '/api/reviews?status=pending', b.admin.cookie)
+      ).json();
+      expect(other.reviews.some((r: { id: string }) => r.id === reviewId)).toBe(false);
+    });
+
+    it('trialAvailable: Anthropic → true, OpenAI → false + 409, không nêu mô hình, công ty khác 404 (15b 1.1)', async () => {
+      const { reviewId } = await scriptReview();
+      const detail = await reviewDetail(t.app, a.admin.cookie, reviewId);
+      expect(detail.script.trialAvailable).toBe(true);
+      const openai = makeApp(harness, {
+        workerModel: { provider: 'openai', id: 'gpt-5.5-mini' },
+        skillScriptQueue: autoFinishingTrials(t.skillScriptQueue),
+      });
+      try {
+        const res = await call(openai.app, 'GET', `/api/reviews/${reviewId}`, a.admin.cookie);
+        expect(res.statusCode).toBe(200);
+        expect(res.json().script.trialAvailable).toBe(false);
+        expect(res.body).not.toMatch(/openai|anthropic|gpt-5|claude-/i);
+        const started = await call(
+          openai.app,
+          'POST',
+          `/api/reviews/${reviewId}/trial-runs`,
+          a.admin.cookie,
+          { script: 'scripts/a.py', scanRevision: res.json().scanRevision },
+        );
+        expect(started.statusCode).toBe(409);
+        expect(started.json().error.code).toBe('sandbox_unavailable');
+      } finally {
+        await openai.app.close();
+      }
+      const anthropic = await call(t.app, 'GET', `/api/reviews/${reviewId}`, a.admin.cookie);
+      expect(anthropic.body).not.toMatch(/claude-sonnet|anthropic/i);
+      const other = await call(t.app, 'GET', `/api/reviews/${reviewId}`, b.admin.cookie);
+      expect(other.statusCode).toBe(404);
+    });
+
     it('xem 2 / 3 file → 400 scripts_viewed nêu file chưa xem', async () => {
       const { reviewId } = await scriptReview();
       await open(a.admin.cookie, reviewId, 'scripts/a.py');

@@ -36,7 +36,12 @@ export function ReviewQueue({
           >
             <span className="review-q-top">
               <span className="review-kind">{kindText(item.kind)}</span>
-              <RiskBadge risk={item.risk} plain />
+              <span className="flex items-center gap-1.5">
+                {item.hasScripts ? (
+                  <span className="review-tag">{t('reviews.tag.script')}</span>
+                ) : null}
+                <RiskBadge risk={item.risk} plain />
+              </span>
             </span>
             <span className="what">
               <ReviewSubjectLine review={item} />

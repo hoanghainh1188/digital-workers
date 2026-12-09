@@ -1,11 +1,11 @@
 import { can } from '@dw/core/permissions';
 import type { ReviewKind } from '@dw/core/review';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import type { SignedInMe } from '@/components/app/app-shell';
-import { ReviewDetailView } from '@/components/reviews/detail';
+import { ReviewDetailView, type ReviewPart } from '@/components/reviews/detail';
 import { ReviewKindFilter, ReviewTabs } from '@/components/reviews/filters';
 import { ReviewHistory } from '@/components/reviews/history';
 import { ReviewQueue } from '@/components/reviews/queue';
@@ -36,11 +36,14 @@ export function ReviewsPage({
   tab,
   kind,
   id,
+  part = 'findings',
 }: {
   me: SignedInMe;
   tab: ReviewTab;
   kind: ReviewKind | null;
   id?: string;
+  /** Open part of a review with scripts (`?part=`). */
+  part?: ReviewPart;
 }) {
   const audience = audienceOf(me);
   const count = useQuery({ ...pendingCountQuery, enabled: audience === 'decider' });
@@ -62,6 +65,7 @@ export function ReviewsPage({
         kind={kind}
         id={id ?? null}
         audience={audience}
+        part={part}
       />
     </div>
   );
@@ -72,11 +76,13 @@ function TabContent({
   kind,
   id,
   audience,
+  part,
 }: {
   tab: ReviewTab;
   kind: ReviewKind | null;
   id: string | null;
   audience: Audience;
+  part: ReviewPart;
 }) {
   const list = useQuery(reviewListQuery(tab, kind));
   // Pages from "Xem thêm" belong to one fetch of the first page: when the list refetches
@@ -138,7 +144,7 @@ function TabContent({
     return (
       <div className="grid max-w-[52rem] gap-3">
         <BackLink tab={tab} kind={kind} always />
-        <Detail id={id} />
+        <Detail id={id} part={part} />
       </div>
     );
   }
@@ -160,7 +166,7 @@ function TabContent({
       </div>
       <div className="inbox-detail grid gap-3">
         {id ? <BackLink tab={tab} kind={kind} /> : null}
-        {selected ? <Detail id={selected} /> : null}
+        {selected ? <Detail id={selected} part={part} /> : null}
       </div>
     </div>
   );
@@ -187,8 +193,17 @@ function BackLink({
   );
 }
 
-function Detail({ id }: { id: string }) {
+function Detail({ id, part }: { id: string; part: ReviewPart }) {
   const { data, error, isPending } = useQuery(reviewDetailQuery(id));
+  const navigate = useNavigate();
+  // The part goes into the URL of this review (the first one of the queue has no id yet).
+  const onPart = (next: ReviewPart) =>
+    void navigate({
+      to: '/reviews/$id',
+      params: { id },
+      search: (prev: Record<string, unknown>) => ({ ...prev, part: next }),
+      replace: true,
+    });
   if (isPending) return <p className="text-sm text-muted-foreground">{t('app.loading')}</p>;
   if (error) {
     const missing = error instanceof ApiError && error.status === 404;
@@ -201,7 +216,7 @@ function Detail({ id }: { id: string }) {
       <Callout tone="danger">{apiErrorMessage(error)}</Callout>
     );
   }
-  return <ReviewDetailView key={data.id} detail={data} />;
+  return <ReviewDetailView key={data.id} detail={data} part={part} onPart={onPart} />;
 }
 
 function Empty({ tab, audience }: { tab: ReviewTab; audience: Audience }) {

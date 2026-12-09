@@ -288,6 +288,7 @@ export async function approveReview(
   actor: FreshActor,
   id: string,
   input: ApproveInput,
+  options: ReviewDetailOptions,
 ): Promise<Outcome<ReviewView | ReviewGate>> {
   const found = await reviewById(tx, id);
   if (!found) return notFound;
@@ -302,7 +303,7 @@ export async function approveReview(
   }
   const viewed = await hasViewedReview(tx, id, actor.memberId);
   const decided = await approveChecked(tx, actor, review, input, viewed);
-  return decided.ok ? ok(await reviewView(tx, actor, decided.value)) : decided;
+  return decided.ok ? ok(await reviewView(tx, actor, decided.value, options)) : decided;
 }
 
 /**
@@ -358,6 +359,7 @@ export async function rejectReview(
   actor: FreshActor,
   id: string,
   reason: string,
+  options: ReviewDetailOptions,
 ): Promise<Outcome<ReviewView>> {
   const found = await reviewById(tx, id);
   if (!found) return notFound;
@@ -365,7 +367,7 @@ export async function rejectReview(
   const review = await reviewById(tx, id, { lock: true });
   if (!review) return notFound;
   const decided = await rejectLocked(tx, actor, review, reason);
-  return decided.ok ? ok(await reviewView(tx, actor, decided.value)) : decided;
+  return decided.ok ? ok(await reviewView(tx, actor, decided.value, options)) : decided;
 }
 
 /** POST /api/reviews/:id/rescan — same content, current scanner; acknowledgements reset. */
@@ -373,6 +375,7 @@ export async function rescan(
   tx: CompanyTx,
   actor: FreshActor,
   id: string,
+  options: ReviewDetailOptions,
 ): Promise<Outcome<ReviewView>> {
   const found = await reviewById(tx, id);
   if (!found) return notFound;
@@ -380,7 +383,7 @@ export async function rescan(
   const review = await reviewById(tx, id, { lock: true });
   if (!review) return notFound;
   if (review.status !== 'pending') return notPending();
-  return ok(await reviewView(tx, actor, await scanNow(tx, actor, review)));
+  return ok(await reviewView(tx, actor, await scanNow(tx, actor, review), options));
 }
 
 /** The pending review of a subject, for the old routes. */
@@ -437,10 +440,16 @@ export interface ReviewView {
   readonly script: ScriptSection | null;
 }
 
+/** Detail options: whether the trial model can run the sandbox (add-skill-scripts-ui D5). */
+export interface ReviewDetailOptions {
+  readonly trialAvailable: boolean;
+}
+
 async function reviewView(
   tx: CompanyTx,
   actor: FreshActor,
   review: ReviewRow,
+  options: ReviewDetailOptions,
 ): Promise<ReviewView> {
   const names = await reviewNames(tx, review);
   const history = await reviewHistory(tx, review.id);
@@ -485,7 +494,7 @@ async function reviewView(
       ? { id: review.decidedByMemberId, name: names.decidedByName }
       : null,
     history: history.map((entry) => ({ ...entry, at: entry.at.toISOString() })),
-    script: await scriptSection(tx, review, actor.memberId),
+    script: await scriptSection(tx, review, actor.memberId, options.trialAvailable),
   };
 }
 
@@ -497,10 +506,11 @@ export async function reviewDetail(
   tx: CompanyTx,
   actor: FreshActor,
   id: string,
+  options: ReviewDetailOptions,
 ): Promise<Outcome<ReviewView>> {
   const visible = await visibleReview(tx, actor, id);
   if (!visible) return notFound;
-  if (!isDecider(actor)) return ok(await reviewView(tx, actor, visible));
+  if (!isDecider(actor)) return ok(await reviewView(tx, actor, visible, options));
   let review = visible;
   if (review.findings === null && review.status === 'pending') {
     await lockSubject(tx, review);
@@ -510,5 +520,5 @@ export async function reviewDetail(
     }
   }
   await recordReviewView(tx, review.id, actor.memberId);
-  return ok(await reviewView(tx, actor, review));
+  return ok(await reviewView(tx, actor, review, options));
 }

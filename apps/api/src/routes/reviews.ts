@@ -26,6 +26,7 @@ import {
   startTrial,
   stopTrial,
   type TrialDeps,
+  trialAvailable,
 } from '../reviews/trials.ts';
 import { companyContext } from '../tenancy/index.ts';
 import { type FreshActor, workerActor } from '../workers/people.ts';
@@ -123,6 +124,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
   const routes = app.withTypeProvider<ZodTypeProvider>();
   const { guards, database } = deps;
   const isUuid = (id: string) => z.uuid().safeParse(id).success;
+  const detailOptions = { trialAvailable: trialAvailable(deps.reviewScripts) };
 
   async function run<T>(
     request: FastifyRequest,
@@ -157,7 +159,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
     { preHandler: guards.requireCompany, schema: { params: idParams } },
     async (request, reply) =>
       run(request, reply, { type: 'review', id: request.params.id }, (tx, actor) =>
-        reviewDetail(tx, actor, request.params.id),
+        reviewDetail(tx, actor, request.params.id, detailOptions),
       ),
   );
 
@@ -169,7 +171,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
     },
     async (request, reply) =>
       run(request, reply, { type: 'review', id: request.params.id }, (tx, actor) =>
-        approveReview(tx, actor, request.params.id, request.body),
+        approveReview(tx, actor, request.params.id, request.body, detailOptions),
       ),
   );
 
@@ -181,7 +183,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
     },
     async (request, reply) =>
       run(request, reply, { type: 'review', id: request.params.id }, (tx, actor) =>
-        rejectReview(tx, actor, request.params.id, request.body.reason),
+        rejectReview(tx, actor, request.params.id, request.body.reason, detailOptions),
       ),
   );
 
@@ -190,7 +192,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
     { preHandler: guards.requirePermission('review.decide'), schema: { params: idParams } },
     async (request, reply) =>
       run(request, reply, { type: 'review', id: request.params.id }, (tx, actor) =>
-        rescan(tx, actor, request.params.id),
+        rescan(tx, actor, request.params.id, detailOptions),
       ),
   );
 

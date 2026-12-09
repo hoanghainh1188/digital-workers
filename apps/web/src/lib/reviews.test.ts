@@ -39,6 +39,7 @@ describe('fullApprovalReady', () => {
       missing: ['acknowledgements', 'note'],
       unread: 2,
       notable: 3,
+      unviewedScripts: [],
     });
   });
 
