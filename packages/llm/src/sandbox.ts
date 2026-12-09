@@ -220,6 +220,10 @@ export function createSandbox(deps: SandboxDeps): Sandbox {
       const fileIds: string[] = [];
       const errorCodes: string[] = [];
       let containerStartedAt: Date | null = null;
+      // Time of the call in flight: becomes the container's start only once the provider
+      // answered, or the call was cut by the deadline / Stop (the container was live then).
+      // A refused first call (4xx) never creates a container, so it is never billed.
+      let callStartedAt: Date | null = null;
       let containerEndedAt: Date | null = null;
       let turns = 0;
       let outputs: SandboxFile[] = [];
@@ -261,7 +265,7 @@ export function createSandbox(deps: SandboxDeps): Sandbox {
         ];
         let containerId: string | null = null;
         for (;;) {
-          containerStartedAt ??= now();
+          callStartedAt = now();
           const response = await client.message(
             {
               model: request.model.id,
@@ -276,6 +280,7 @@ export function createSandbox(deps: SandboxDeps): Sandbox {
             },
             controller.signal,
           );
+          containerStartedAt ??= callStartedAt;
           containerEndedAt = now();
           turns += 1;
           await charge(request, modelPrice, tokenUsage(response.usage), containerEndedAt, totals);
@@ -283,6 +288,8 @@ export function createSandbox(deps: SandboxDeps): Sandbox {
           fileIds.push(...execution.fileIds);
           logs.push(...execution.log);
           errorCodes.push(...execution.errorCodes);
+          // The provider's own codes stay readable in the run's log (masked, last 4 KB).
+          logs.push(...execution.errorCodes.map((code) => `[code_execution error: ${code}]`));
           containerId = response.container?.id ?? containerId;
           if (response.stop_reason !== 'pause_turn') break;
           if (turns > MAX_CONTINUATIONS) {
@@ -310,14 +317,14 @@ export function createSandbox(deps: SandboxDeps): Sandbox {
                 content: await client.download(meta.id, controller.signal),
               })),
             );
-            if (errorCodes.includes('execution_time_exceeded'))
-              errorCode = 'execution_time_exceeded';
+            errorCode = toolErrorCode(errorCodes);
           }
         }
       } catch (error) {
         if (reason) {
           status = reason === 'timeout' ? 'timed_out' : 'stopped';
           errorCode = reason === 'timeout' ? 'script_timeout' : 'stopped';
+          containerStartedAt ??= callStartedAt;
           if (containerStartedAt) containerEndedAt = now();
         } else {
           status = 'failed';
@@ -378,6 +385,16 @@ export function createSandbox(deps: SandboxDeps): Sandbox {
 }
 
 /** Anthropic usage → billable tokens (input_tokens already excludes cache reads / writes). */
+/**
+ * The run's `error_code` from the code execution tool's own errors (the script still ran to an
+ * answer): `execution_time_exceeded` first, else the first provider code mapped onto ours.
+ */
+export function toolErrorCode(codes: readonly string[]): ScriptErrorCode | null {
+  if (codes.length === 0) return null;
+  if (codes.includes('execution_time_exceeded')) return 'execution_time_exceeded';
+  return 'tool_error';
+}
+
 export function tokenUsage(usage: MessageUsage): TokenUsage {
   return {
     inputTokens: usage.input_tokens ?? 0,

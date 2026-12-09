@@ -2,13 +2,13 @@ import { describeError, SCRIPT_STOP_POLL_MS, type ScriptErrorCode, scriptDeadlin
 import {
   addSkillRunFile,
   type CompanyTx,
+  claimSkillRun,
   type Database,
   finishSkillRun,
   isStopRequested,
   type SkillRunRow,
   setSkillRunProviderRefs,
   skillBlobs,
-  skillRunById,
   skillRunFiles,
   skillVersionFiles,
   skillVersions,
@@ -53,9 +53,10 @@ type TrialInputs = {
   readonly inputs: { filename: string; mediaType: string; content: Buffer }[];
 };
 
+/** Takes the run (D9) and reads what it needs; null when it is not this job's to run. */
 async function loadTrial(tx: CompanyTx, runId: string): Promise<TrialInputs | null> {
-  const run = await skillRunById(tx, runId);
-  if (run?.status !== 'running' || !run.reviewId) return null;
+  const run = await claimSkillRun(tx, runId);
+  if (!run?.reviewId) return null;
   const [version] = await tx
     .select({ description: skillVersions.description })
     .from(skillVersions)

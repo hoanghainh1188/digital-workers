@@ -195,12 +195,57 @@ describe('skill-script jobs (task 4.5)', () => {
     expect((await runRow(a, runId))?.status).toBe('succeeded');
   });
 
+  it('job taken 4 minutes late, running 2 more → succeeded, the sweep leaves it', async () => {
+    const runId = await startRun(a);
+    await rows(
+      app,
+      a.companyId,
+      "update skill_runs set started_at = now() - interval '4 minutes' where id = $1",
+      [runId],
+    );
+    const pending = job({ delayMs: 500 }).run({ companyId: a.companyId, runId });
+    await sleep(200);
+    // Two minutes later by the sweep's clock: 6 minutes since creation, 2 since the job took it.
+    const sweep = createScriptSweepJob({
+      database: app,
+      sandbox: fakeSandbox({ database: app }),
+      logger: memoryLogger().logger,
+      now: () => new Date(Date.now() + 120_000),
+    });
+    expect(await sweep.stale()).toBe(0);
+    await pending;
+    expect(await runRow(a, runId)).toMatchObject({ status: 'succeeded', error_code: null });
+  });
+
+  it('never taken 6 minutes after creation → failed / interrupted, nothing at the provider', async () => {
+    const runId = await startRun(a);
+    await rows(
+      app,
+      a.companyId,
+      "update skill_runs set started_at = now() - interval '6 minutes' where id = $1",
+      [runId],
+    );
+    const sandbox = fakeSandbox({ database: app });
+    const sweep = createScriptSweepJob({ database: app, sandbox, logger: memoryLogger().logger });
+    expect(await sweep.stale()).toBe(1);
+    expect(await runRow(a, runId)).toMatchObject({
+      status: 'failed',
+      error_code: 'interrupted',
+      cleanup_pending: false,
+    });
+    expect(sandbox.fakes).toHaveLength(0);
+    const late = job();
+    await late.run({ companyId: a.companyId, runId });
+    expect(late.sandbox.fakes).toHaveLength(0);
+  });
+
   it('running 6 minutes without its job → failed / interrupted, provider delete, never rerun', async () => {
     const runId = await startRun(a);
     await rows(
       app,
       a.companyId,
-      `update skill_runs set started_at = now() - interval '6 minutes',
+      `update skill_runs set started_at = now() - interval '7 minutes',
+         claimed_at = now() - interval '6 minutes',
          provider_refs = '{"skillId":"skill_1","inputFileIds":["file_1"]}' where id = $1`,
       [runId],
     );

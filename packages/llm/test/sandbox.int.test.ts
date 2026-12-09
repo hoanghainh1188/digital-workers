@@ -162,6 +162,8 @@ describe('sandbox run (spec skill-scripts, D1/D2)', () => {
       `${folder}/SKILL.md`,
       `${folder}/scripts/bao_gia.py`,
     ]);
+    // Only files: the GA Skills API takes no beta-only `display_title` (name comes from SKILL.md).
+    expect(new Set(upload?.form?.map((e) => e.name))).toEqual(new Set(['files[]']));
     const message = fake.calls.find((c) => c.path === '/v1/messages')?.json as {
       container: { skills: { skill_id: string }[] };
       messages: { content: { type: string; text?: string }[] }[];
@@ -211,6 +213,25 @@ describe('sandbox run (spec skill-scripts, D1/D2)', () => {
     const result = await sandbox.run(request(companyId));
     expect(result.status).toBe('succeeded');
     expect(result.errorCode).toBe('execution_time_exceeded');
+  });
+
+  it('another tool error: tool_error, the provider code kept in the log', async () => {
+    const companyId = await seedCompany(100_000);
+    const { sandbox } = sandboxWith(() => ({ toolError: 'unavailable' }));
+    const result = await sandbox.run(request(companyId));
+    expect(result.status).toBe('succeeded');
+    expect(result.errorCode).toBe('tool_error');
+    expect(result.logTail).toContain('code_execution error: unavailable');
+  });
+
+  it('a refused first Messages call (4xx) bills no sandbox time', async () => {
+    const companyId = await seedCompany(100_000);
+    const { sandbox } = sandboxWith(() => ({ messageStatus: 400 }));
+    const result = await sandbox.run(request(companyId));
+    expect(result.status).toBe('failed');
+    expect(result.sandboxSeconds).toBeNull();
+    const costs = await costsOf(companyId);
+    expect(costs.filter((c) => c.kind === 'sandbox')).toEqual([]);
   });
 
   it('continues pause_turn in the same container', async () => {

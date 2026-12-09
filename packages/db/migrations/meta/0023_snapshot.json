@@ -1,5 +1,5 @@
 {
-  "id": "f77bf68c-38fc-4b7c-840a-a19ba2ad9ef7",
+  "id": "b0f6e1bc-dcf5-43df-95b1-30d54a1ea5a4",
   "prevId": "20e65b4f-833f-4aa0-b866-c9bb0f4d6ce2",
   "version": "7",
   "dialect": "postgresql",
@@ -6679,6 +6679,12 @@
         },
         "ended_at": {
           "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_at": {
+          "name": "claimed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

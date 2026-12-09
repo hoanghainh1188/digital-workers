@@ -30,6 +30,8 @@ export const SCRIPT_ERROR_CODES = [
   'stopped',
   'output_too_large',
   'execution_time_exceeded',
+  /** Another error of the code execution tool; the provider's own code is in the log. */
+  'tool_error',
   'provider_error',
   'interrupted',
 ] as const;

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, count, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Database } from './client.ts';
 import {
   reviewScriptViews,
@@ -59,6 +59,19 @@ export async function skillRunById(tx: CompanyTx, id: string): Promise<SkillRunR
 }
 
 /** Provider ids so far (skill, files): written before each step so cleanup can find them. */
+/**
+ * The job takes a run (D9): only a `running` row nobody took yet. Returns the row, or null when
+ * the run ended (sweep, stop) or another delivery of the job took it first.
+ */
+export async function claimSkillRun(tx: CompanyTx, id: string): Promise<SkillRunRow | null> {
+  const [row] = await tx
+    .update(skillRuns)
+    .set({ claimedAt: sql`now()` })
+    .where(and(eq(skillRuns.id, id), eq(skillRuns.status, 'running'), isNull(skillRuns.claimedAt)))
+    .returning();
+  return row ?? null;
+}
+
 export async function setSkillRunProviderRefs(
   tx: CompanyTx,
   id: string,
@@ -384,7 +397,10 @@ export async function markScriptReviewed(
 
 // ── Cross-company sweep (runner only) ────────────────────────────────────────
 
-/** Runs still 'running' since before `cutoff`, every company: ids only (D9). */
+/**
+ * Runs still 'running' whose job took them (or, never taken, were created) before `cutoff`,
+ * every company: ids only (D9).
+ */
 export async function staleSkillRuns(
   database: Pick<Database, 'pool'>,
   cutoff: Date,

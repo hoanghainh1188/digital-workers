@@ -61,6 +61,8 @@ export const skillRuns = pgTable(
     errorCode: text('error_code'),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp('ended_at', { withTimezone: true }),
+    /** Set once by the job that takes the run (D9): the sweep measures from it. */
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
     /** Review scan the trial ran against (D7); NULL for real runs. */
     scanRevision: integer('scan_revision'),
     chargeMicroVnd: bigint('charge_microvnd', { mode: 'bigint' }).notNull().default(sql`0`),

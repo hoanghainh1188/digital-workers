@@ -67,7 +67,6 @@ export function anthropicClient(fetcher: Fetch, apiKey: string) {
       signal: AbortSignal,
     ): Promise<string> {
       const form = new FormData();
-      form.append('display_title', folder);
       for (const file of files) {
         form.append('files[]', new Blob([new Uint8Array(file.content)]), `${folder}/${file.path}`);
       }

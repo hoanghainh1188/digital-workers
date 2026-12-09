@@ -13,9 +13,11 @@ import { hasProviderRefs, type ScriptJobLogger } from './trial.ts';
 
 /**
  * Job `skill-script.sweep` (change add-skill-scripts D9, D11). Every minute: runs still
- * `running` 5 minutes after they started have lost their job → `failed` / `interrupted`, never
- * run again, and their provider copies are deleted. Every 15 minutes: provider clean-ups that
- * failed earlier are retried. A failing run is logged and the others still go.
+ * `running` 5 minutes after their job took them have lost it → `failed` / `interrupted`, never
+ * run again, and their provider copies are deleted. A run no job took within 5 minutes of its
+ * creation is only ended: nothing reached the provider, and a late job can no longer take it.
+ * Every 15 minutes: provider clean-ups that failed earlier are retried. A failing run is logged
+ * and the others still go.
  */
 export function createScriptSweepJob(deps: {
   readonly database: Database;

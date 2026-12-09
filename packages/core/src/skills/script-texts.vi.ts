@@ -19,6 +19,7 @@ export const SCRIPT_ERROR_TEXTS: Readonly<Record<ScriptErrorCode, string>> = {
   stopped: 'Lần chạy đã bị dừng.',
   output_too_large: 'File kết quả quá giới hạn (tối đa 10 file, tổng 20 MB) nên không lấy về.',
   execution_time_exceeded: 'Lệnh trong sandbox chạy quá thời gian cho phép của nhà cung cấp.',
+  tool_error: 'Công cụ chạy code của nhà cung cấp báo lỗi. Xem nhật ký để biết mã lỗi.',
   provider_error: 'Nhà cung cấp mô hình báo lỗi khi chạy script.',
   interrupted: 'Lần chạy bị gián đoạn (hệ thống khởi động lại) và không chạy tiếp.',
 };
