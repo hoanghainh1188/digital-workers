@@ -70,6 +70,16 @@ export function demoActionsGuard(
   }
 }
 
+/** `provider:model`, e.g. `anthropic:claude-sonnet-5-5` (0.2 #131). Runner and api (#287). */
+const workerModel = z
+  .string()
+  .default('anthropic:claude-sonnet-5-5')
+  .pipe(z.string().regex(/^(anthropic|openai):[A-Za-z0-9._-]{1,100}$/))
+  .transform((value) => {
+    const [provider, id] = value.split(':') as ['anthropic' | 'openai', string];
+    return { provider, id } as const;
+  });
+
 /** Reusable environment field schemas shared by every process. */
 export const envFields = {
   encryptionKey,
@@ -85,4 +95,5 @@ export const envFields = {
   /** Zalo Bot Platform (change add-channel-zalo-dm D1); tests point it at the fake Zalo. */
   zaloApiBase: z.url({ protocol: /^https?$/ }).default('https://bot-api.zaloplatforms.com'),
   demoActions,
+  workerModel,
 } as const;

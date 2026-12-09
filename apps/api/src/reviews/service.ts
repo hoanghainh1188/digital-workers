@@ -14,6 +14,7 @@ import {
   insertReview,
   type NewReview,
   pendingReviewFor,
+  purgeReviewTrialData,
   type ReviewRow,
   type ReviewTarget,
   recordAudit,
@@ -31,6 +32,7 @@ import { notFound, type Outcome, ok, rejected } from '../org/outcome.ts';
 import type { FreshActor } from '../workers/people.ts';
 import { applyReview, lockSubject, rejectSubject, rescanSubject } from './apply.ts';
 import type { Scan } from './scope.ts';
+import { onScriptApproved, type ScriptSection, scriptFacts, scriptSection } from './scripts.ts';
 
 /**
  * The `Review` service (change add-review-and-scanner D6–D9). Callers run it inside
@@ -71,8 +73,10 @@ async function auditReview(
   action: string,
   review: ReviewRow,
   extra: readonly string[] = [],
+  details?: Readonly<Record<string, string>>,
 ): Promise<void> {
   await recordAudit(tx, {
+    ...(details ? { details } : {}),
     actorMemberId,
     action,
     targetType: 'review',
@@ -125,6 +129,7 @@ export async function supersede(
   const rows = await supersedeReviews(tx, targets);
   for (const row of rows) {
     await auditReview(tx, actorMemberId, 'review.superseded', row);
+    await purgeReviewTrialData(tx, row.id);
     await closeLegacy(tx, row, 'closed', actorMemberId);
   }
 }
@@ -212,7 +217,9 @@ async function approveChecked(
   input: ApproveInput,
   viewed: boolean,
 ): Promise<Outcome<ReviewRow>> {
+  const script = await scriptFacts(tx, review, actor.memberId);
   const check = checkApproval({
+    script: script?.conditions,
     risk: review.risk,
     findings: review.findings,
     scanRevision: review.scanRevision,
@@ -230,6 +237,7 @@ async function approveChecked(
     return rejected(400, check.code, {
       missing: check.missing,
       unacknowledged: check.unacknowledged,
+      ...(check.unviewedScripts ? { unviewedScripts: check.unviewedScripts } : {}),
     });
   }
   // Decided first, so the subject's own change (which supersedes pending reviews of it, D8)
@@ -245,13 +253,21 @@ async function approveChecked(
   if (!decided) return notPending();
   const applied = await applyReview(tx, actor, decided, check.finalRisk);
   if (!applied.ok) return applied;
-  await auditReview(tx, actor.memberId, 'review.approved', decided, [`mode:${check.mode}`]);
+  if (script) await onScriptApproved(tx, decided, script);
+  await auditReview(
+    tx,
+    actor.memberId,
+    'review.approved',
+    decided,
+    [`mode:${check.mode}`, ...(script ? ['script_reviewed'] : [])],
+    script?.trialRunId ? { trialRunId: script.trialRunId } : undefined,
+  );
   await closeLegacy(tx, decided, 'approved', actor.memberId);
   await noticeDecided(tx, actor, decided);
   return ok(decided);
 }
 
-async function visibleReview(
+export async function visibleReview(
   tx: CompanyTx,
   actor: FreshActor,
   id: string,
@@ -302,6 +318,8 @@ export async function decideDirect(
 ): Promise<Outcome<'approved' | ReviewGate>> {
   const { review: scanned } = await currentScan(tx, actor, review);
   if (scanned.risk === 'high' || sentRisk === 'high') return ok(gate('review_required', scanned));
+  // Script conditions are never approved quickly (add-skill-scripts D7).
+  if (await scriptFacts(tx, scanned, actor.memberId)) return ok(gate('review_required', scanned));
   const decided = await approveChecked(
     tx,
     actor,
@@ -328,6 +346,7 @@ export async function rejectLocked(
   if (!decided) return notPending();
   const undone = await rejectSubject(tx, actor, decided, reason);
   if (!undone.ok) return undone;
+  await purgeReviewTrialData(tx, decided.id);
   await auditReview(tx, actor.memberId, 'review.rejected', decided);
   await closeLegacy(tx, decided, 'returned', actor.memberId, reason);
   await noticeDecided(tx, actor, decided);
@@ -414,6 +433,8 @@ export interface ReviewView {
     readonly actor: { readonly id: string; readonly name: string | null } | null;
     readonly at: string;
   }[];
+  /** Scripts, trial runs and fake files (add-skill-scripts); null without scripts. */
+  readonly script: ScriptSection | null;
 }
 
 async function reviewView(
@@ -464,6 +485,7 @@ async function reviewView(
       ? { id: review.decidedByMemberId, name: names.decidedByName }
       : null,
     history: history.map((entry) => ({ ...entry, at: entry.at.toISOString() })),
+    script: await scriptSection(tx, review, actor.memberId),
   };
 }
 

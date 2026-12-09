@@ -26,10 +26,11 @@ import {
   QUEUE_NAMES,
   scheduleNotifyJobSchema,
   skillBuilderJobSchema,
+  skillScriptJobSchema,
   startQueue,
   taskJobSchema,
 } from '@dw/db/queue';
-import { createGateway, createProviderKeyStore, providerModels } from '@dw/llm';
+import { createGateway, createProviderKeyStore, createSandbox, providerModels } from '@dw/llm';
 import { createMailer } from '@dw/mail';
 import { createApprovalJobs } from './approval-jobs.ts';
 import { createChannelJobHandlers } from './channel-jobs.ts';
@@ -41,6 +42,8 @@ import { createScheduleJobs } from './schedule-jobs.ts';
 import { createSweepJob } from './skill-builder/sweep.ts';
 import { createTrialJob } from './skill-builder/trial.ts';
 import { createTurnJob } from './skill-builder/turn.ts';
+import { createScriptSweepJob } from './skill-scripts/sweep.ts';
+import { createScriptTrialJob } from './skill-scripts/trial.ts';
 import { createTaskHandlers } from './tasks.ts';
 
 const config = loadConfigOrExit(runnerConfigSchema);
@@ -337,6 +340,42 @@ await handle.boss.work(QUEUE_NAMES.skillBuilderSweep, { batchSize: 1 }, async ()
   await sweepSkillBuilder();
 });
 await handle.boss.schedule(QUEUE_NAMES.skillBuilderSweep, '*/10 * * * *');
+// Script trial runs of reviews (change add-skill-scripts D9): ids only, never retried.
+const sandbox = createSandbox({ database, keys, logger });
+const runScriptTrial = createScriptTrialJob({
+  database,
+  sandbox,
+  workerModel: config.WORKER_MODEL,
+  logger,
+});
+const scriptSweep = createScriptSweepJob({ database, sandbox, logger });
+await handle.boss.work(
+  QUEUE_NAMES.skillScriptTrial,
+  { localConcurrency: 2, batchSize: 1, pollingIntervalSeconds: 0.5 },
+  async (jobs) => {
+    for (const job of jobs) await runScriptTrial(skillScriptJobSchema.parse(job.data));
+  },
+);
+// Stuck runs every minute; provider clean-up retries every 15 minutes (D9, D11).
+await handle.boss.work(QUEUE_NAMES.skillScriptSweep, { batchSize: 1 }, async (jobs) => {
+  for (const job of jobs) {
+    const kind = (job.data as { kind?: string } | null)?.kind;
+    if (kind === 'cleanup') await scriptSweep.cleanup();
+    else await scriptSweep.stale();
+  }
+});
+await handle.boss.schedule(
+  QUEUE_NAMES.skillScriptSweep,
+  '* * * * *',
+  { kind: 'stale' },
+  { key: 'stale' },
+);
+await handle.boss.schedule(
+  QUEUE_NAMES.skillScriptSweep,
+  '*/15 * * * *',
+  { kind: 'cleanup' },
+  { key: 'cleanup' },
+);
 queueStarted = true;
 
 onShutdown(

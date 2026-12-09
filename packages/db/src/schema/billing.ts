@@ -72,6 +72,31 @@ export const modelPrices = pgTable(
   ],
 );
 
+/**
+ * Sandbox (code execution) prices, append-only like model_prices (change add-skill-scripts D3).
+ * Billed per second with a minimum per run.
+ */
+export const sandboxPrices = pgTable(
+  'sandbox_prices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    provider: text('provider').notNull(),
+    usdMicrosPerHour: bigint('usd_micros_per_hour', { mode: 'number' }).notNull(),
+    minSeconds: integer('min_seconds').notNull(),
+    effectiveFrom: timestamp('effective_from', { withTimezone: true }).notNull(),
+    createdBy: uuid('created_by'),
+    createdAt,
+  },
+  (table) => [
+    unique('sandbox_prices_provider_effective_unique').on(table.provider, table.effectiveFrom),
+    check('sandbox_prices_provider', sql`${table.provider} IN ('anthropic', 'openai')`),
+    check(
+      'sandbox_prices_non_negative',
+      sql`${table.usdMicrosPerHour} >= 0 AND ${table.minSeconds} >= 0`,
+    ),
+  ],
+);
+
 /** USD → VNĐ, one value for every company. The current one is the latest effective row. */
 export const fxRates = pgTable(
   'fx_rates',
@@ -197,9 +222,12 @@ export const costEntries = pgTable(
     taskId: uuid('task_id'),
     provider: text('provider').notNull(),
     model: text('model').notNull(),
-    priceId: uuid('price_id')
-      .notNull()
-      .references(() => modelPrices.id),
+    /** 'model' (token call) or 'sandbox' (code execution time, change add-skill-scripts D3). */
+    kind: text('kind').notNull().default('model'),
+    /** NOT NULL for kind 'model' (CHECK below); NULL for sandbox rows. */
+    priceId: uuid('price_id').references(() => modelPrices.id),
+    sandboxPriceId: uuid('sandbox_price_id').references(() => sandboxPrices.id),
+    sandboxSeconds: integer('sandbox_seconds'),
     inputTokens: integer('input_tokens').notNull(),
     outputTokens: integer('output_tokens').notNull(),
     cacheReadTokens: integer('cache_read_tokens').notNull(),
@@ -227,6 +255,12 @@ export const costEntries = pgTable(
     check(
       'cost_entries_tokens_non_negative',
       sql`${table.inputTokens} >= 0 AND ${table.outputTokens} >= 0 AND ${table.cacheReadTokens} >= 0 AND ${table.cacheWriteTokens} >= 0`,
+    ),
+    check(
+      'cost_entries_kind_shape',
+      sql`(${table.kind} = 'model' AND ${table.priceId} IS NOT NULL AND ${table.sandboxPriceId} IS NULL AND ${table.sandboxSeconds} IS NULL)
+        OR (${table.kind} = 'sandbox' AND ${table.priceId} IS NULL AND ${table.sandboxPriceId} IS NOT NULL AND ${table.sandboxSeconds} IS NOT NULL AND ${table.sandboxSeconds} > 0
+            AND ${table.inputTokens} = 0 AND ${table.outputTokens} = 0 AND ${table.cacheReadTokens} = 0 AND ${table.cacheWriteTokens} = 0)`,
     ),
     check(
       'cost_entries_money_non_negative',

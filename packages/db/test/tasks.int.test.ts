@@ -422,21 +422,13 @@ describe('migration 0007 on a database with change-4 data (task 2.1)', () => {
     try {
       const tenant = await seedTenant(app, 'legacy');
       const priceId = await addModelPrice(app);
+      // Raw SQL: the Drizzle table now has columns (kind, sandbox_*) that 0006 lacks.
       await withCompany(app, tenant.companyId, (tx) =>
-        tx.insert(costEntries).values({
-          companyId: tenant.companyId,
-          provider: 'anthropic',
-          model: 'claude-sonnet-5-5',
-          priceId,
-          inputTokens: 10,
-          outputTokens: 5,
-          cacheReadTokens: 0,
-          cacheWriteTokens: 0,
-          vndPerUsd: 25_400,
-          multiplierPermille: 1300,
-          realCostMicroVnd: 10n,
-          chargeMicroVnd: 13n,
-        }),
+        tx.execute(sql`insert into cost_entries (company_id, provider, model, price_id,
+            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, vnd_per_usd,
+            multiplier_permille, real_cost_microvnd, charge_microvnd)
+          values (${tenant.companyId}, 'anthropic', 'claude-sonnet-5-5', ${priceId},
+            10, 5, 0, 0, 25400, 1300, 10, 13)`),
       );
       await runMigrations(pgTest.ownerUrl, folder);
       const rows = await withCompany(app, tenant.companyId, (tx) => tx.select().from(costEntries));

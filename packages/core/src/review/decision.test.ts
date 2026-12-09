@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { can } from '../access/permissions.ts';
-import { canViewReview, checkApproval, quickApprove } from './decision.ts';
+import { canViewReview, checkApproval, quickApprove, type ScriptConditions } from './decision.ts';
 import type { Finding } from './rules.ts';
 
 const f = (id: string, severity: Finding['severity']): Finding => ({
@@ -88,6 +88,62 @@ describe('checkApproval (design D6)', () => {
       true,
       false,
     ]);
+  });
+});
+
+describe('checkApproval with script conditions (add-skill-scripts D7)', () => {
+  const files = ['scripts/a.py', 'scripts/b.py'];
+  const full = {
+    ...base,
+    findings: [],
+    risk: 'high' as const,
+    note: 'Đã đọc script và chạy thử với file mẫu.',
+  };
+  const script = (over: Partial<ScriptConditions> = {}): ScriptConditions => ({
+    required: true,
+    files,
+    viewedByApprover: files,
+    succeededTrial: true,
+    ...over,
+  });
+
+  it('one unopened file → scripts_viewed with its name', () => {
+    expect(
+      checkApproval({ ...full, script: script({ viewedByApprover: ['scripts/a.py'] }) }),
+    ).toMatchObject({
+      ok: false,
+      code: 'full_review_required',
+      missing: ['scripts_viewed'],
+      unviewedScripts: ['scripts/b.py'],
+    });
+  });
+
+  it('no succeeded trial at the current scan → trial_run', () => {
+    expect(checkApproval({ ...full, script: script({ succeededTrial: false }) })).toMatchObject({
+      ok: false,
+      missing: ['trial_run'],
+    });
+  });
+
+  it('never quick, even when the review risk is medium', () => {
+    expect(
+      checkApproval({ ...full, risk: 'medium', note: undefined, script: script() }),
+    ).toMatchObject({ ok: false, missing: ['note'] });
+  });
+
+  it('everything done → full approval', () => {
+    expect(checkApproval({ ...full, script: script() })).toMatchObject({ ok: true, mode: 'full' });
+  });
+
+  it('required = false keeps the old rules', () => {
+    expect(
+      checkApproval({
+        ...base,
+        risk: 'low',
+        viewed: false,
+        script: script({ required: false, succeededTrial: false }),
+      }),
+    ).toMatchObject({ ok: true, mode: 'quick' });
   });
 });
 

@@ -211,6 +211,10 @@ describe('tenant isolation in the database (dw_app)', () => {
         // (change add-skill-builder-vi, design D7, D9b).
         'skill_builder_expired',
         'skill_builder_usage_cleanup',
+        // Provider clean-up retries and trial runs left 'running', apps/runner only
+        // (change add-skill-scripts D9, D11).
+        'skill_runs_cleanup_pending',
+        'skill_runs_stale',
         // Reaper ids, apps/runner only (change add-worker-runtime-webchat, design D9).
         'tasks_needing_attention',
         // Webhook lookup by channel id (change add-channel-telegram, design D2).
@@ -234,6 +238,8 @@ describe('tenant isolation in the database (dw_app)', () => {
         'morning_report_companies',
         'skill_builder_expired',
         'skill_builder_usage_cleanup',
+        'skill_runs_cleanup_pending',
+        'skill_runs_stale',
       ]) {
         const definer = rows.find((row) => row.proname === name);
         expect(definer?.prosecdef).toBe(true);

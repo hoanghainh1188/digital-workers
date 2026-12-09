@@ -307,19 +307,21 @@ importers:
       '@dw/billing':
         specifier: workspace:*
         version: link:../billing
+      '@dw/core':
+        specifier: workspace:*
+        version: link:../core
       '@dw/crypto':
         specifier: workspace:*
         version: link:../crypto
       '@dw/db':
         specifier: workspace:*
         version: link:../db
+      '@dw/scanner':
+        specifier: workspace:*
+        version: link:../scanner
       ai:
         specifier: ^7.0.184
         version: 7.0.184(zod@4.6.7)
-    devDependencies:
-      '@dw/core':
-        specifier: workspace:*
-        version: link:../core
 
   packages/mail:
     dependencies:

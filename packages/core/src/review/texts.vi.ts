@@ -18,10 +18,24 @@ export const RULE_TEXTS: Readonly<Record<RuleId, string>> = {
   script_network: 'Script truy cập mạng.',
   script_env: 'Script đọc biến môi trường.',
   script_path: 'Script mở file theo đường dẫn tuyệt đối hoặc ra ngoài thư mục.',
-  script_import: 'Script dùng thư viện ngoài danh sách cho phép.',
+  script_import: 'Script dùng thư viện không có sẵn trong sandbox.',
   unscanned_binary: 'Không quét được nội dung file này.',
   excess_grant: 'Quyền cao hơn mức mô tả công việc cần.',
 };
+
+/** Scanner sentence for a library the sandbox does not have (add-skill-scripts D10). */
+export function missingLibraryText(module: string): string {
+  return `Thư viện không có sẵn trong sandbox: ${module}. Sandbox không có mạng nên không cài thêm được.`;
+}
+
+/** The sentence of one finding, with its parameters when the rule has any. */
+export function findingText(
+  ruleId: RuleId,
+  params?: Readonly<Record<string, string>> | null,
+): string {
+  if (ruleId === 'script_import' && params?.module) return missingLibraryText(params.module);
+  return RULE_TEXTS[ruleId];
+}
 
 export const SEVERITY_TEXTS: Readonly<Record<Severity, string>> = {
   low: 'Thấp',

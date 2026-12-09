@@ -37,6 +37,10 @@ export const QUEUE_NAMES = {
   skillBuilder: 'skill-builder.work',
   /** Every 10 minutes: ends idle sessions, cleans old usage (D3, D9b). */
   skillBuilderSweep: 'skill-builder.sweep',
+  /** One trial run of a skill script in a Review (change add-skill-scripts D9). */
+  skillScriptTrial: 'skill-script.trial',
+  /** Every minute: interrupts runs stuck in `running`, retries provider cleanup (D9, D11). */
+  skillScriptSweep: 'skill-script.sweep',
 } as const;
 
 /**
@@ -151,6 +155,14 @@ export interface SkillBuilderQueue {
   readonly send: (job: SkillBuilderJob, options?: SendOptions) => Promise<void>;
 }
 
+/** A script run job carries the run id only: request and files stay in the DB (D9). */
+export const skillScriptJobSchema = z.strictObject({ companyId: uuid, runId: uuid });
+export type SkillScriptJob = z.infer<typeof skillScriptJobSchema>;
+
+export interface SkillScriptQueue {
+  readonly trial: (job: SkillScriptJob, options?: SendOptions) => Promise<void>;
+}
+
 export interface ScheduleQueue {
   readonly notify: (job: ScheduleNotifyJob, options?: SendOptions) => Promise<void>;
 }
@@ -190,6 +202,7 @@ export interface QueueHandle {
   readonly schedules: ScheduleQueue;
   readonly grants: GrantQueue;
   readonly skillBuilder: SkillBuilderQueue;
+  readonly skillScripts: SkillScriptQueue;
   /** Stops fetching, waits up to `timeoutMs` for running handlers (design D9). */
   readonly stop: (timeoutMs: number) => Promise<void>;
 }
@@ -258,6 +271,9 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
   // No retry: a turn is paid for once; the user sends the command again (D4).
   await ensureQueue(boss, QUEUE_NAMES.skillBuilder, { retryLimit: 0, expireInSeconds: 600 });
   await ensureQueue(boss, QUEUE_NAMES.skillBuilderSweep, { retryLimit: 0 });
+  // No retry: a run is paid for once; a dead job is ended by the sweep, never rerun (D9).
+  await ensureQueue(boss, QUEUE_NAMES.skillScriptTrial, { retryLimit: 0, expireInSeconds: 300 });
+  await ensureQueue(boss, QUEUE_NAMES.skillScriptSweep, { retryLimit: 0 });
 
   const queue: TaskQueue = {
     sendStart: async (job, afterMs, sendOptions) => {
@@ -316,6 +332,15 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
       );
     },
   };
+  const skillScripts: SkillScriptQueue = {
+    trial: async (job, sendOptions) => {
+      await boss.send(
+        QUEUE_NAMES.skillScriptTrial,
+        skillScriptJobSchema.parse(job),
+        dbOption(sendOptions),
+      );
+    },
+  };
   return Object.freeze({
     boss,
     queue,
@@ -324,6 +349,7 @@ export async function startQueue(options: QueueOptions): Promise<QueueHandle> {
     schedules,
     grants,
     skillBuilder,
+    skillScripts,
     stop: (timeoutMs: number) => boss.stop({ graceful: true, timeout: timeoutMs }),
   });
 }
@@ -454,6 +480,7 @@ export function startQueueInBackground(options: QueueOptions & { readonly retryM
   readonly channels: ChannelQueue;
   readonly approvals: ApprovalQueue;
   readonly skillBuilder: SkillBuilderQueue;
+  readonly skillScripts: SkillScriptQueue;
   readonly stop: (timeoutMs: number) => Promise<void>;
 } {
   let handle: QueueHandle | null = null;
@@ -493,10 +520,26 @@ export function startQueueInBackground(options: QueueOptions & { readonly retryM
     skillBuilder: {
       send: (job, sendOptions) => started().skillBuilder.send(job, sendOptions),
     },
+    skillScripts: {
+      trial: (job, sendOptions) => started().skillScripts.trial(job, sendOptions),
+    },
     stop: async (timeoutMs) => {
       stopped = true;
       if (timer) clearTimeout(timer);
       await handle?.stop(timeoutMs);
+    },
+  };
+}
+
+/** A skill script queue that records jobs, for tests that do not run pg-boss. */
+export function createRecordingSkillScriptQueue(): SkillScriptQueue & {
+  readonly jobs: SkillScriptJob[];
+} {
+  const jobs: SkillScriptJob[] = [];
+  return {
+    jobs,
+    trial: async (job) => {
+      jobs.push(skillScriptJobSchema.parse(job));
     },
   };
 }

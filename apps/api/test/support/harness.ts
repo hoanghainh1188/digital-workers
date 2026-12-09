@@ -1,9 +1,12 @@
 import { createDatabase, type Database } from '@dw/db';
+import { sql } from '@dw/db/drizzle';
+import type { SendOptions, SkillScriptJob } from '@dw/db/queue';
 import {
   createRecordingApprovalQueue,
   createRecordingChannelQueue,
   createRecordingQueue,
   createRecordingSkillBuilderQueue,
+  createRecordingSkillScriptQueue,
 } from '@dw/db/queue';
 import { startTestPostgres, type TestPostgres } from '@dw/db/testing';
 import { createMemoryMailer, type SentEmail } from '@dw/mail';
@@ -38,6 +41,28 @@ export type Harness = {
   readonly stop: () => Promise<void>;
 };
 
+/**
+ * The api tests have no runner: a trial job sent inside the request's transaction ends the
+ * run there as `succeeded`, like a sandbox that answered at once. Tests that need a run to
+ * stay `running` set `hold` (change add-skill-scripts).
+ */
+export function autoFinishingTrials(
+  recorder: ReturnType<typeof createRecordingSkillScriptQueue>,
+): ReturnType<typeof createRecordingSkillScriptQueue> & { hold: boolean } {
+  const queue = {
+    jobs: recorder.jobs,
+    hold: false,
+    trial: async (job: SkillScriptJob, options?: SendOptions) => {
+      await recorder.trial(job);
+      if (queue.hold || !options?.tx) return;
+      await options.tx.execute(
+        sql`update skill_runs set status = 'succeeded', ended_at = now() where id = ${job.runId}`,
+      );
+    },
+  };
+  return queue;
+}
+
 export async function startHarness(): Promise<Harness> {
   const pg = await startTestPostgres();
   const database = createDatabase(pg.appUrl);
@@ -68,10 +93,12 @@ export function makeApp(
   readonly queue: ReturnType<typeof createRecordingQueue>;
   readonly channelQueue: ReturnType<typeof createRecordingChannelQueue>;
   readonly skillBuilderQueue: ReturnType<typeof createRecordingSkillBuilderQueue>;
+  readonly skillScriptQueue: ReturnType<typeof autoFinishingTrials>;
 } {
   const queue = createRecordingQueue();
   const channelQueue = createRecordingChannelQueue();
   const skillBuilderQueue = createRecordingSkillBuilderQueue();
+  const skillScriptQueue = autoFinishingTrials(createRecordingSkillScriptQueue());
   const capture = captureLogger();
   const { mailer, sent } = createMemoryMailer();
   const platform = createPlatform({
@@ -86,6 +113,9 @@ export function makeApp(
     channelQueue,
     approvalQueue: createRecordingApprovalQueue(),
     skillBuilderQueue,
+    skillScriptQueue,
+    // Test companies start without credit; trial runs only check that some is left.
+    trialBalance: async () => 100_000,
     ...overrides,
   });
   const app = buildApp({
@@ -94,7 +124,16 @@ export function makeApp(
     checkDatabase: async () => true,
     platform,
   });
-  return { app, platform, sent, logs: capture.text, queue, channelQueue, skillBuilderQueue };
+  return {
+    app,
+    platform,
+    sent,
+    logs: capture.text,
+    queue,
+    channelQueue,
+    skillBuilderQueue,
+    skillScriptQueue,
+  };
 }
 
 /** "name=value; name2=value2" from a response's Set-Cookie headers. */
@@ -155,13 +194,14 @@ export async function auditEventsOf(harness: Harness, companyId: string) {
     await client.query('begin');
     await client.query("select set_config('app.company_id', $1, true)", [companyId]);
     const { rows } = await client.query(
-      'select actor_member_id, action, target_type, target_id, fields from audit_events order by created_at',
+      'select actor_member_id, action, target_type, target_id, fields, details from audit_events order by created_at',
     );
     await client.query('commit');
     return rows as Array<{
       actor_member_id: string | null;
       action: string;
       target_type: string;
+      details: Record<string, unknown> | null;
       target_id: string | null;
       fields: string[] | null;
     }>;

@@ -127,3 +127,13 @@ function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
     );
   });
 }
+
+export {
+  createFakeAnthropic,
+  type FakeAnthropic,
+  type FakeCallRecord,
+  type FakeOutputFile,
+  type FakeScriptInput,
+  type FakeScriptOutcome,
+  fakeSandbox,
+} from './testing-sandbox.ts';

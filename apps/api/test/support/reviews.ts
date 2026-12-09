@@ -18,7 +18,11 @@ export async function approveFully(
   id: string,
   extra: { risk?: 'low' | 'medium' | 'high' } = {},
 ) {
-  const detail = await reviewDetail(app, cookie, id);
+  let detail = await reviewDetail(app, cookie, id);
+  if (detail.script?.required) {
+    await passScriptConditions(app, cookie, id, detail);
+    detail = await reviewDetail(app, cookie, id);
+  }
   const acknowledged = (detail.findings ?? [])
     .filter((f: { severity: string }) => f.severity !== 'low')
     .map((f: { id: string }) => f.id);
@@ -28,6 +32,38 @@ export async function approveFully(
     acknowledged,
     ...extra,
   });
+}
+
+type ScriptDetail = {
+  scanRevision: number;
+  script: {
+    files: { path: string; viewedByMe: boolean }[];
+    trialRuns: { countsNow: boolean }[];
+  };
+};
+
+/**
+ * Script conditions (add-skill-scripts D7): open every script, then one trial run (the test
+ * queue ends it as succeeded at once, see `autoFinishingTrials`).
+ */
+export async function passScriptConditions(
+  app: FastifyInstance,
+  cookie: string,
+  id: string,
+  detail: ScriptDetail,
+) {
+  for (const file of detail.script.files) {
+    if (file.viewedByMe) continue;
+    const res = await call(app, 'GET', `/api/reviews/${id}/scripts/${file.path}`, cookie);
+    if (res.statusCode !== 200) throw new Error(`script: ${res.statusCode} ${res.body}`);
+  }
+  if (detail.script.trialRuns.some((run) => run.countsNow)) return;
+  const res = await call(app, 'POST', `/api/reviews/${id}/trial-runs`, cookie, {
+    script: detail.script.files[0]?.path,
+    inputs: [],
+    scanRevision: detail.scanRevision,
+  });
+  if (res.statusCode !== 202) throw new Error(`trial: ${res.statusCode} ${res.body}`);
 }
 
 /** The 409 `review_required` / 202 body's review id, or null. */

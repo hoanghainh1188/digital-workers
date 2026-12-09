@@ -14,11 +14,10 @@
     "@ai-sdk/anthropic": "^4.0.111",
     "@ai-sdk/openai": "^4.0.125",
     "@dw/billing": "workspace:*",
+    "@dw/core": "workspace:*",
     "@dw/crypto": "workspace:*",
     "@dw/db": "workspace:*",
+    "@dw/scanner": "workspace:*",
     "ai": "^7.0.184"
-  },
-  "devDependencies": {
-    "@dw/core": "workspace:*"
   }
 }

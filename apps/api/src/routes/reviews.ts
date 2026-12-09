@@ -7,14 +7,26 @@ import {
   REVIEW_REJECT_REASON_MAX,
   REVIEW_STATUSES,
   RISK_LEVELS,
+  SCRIPT_INPUT_MAX_BYTES,
+  SCRIPT_INPUT_MAX_FILES,
+  SCRIPT_REQUEST_MAX_CHARS,
 } from '@dw/core';
 import { type CompanyTx, listReviews, type ReviewListItem } from '@dw/db';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { companyOutcome, denied, notFound, type Outcome, ok, sendFailure } from '../org/outcome.ts';
 import type { ZodTypeProvider } from '../plugins/zod.ts';
 import { sendOutcomeValue } from '../reviews/http.ts';
 import { approveReview, rejectReview, rescan, reviewDetail } from '../reviews/service.ts';
+import {
+  listScripts,
+  readScript,
+  removeTrialFile,
+  saveTrialFile,
+  startTrial,
+  stopTrial,
+  type TrialDeps,
+} from '../reviews/trials.ts';
 import { companyContext } from '../tenancy/index.ts';
 import { type FreshActor, workerActor } from '../workers/people.ts';
 import { loadWorker } from '../workers/store.ts';
@@ -40,6 +52,20 @@ const approveBody = z.object({
   note: z.string().max(REVIEW_NOTE_MAX).optional(),
   acknowledged: z.array(z.string().max(64)).max(500).optional(),
 });
+
+const scriptParams = z.object({ id: z.string(), '*': z.string().min(1).max(200) });
+const trialFileParams = z.object({ id: z.string(), filename: z.string().min(1).max(100) });
+const runParams = z.object({ id: z.string(), runId: z.string() });
+const trialBody = z.strictObject({
+  script: z.string().min(1).max(200),
+  request: z.string().max(SCRIPT_REQUEST_MAX_CHARS).optional(),
+  inputs: z.array(z.string().min(1).max(100)).max(SCRIPT_INPUT_MAX_FILES).default([]),
+  scanRevision: z.number().int().min(0),
+});
+const RAW_TYPES = ['application/octet-stream'];
+
+/** Trial runs of skill scripts (change add-skill-scripts D8). */
+export type ReviewRouteDeps = OrgRouteDeps & { readonly reviewScripts: TrialDeps };
 
 const rejectBody = z.object({
   reason: z.string().trim().min(1).max(REVIEW_REJECT_REASON_MAX),
@@ -70,6 +96,7 @@ function listView(item: ReviewListItem) {
         }
       : null,
     subject: review.subject,
+    hasScripts: item.hasScripts,
     requestedBy: { id: review.requestedByMemberId, name: item.requestedByName },
     decidedBy: review.decidedByMemberId
       ? { id: review.decidedByMemberId, name: item.decidedByName }
@@ -92,7 +119,7 @@ async function reviewList(tx: CompanyTx, actor: FreshActor, query: ListQuery) {
   return { reviews: items.map(listView), total, limit: query.limit, offset: query.offset };
 }
 
-export function registerReviewRoutes(app: FastifyInstance, deps: OrgRouteDeps): void {
+export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps): void {
   const routes = app.withTypeProvider<ZodTypeProvider>();
   const { guards, database } = deps;
   const isUuid = (id: string) => z.uuid().safeParse(id).success;
@@ -102,6 +129,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: OrgRouteDeps): 
     reply: FastifyReply,
     target: { type: 'review' | 'worker'; id: string },
     fn: (tx: CompanyTx, actor: FreshActor) => Promise<Outcome<T>>,
+    status = 200,
   ) {
     const { member } = companyContext(request);
     if (target.id !== 'list' && !isUuid(target.id)) {
@@ -112,7 +140,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: OrgRouteDeps): 
       return actor ? fn(tx, actor) : denied('FORBIDDEN');
     });
     if (!outcome.ok) return sendFailure(request, reply, deps, outcome, target);
-    return sendOutcomeValue(reply, outcome.value, 200);
+    return sendOutcomeValue(reply, outcome.value, status);
   }
 
   routes.get(
@@ -165,6 +193,117 @@ export function registerReviewRoutes(app: FastifyInstance, deps: OrgRouteDeps): 
         rescan(tx, actor, request.params.id),
       ),
   );
+
+  // ── Scripts and trial runs (change add-skill-scripts D8) ───────────────────
+  routes.get(
+    '/api/reviews/:id/scripts',
+    { preHandler: guards.requireCompany, schema: { params: idParams } },
+    async (request, reply) =>
+      run(request, reply, { type: 'review', id: request.params.id }, (tx, actor) =>
+        listScripts(tx, actor, request.params.id),
+      ),
+  );
+
+  routes.get(
+    '/api/reviews/:id/scripts/*',
+    { preHandler: guards.requireCompany, schema: { params: scriptParams } },
+    async (request, reply) =>
+      run(request, reply, { type: 'review', id: request.params.id }, (tx, actor) =>
+        readScript(tx, actor, request.params.id, request.params['*']),
+      ),
+  );
+
+  routes.delete(
+    '/api/reviews/:id/trial-files/:filename',
+    {
+      preHandler: guards.requirePermission('review.decide'),
+      schema: { params: trialFileParams },
+    },
+    async (request, reply) =>
+      run(
+        request,
+        reply,
+        { type: 'review', id: request.params.id },
+        (tx, actor) => removeTrialFile(tx, actor, request.params.id, request.params.filename),
+        204,
+      ),
+  );
+
+  routes.post(
+    '/api/reviews/:id/trial-runs',
+    {
+      preHandler: guards.requirePermission('review.decide'),
+      schema: { params: idParams, body: trialBody },
+    },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      return run(
+        request,
+        reply,
+        { type: 'review', id: request.params.id },
+        (tx, actor) =>
+          startTrial(
+            tx,
+            actor,
+            member.companyId,
+            request.params.id,
+            request.body,
+            deps.reviewScripts,
+          ),
+        202,
+      );
+    },
+  );
+
+  routes.post(
+    '/api/reviews/:id/trial-runs/:runId/stop',
+    { preHandler: guards.requirePermission('review.decide'), schema: { params: runParams } },
+    async (request, reply) => {
+      if (!isUuid(request.params.runId)) {
+        return guards.notFound(request, reply, 'review', request.params.id);
+      }
+      return run(request, reply, { type: 'review', id: request.params.id }, (tx, actor) =>
+        stopTrial(tx, actor, request.params.id, request.params.runId),
+      );
+    },
+  );
+
+  // Raw fake-file bodies, like PUT /api/skills/:id/draft/files/* (change 14).
+  app.register(async (scope) => {
+    const raw = scope.withTypeProvider<ZodTypeProvider>();
+    scope.addContentTypeParser(
+      RAW_TYPES,
+      { parseAs: 'buffer', bodyLimit: SCRIPT_INPUT_MAX_BYTES },
+      (_request, body, done) => done(null, body),
+    );
+    scope.setErrorHandler<FastifyError>((error, _request, reply) => {
+      if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+        return reply.status(422).send({
+          error: {
+            code: 'trial_files_too_large',
+            message: 'trial_files_too_large',
+            details: { maxFiles: SCRIPT_INPUT_MAX_FILES, maxBytes: SCRIPT_INPUT_MAX_BYTES },
+          },
+        });
+      }
+      throw error;
+    });
+    raw.put(
+      '/api/reviews/:id/trial-files/:filename',
+      {
+        bodyLimit: SCRIPT_INPUT_MAX_BYTES,
+        preHandler: guards.requirePermission('review.decide'),
+        schema: { params: trialFileParams },
+      },
+      async (request, reply) => {
+        const body = request.body;
+        const bytes = Buffer.isBuffer(body) ? new Uint8Array(body) : new Uint8Array();
+        return run(request, reply, { type: 'review', id: request.params.id }, (tx, actor) =>
+          saveTrialFile(tx, actor, request.params.id, request.params.filename, bytes),
+        );
+      },
+    );
+  });
 
   routes.get(
     '/api/workers/:id/reviews',

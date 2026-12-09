@@ -1,4 +1,4 @@
-import { grantTrial, type Notifier } from '@dw/billing';
+import { grantTrial, type Notifier, readBalance } from '@dw/billing';
 import {
   createBudgetAlerter,
   createTelegramChannel,
@@ -13,7 +13,13 @@ import {
 } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
 import { type Database, memberForUser, messageById, recordAudit, withCompany } from '@dw/db';
-import type { ApprovalQueue, ChannelQueue, SkillBuilderQueue, TaskQueue } from '@dw/db/queue';
+import type {
+  ApprovalQueue,
+  ChannelQueue,
+  SkillBuilderQueue,
+  SkillScriptQueue,
+  TaskQueue,
+} from '@dw/db/queue';
 import {
   createProviderKeyStore,
   type KeyCheck,
@@ -78,6 +84,12 @@ export type PlatformOptions = {
   readonly approvalQueue: ApprovalQueue;
   /** Skill builder jobs (change add-skill-builder-vi D4): pg-boss, or a recording queue. */
   readonly skillBuilderQueue: SkillBuilderQueue;
+  /** Script trial jobs (change add-skill-scripts D9): pg-boss, or a recording queue. */
+  readonly skillScriptQueue: SkillScriptQueue;
+  /** WORKER_MODEL: trial runs need an Anthropic model (0.2 #287). */
+  readonly workerModel?: { readonly provider: 'anthropic' | 'openai'; readonly id: string };
+  /** Balance read before a trial run. Default: the ledger; api tests without credit pass one. */
+  readonly trialBalance?: (companyId: string) => Promise<number>;
   /** SKILL_BUILDER_MAX_* (D7). Default: 20.000đ per session, 10 trials, 100.000đ a day. */
   readonly skillBuilderLimits?: SkillBuilderLimits;
   /** Skill builder commands per member. Default: 30 per minute (D11). */
@@ -216,6 +228,11 @@ export function createPlatform(options: PlatformOptions): PlatformDeps {
       limits: options.skillBuilderLimits ?? DEFAULT_SKILL_BUILDER_LIMITS,
       commandLimit: options.skillBuilderCommandLimit ?? { max: 30, windowMs: 60_000 },
       now: options.now,
+    },
+    reviewScripts: {
+      queue: options.skillScriptQueue,
+      workerModel: options.workerModel ?? { provider: 'anthropic', id: 'claude-sonnet-5-5' },
+      balance: options.trialBalance ?? ((companyId) => readBalance(database, companyId)),
     },
     approvalsConfig: {
       queue: options.approvalQueue,

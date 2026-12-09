@@ -106,6 +106,8 @@ export function checkFile(path: string, bytes: Uint8Array): Check | null {
   if (pathCheck) return pathCheck;
   const ext = extensionOf(path);
   if (isScriptPath(path)) {
+    // The sandbox has no network: nothing can be installed (spec skill-package, 0.2 #089).
+    if (/(^|\/)requirements[^/]*\.txt$/i.test(path)) return error(CHECKS.scriptRequirements, path);
     if (ext !== 'py') return error(CHECKS.scriptNotPython, path);
   } else if (ext === 'py') {
     return error(CHECKS.pythonOutsideScripts, path);

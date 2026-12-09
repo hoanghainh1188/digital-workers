@@ -75,6 +75,41 @@ export function computeCost(
   };
 }
 
+export type SandboxPrice = {
+  readonly usdMicrosPerHour: number;
+  /** Every run is billed at least this many seconds (provider minimum). */
+  readonly minSeconds: number;
+};
+
+/** Seconds billed for a run: rounded up, never below the minimum (change add-skill-scripts D3). */
+export function billedSandboxSeconds(elapsedMs: number, minSeconds: number): number {
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) throw new RangeError('elapsedMs must be >= 0');
+  return Math.max(Math.ceil(elapsedMs / 1000), minSeconds);
+}
+
+/**
+ * Cost of `seconds` of sandbox time, exact like computeCost:
+ *   real µđ = round(µUSD/h × s × vndPerUsd / 3600)
+ *   sale µđ = round(µUSD/h × s × vndPerUsd × permille / 3 600 000)
+ */
+export function computeSandboxCost(
+  seconds: number,
+  price: SandboxPrice,
+  vndPerUsd: number,
+  multiplierPermille: number,
+): Cost {
+  const rate = nonNegativeInt(vndPerUsd, 'vndPerUsd');
+  const permille = nonNegativeInt(multiplierPermille, 'multiplierPermille');
+  if (rate === 0n) throw new RangeError('vndPerUsd must be positive');
+  if (permille < 1000n) throw new RangeError('multiplier must be at least 1');
+  const total =
+    nonNegativeInt(price.usdMicrosPerHour, 'usdMicrosPerHour') * nonNegativeInt(seconds, 'seconds');
+  return {
+    realMicroVnd: divRoundHalfUp(total * rate, 3600n),
+    chargeMicroVnd: divRoundHalfUp(total * rate * permille, 3_600_000n),
+  };
+}
+
 export type CarryResult = {
   /** Whole đồng to debit now. */
   readonly debitVnd: number;

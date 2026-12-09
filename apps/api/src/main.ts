@@ -32,6 +32,8 @@ const platform = createPlatform({
   channelQueue: queue.channels,
   approvalQueue: queue.approvals,
   skillBuilderQueue: queue.skillBuilder,
+  skillScriptQueue: queue.skillScripts,
+  workerModel: config.WORKER_MODEL,
   skillBuilderLimits: {
     maxVnd: config.SKILL_BUILDER_MAX_VND,
     maxTrials: config.SKILL_BUILDER_MAX_TRIALS,
