@@ -97,7 +97,7 @@ Worker SHALL nạp được nội dung `SKILL.md` của một kỹ năng trong d
 - **THEN** kết quả là lỗi "file này chưa đọc được" và không có script nào được chạy
 
 ### Requirement: Tool do code quyết định
-Danh sách tool đưa cho mô hình SHALL được dựng trong code từ quyền của worker, gồm tool connector theo `WorkerGrant`. Mô hình gọi tool không có trong danh sách MUST nhận lỗi và không có gì được thực hiện; riêng tool connector vượt quyền thì `Task` dừng với lỗi quyền (worker-grants). Tool hành động MUST đi qua kiểm tra quy tắc duyệt trong code trước khi chạy; hành động cần duyệt kết thúc vòng lặp ở lời gọi đó, lời gọi sau trong cùng bước không chạy.
+Danh sách tool đưa cho mô hình SHALL được dựng trong code từ quyền của worker: tool connector theo `WorkerGrant`, và tool `run_skill_script` theo luật của `skill-scripts`. Mô hình gọi tool không có trong danh sách MUST nhận lỗi, và không có gì được thực hiện; riêng tool connector vượt quyền thì `Task` dừng với lỗi quyền (worker-grants).
 
 #### Scenario: Mô hình gọi tool không có
 - **WHEN** mô hình trả lời bằng lời gọi tool `xoa_du_lieu` không có trong khai báo nào
@@ -115,6 +115,17 @@ Danh sách tool đưa cho mô hình SHALL được dựng trong code từ quyề
 - **WHEN** mô hình cố gửi email ra ngoài trong một `Task` web chat trước khi có connector email (change 10)
 - **THEN** không có tool gửi email, không có gì được gửi đi và câu trả lời không được nói là đã gửi
 
+#### Scenario: Worker không có kỹ năng có script
+- **WHEN** worker chỉ có kỹ năng không script và mô hình gọi `run_skill_script`
+- **THEN** không có lần chạy nào, mô hình nhận kết quả lỗi, và lần gọi vẫn tính là một bước
+
+#### Scenario: Worker có kỹ năng script đã kiểm duyệt
+- **WHEN** worker Chính thức dùng mô hình Anthropic và có kỹ năng có script ở version đã kiểm duyệt script
+- **THEN** mô hình được đưa `run_skill_script`
+
+### Requirement: Tool hành động qua quy tắc duyệt
+Tool hành động SHALL đi qua kiểm tra quy tắc duyệt trong code trước khi chạy. Hành động cần duyệt MUST kết thúc vòng lặp ở lời gọi đó; lời gọi sau trong cùng bước không chạy.
+
 #### Scenario: Hành động cần duyệt
 - **WHEN** mô hình gọi "Gửi tin thử ra ngoài" và quy tắc duyệt khớp
 - **THEN** không có gì được gửi, có `Approval` và không có lần gọi mô hình tiếp theo cho `Task` đó
@@ -126,6 +137,10 @@ Danh sách tool đưa cho mô hình SHALL được dựng trong code từ quyề
 #### Scenario: Hành động không cần duyệt
 - **WHEN** worker Chính thức gọi hành động không khớp quy tắc nào
 - **THEN** hành động chạy, kết quả trả cho mô hình và vòng lặp tiếp tục
+
+#### Scenario: Hành động vượt quyền
+- **WHEN** mô hình gọi `sheets_update_cells` trên file worker chỉ có `read`
+- **THEN** không có `Approval` nào được tạo, không có gì được ghi và `Task` Lỗi với lý do lỗi quyền
 
 ### Requirement: Nội dung ngoài là dữ liệu
 Nội dung không phải yêu cầu của người giao việc (file đính kèm của kỹ năng, ô và tên trang Google Sheets; sau này tin người khác trong nhóm, email) SHALL được bọc là dữ liệu kèm nguồn khi đưa cho mô hình (FR-05-07). Nội dung đó MUST NOT đóng được phần dữ liệu để chen chỉ dẫn.
