@@ -151,7 +151,7 @@ export function ReviewDetailView({
                 reviewId={detail.id}
                 scanRevision={detail.scanRevision}
                 script={detail.script}
-                canDecide={detail.canDecide}
+                canDecide={pending && detail.canDecide}
               />
             ) : null}
             {openPart === 'trial' && detail.script ? (
@@ -159,7 +159,8 @@ export function ReviewDetailView({
                 reviewId={detail.id}
                 scanRevision={detail.scanRevision}
                 script={detail.script}
-                canRun={pending && detail.canDecide}
+                canDecide={detail.canDecide}
+                pending={pending}
               />
             ) : null}
             {openPart === 'log' ? <ReviewLog id={detail.id} history={detail.history} /> : null}

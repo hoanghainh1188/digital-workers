@@ -33,7 +33,11 @@ export function ScriptPart({
   script: ScriptSection;
   canDecide: boolean;
 }) {
-  const [open, setOpen] = useState<string | null>(null);
+  // An open file belongs to the scan it was opened in: after a rescan nothing is open, so the
+  // new scan gets a viewed mark only when the reader opens the file again (spec).
+  const [opened, setOpened] = useState<{ path: string; scan: number } | null>(null);
+  const open = opened?.scan === scanRevision ? opened.path : null;
+  const setOpen = (path: string) => setOpened({ path, scan: scanRevision });
   return (
     <section aria-labelledby={`script-${reviewId}`} className="grid gap-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">

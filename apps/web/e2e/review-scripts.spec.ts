@@ -309,13 +309,15 @@ test('Quét lại giữa chừng: file script về chưa xem, lần chạy cũ k
   const full = button(a, 'reviews.decide.full');
   await expect(full).toBeEnabled();
 
-  // The owner rescans through the API while the admin still has the old page.
+  // The owner rescans through the API while the admin still has a script open on the old page.
+  await openScript(a, 'tao_phieu.py');
   await apiCall(page, 'POST', `/api/reviews/${reviewId}/rescan`);
   await full.click();
   await expect(detail(a).getByRole('alert')).toContainText(REVIEW_API_TEXTS.reviewChanged);
   await detail(a).getByRole('button', { name: vi['reviews.decide.reload'] }).click();
   await expect(full).toBeDisabled();
-  await tab(a, 'reviews.part.script').click();
+  // The file opened before the rescan closes; nothing marks it viewed for the new scan.
+  await expect(detail(a)).toContainText(vi['reviews.script.pick']);
   await expect(fileButton(a, 'tao_phieu.py')).toContainText(vi['reviews.script.unseen']);
   await expect(fileButton(a, 'cham.py')).toContainText(vi['reviews.script.unseen']);
   await tab(a, 'reviews.part.trial').click();

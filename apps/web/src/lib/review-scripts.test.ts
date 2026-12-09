@@ -11,6 +11,7 @@ import {
   type ScriptSection,
   scriptConditions,
   scriptFilePath,
+  scriptFileQuery,
   TRIAL_ERROR_KEYS,
   type TrialRun,
   trialBlock,
@@ -195,5 +196,9 @@ describe('helpers', () => {
     expect(scriptFilePath('r 1', 'scripts/a b.py')).toBe(
       '/api/reviews/r%201/scripts/scripts/a%20b.py',
     );
+  });
+
+  it('keeps the script file query out of the broad ["reviews"] refetch (a GET marks viewed)', () => {
+    expect(scriptFileQuery('r1', 2, 'scripts/a.py').queryKey[0]).not.toBe('reviews');
   });
 });

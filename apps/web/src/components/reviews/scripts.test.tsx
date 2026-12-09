@@ -91,10 +91,26 @@ describe('script body (2.3)', () => {
 describe('trial panel (2.4)', () => {
   it('shows the view-only sentence and no run button to other roles', () => {
     const html = render(
-      <TrialPart reviewId="r1" scanRevision={1} script={section()} canRun={false} />,
+      <TrialPart reviewId="r1" scanRevision={1} script={section()} canDecide={false} pending />,
     );
     expect(html).toContain(t('reviews.trial.viewOnly'));
     expect(html).not.toContain(t('reviews.trial.start'));
+    expect(html).toContain('don-hang.csv');
+  });
+
+  it('gives Owner / Admin of a decided review neither buttons nor the view-only sentence', () => {
+    const html = render(
+      <TrialPart
+        reviewId="r1"
+        scanRevision={1}
+        script={section({ trialRuns: [{ ...run, status: 'succeeded' }] })}
+        canDecide
+        pending={false}
+      />,
+    );
+    expect(html).not.toContain(t('reviews.trial.viewOnly'));
+    expect(html).not.toContain(t('reviews.trial.again'));
+    expect(html).not.toContain('type="file"');
     expect(html).toContain('don-hang.csv');
   });
 
@@ -104,7 +120,8 @@ describe('trial panel (2.4)', () => {
         reviewId="r1"
         scanRevision={1}
         script={section({ trialAvailable: false })}
-        canRun
+        canDecide
+        pending
       />,
     );
     expect(html).toContain(t('reviews.trial.blocked.unavailable'));
@@ -112,7 +129,13 @@ describe('trial panel (2.4)', () => {
 
   it('shows the run log as text', () => {
     const html = render(
-      <TrialPart reviewId="r1" scanRevision={1} script={section({ trialRuns: [run] })} canRun />,
+      <TrialPart
+        reviewId="r1"
+        scanRevision={1}
+        script={section({ trialRuns: [run] })}
+        canDecide
+        pending
+      />,
     );
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).not.toContain('<script>alert(1)');

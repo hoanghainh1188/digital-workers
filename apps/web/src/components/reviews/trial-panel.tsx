@@ -1,7 +1,14 @@
 import { SCRIPT_REQUEST_MAX_CHARS } from '@dw/core/skills';
-import { useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Paperclip, TriangleAlert, X } from 'lucide-react';
-import { type ChangeEvent, useEffect, useId, useState } from 'react';
+import {
+  type ChangeEvent,
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+  useId,
+  useState,
+} from 'react';
 import { Button, Spinner } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Field, Select, Textarea } from '@/components/ui/field';
@@ -42,13 +49,17 @@ export function TrialPart({
   reviewId,
   scanRevision,
   script,
-  canRun,
+  canDecide,
+  pending,
 }: {
   reviewId: string;
   scanRevision: number;
   script: ScriptSection;
-  canRun: boolean;
+  /** Owner / Admin; with `pending`, they may run and stop. */
+  canDecide: boolean;
+  pending: boolean;
 }) {
+  const canRun = canDecide && pending;
   return (
     <div className="trial-grid">
       <section aria-labelledby={`trial-in-${reviewId}`} className="trial-panel">
@@ -63,7 +74,9 @@ export function TrialPart({
             <>
               <FakeFileList files={script.trialFiles} />
               <Limits />
-              <p className="text-xs text-muted-foreground">{t('reviews.trial.viewOnly')}</p>
+              {canDecide ? null : (
+                <p className="text-xs text-muted-foreground">{t('reviews.trial.viewOnly')}</p>
+              )}
             </>
           )}
         </div>
@@ -262,7 +275,8 @@ export function FakeFiles({
   reviewId: string;
   files: readonly TrialFile[];
   chosen: ReadonlySet<string>;
-  onChosen: (next: ReadonlySet<string>) => void;
+  /** A state setter: updates take the latest choice, not the one of this render. */
+  onChosen: Dispatch<SetStateAction<ReadonlySet<string>>>;
 }) {
   const inputId = useId();
   const upload = useUploadTrialFile(reviewId);
@@ -274,19 +288,28 @@ export function FakeFiles({
     event.target.value = '';
     if (!file) return;
     upload.reset();
+    remove.reset();
     const found = pickFakeFile(files, file, (picked) =>
       upload.mutate(picked, {
-        onSuccess: (saved) => onChosen(new Set([...chosen, saved.filename])),
+        onSuccess: (saved) => onChosen((prev) => new Set([...prev, saved.filename])),
       }),
     );
     setProblem(found);
   }
 
   function toggle(name: string) {
-    const next = new Set(chosen);
-    if (next.has(name)) next.delete(name);
-    else next.add(name);
-    onChosen(next);
+    onChosen((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  }
+
+  function drop(name: string) {
+    upload.reset();
+    setProblem(null);
+    remove.mutate(name);
   }
 
   const error = problem ? t(PROBLEM_KEYS[problem]) : (upload.error ?? remove.error);
@@ -321,7 +344,7 @@ export function FakeFiles({
                   className="h-7 w-7 px-0"
                   aria-label={tf('reviews.trial.remove', { name: file.filename })}
                   disabled={remove.isPending}
-                  onClick={() => remove.mutate(file.filename)}
+                  onClick={() => drop(file.filename)}
                 >
                   <X aria-hidden="true" className="size-4" />
                 </Button>
@@ -364,9 +387,9 @@ function TrialError({ error }: { error: unknown }) {
     <Callout tone={reloadsDetail(error) ? 'warning' : 'danger'} role="alert">
       <p>{t(trialErrorKey(error))}</p>
       {code === 'insufficient_credit' ? (
-        <a href="/credit" className="font-medium text-primary-ink underline">
+        <Link to="/credit" className="font-medium text-primary-ink underline">
           {t('reviews.trial.topUp')}
-        </a>
+        </Link>
       ) : null}
     </Callout>
   );
@@ -476,18 +499,13 @@ function RunCard({
   n: number;
   canStop: boolean;
 }) {
-  const queryClient = useQueryClient();
   const stop = useStopTrial(reviewId);
   const running = run.status === 'running';
   const elapsed = useElapsed(run.startedAt, running);
   const stopping = running && (stop.isPending || stop.isSuccess);
   const stopCode = trialErrorCode(stop.error);
-  useEffect(() => {
-    // The run ended before the stop reached it: just reload, quietly (D3).
-    if (stopCode === 'not_running') {
-      void queryClient.invalidateQueries({ queryKey: ['reviews', 'detail', reviewId] });
-    }
-  }, [stopCode, queryClient, reviewId]);
+  // `not_running` (the run ended before the stop reached it) stays quiet: useStopTrial
+  // already reloads the detail on settle (D3).
   const tone = runTone(run.status, run.errorCode);
 
   return (
@@ -579,7 +597,7 @@ function Outputs({ run }: { run: TrialRun }) {
                   {file.filename}
                 </a>
               )}
-              <small>{formatSize(file.size)}</small>
+              <small className="ml-auto shrink-0">{formatSize(file.size)}</small>
             </li>
           ))}
         </ul>

@@ -112,7 +112,10 @@ export function scriptFilePath(reviewId: string, path: string): string {
 
 export const scriptFileQuery = (reviewId: string, scanRevision: number, path: string) =>
   queryOptions({
-    queryKey: ['reviews', 'script', reviewId, scanRevision, path],
+    // Outside the ['reviews'] prefix on purpose: a GET records a viewed mark for the review's
+    // current scan, so it runs only when the reader opens the file — never from a broad
+    // refetch, e.g. after a decide 409 when the scan has changed under an open file.
+    queryKey: ['review-script', reviewId, scanRevision, path],
     queryFn: () => api<ScriptFileBody>(scriptFilePath(reviewId, path)),
     staleTime: Number.POSITIVE_INFINITY,
   });
