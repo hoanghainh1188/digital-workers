@@ -139,6 +139,56 @@
     .time-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
     .time-row .input { width: 8rem; font-variant-numeric: tabular-nums; }
 
+    /* Task log (change 15b D6): one disclosure row per Task, its script runs inside. */
+    .tasks-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin-bottom: 0.875rem; }
+    .tasks-head h2 { margin-bottom: 0; }
+    .tasks { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+    .task { border-bottom: 1px solid var(--border); }
+    .task-row { width: 100%; display: grid; grid-template-columns: 1.25rem 5.5rem minmax(0, 1fr) auto; gap: 0.75rem; align-items: center; padding: 0.875rem 0.5rem; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: var(--radius); }
+    .task-row:hover { background: var(--canvas); }
+    .task-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+    .task-row .chev { width: 1rem; height: 1rem; color: var(--muted-foreground); transition: transform var(--duration-fast, 150ms); }
+    .task-row[aria-expanded='true'] .chev { transform: rotate(90deg); color: var(--foreground); }
+    .task-when { font-variant-numeric: tabular-nums; }
+    .task-when b { display: block; font-size: var(--text-sm); font-weight: 650; }
+    .task-when span { display: block; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .task-what { min-width: 0; display: grid; gap: 0.25rem; }
+    .task-who { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; font-size: var(--text-sm); }
+    .task-who .src { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--muted-foreground); }
+    .task-who svg { width: 0.875rem; height: 0.875rem; }
+    .task-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 0.875rem; font-size: var(--text-xs); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+    .task-meta .script-n { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--primary-ink); font-weight: 600; }
+    .task-meta svg { width: 0.8rem; height: 0.8rem; }
+    .task-state { display: grid; justify-items: end; gap: 0.25rem; text-align: right; }
+    .task-state small { font-size: var(--text-xs); color: var(--muted-foreground); max-width: 16rem; }
+    .task-body { padding: 0 0.5rem 1rem 2.75rem; display: grid; gap: 0.625rem; }
+    .task-facts { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; font-size: var(--text-xs); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+    .task-facts b { color: var(--foreground); font-weight: 600; }
+    .sruns { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+    .srun { display: grid; gap: 0.5rem; padding: 0.75rem 0.875rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--background); }
+    .srun-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; }
+    .srun-head code { font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+    .srun-head .skill { font-size: var(--text-xs); color: var(--muted-foreground); }
+    .srun-head .badge { margin-left: auto; }
+    .srun-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.375rem; font-size: var(--text-sm); }
+    .srun-files li { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; gap: 0.5rem; align-items: baseline; }
+    .srun-files .dir { font-size: 0.6875rem; font-weight: 600; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; }
+    .srun-files a { color: var(--primary-ink); font-weight: 500; overflow-wrap: anywhere; }
+    .srun-files .gone { overflow-wrap: anywhere; }
+    .srun-files .gone small { color: var(--muted-foreground); }
+    .srun-files .size { font-size: var(--text-xs); color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .more { display: flex; justify-content: center; margin-top: 1rem; }
+
+    @media (max-width: 560px) {
+      .task-row { grid-template-columns: 1.25rem minmax(0, 1fr) auto; row-gap: 0.375rem; }
+      .task-when { grid-column: 2; display: flex; gap: 0.375rem; align-items: baseline; }
+      .task-state { grid-column: 3; grid-row: 1; }
+      .task-what { grid-column: 2 / -1; }
+      .task-state small { display: none; }
+      .task-body { padding-left: 0.5rem; }
+      .srun-head .badge { margin-left: 0; }
+    }
+
     @media (max-width: 900px) {
       .sched { grid-template-columns: minmax(0, 1fr) auto; }
       .sched-when { grid-column: 1; display: flex; align-items: baseline; gap: 0.5rem; }
@@ -180,6 +230,8 @@
       <label><input type="radio" name="tab" value="sched"><span>Lịch</span></label>
       <label><input type="radio" name="tab" value="sched-empty"><span>Lịch trống</span></label>
       <label><input type="radio" name="tab" value="sched-add"><span>Thêm lịch</span></label>
+      <label><input type="radio" name="tab" value="tasks"><span>Việc đã làm</span></label>
+      <label><input type="radio" name="tab" value="tasks-empty"><span>Việc trống</span></label>
     </fieldset>
     <a href="org-chart.html">← Sơ đồ</a>
   </div>
@@ -279,15 +331,17 @@
 
       <div class="tabs" role="tablist" aria-label="Hồ sơ nhân viên số">
         <button class="tab" role="tab" aria-selected="true" type="button" data-show="tab:profile">Hồ sơ</button>
-        <button class="tab" role="tab" aria-selected="false" type="button" data-show="tab:rules,rule-add,sched,sched-empty,sched-add" hidden>Hồ sơ</button>
+        <button class="tab" role="tab" aria-selected="false" type="button" data-show="tab:rules,rule-add,sched,sched-empty,sched-add,tasks,tasks-empty" hidden>Hồ sơ</button>
         <button class="tab" role="tab" aria-selected="false" type="button">Kỹ năng <span class="soon-tag">3</span></button>
         <button class="tab" role="tab" aria-selected="false" type="button">Kênh chat <span class="soon-tag">6</span></button>
         <button class="tab" role="tab" aria-selected="false" type="button">Quyền dữ liệu <span class="soon-tag">9</span></button>
-        <button class="tab" role="tab" aria-selected="false" type="button" data-show="tab:profile,rules,rule-add">Lịch <span class="soon-tag">8</span></button>
+        <button class="tab" role="tab" aria-selected="false" type="button" data-show="tab:profile,rules,rule-add,tasks,tasks-empty">Lịch <span class="soon-tag">8</span></button>
         <button class="tab" role="tab" aria-selected="true" type="button" data-show="tab:sched,sched-empty,sched-add" hidden>Lịch <span class="soon-tag">8</span></button>
-        <button class="tab" role="tab" aria-selected="false" type="button" data-show="tab:profile,sched,sched-empty,sched-add">Quy tắc duyệt <span class="soon-tag">3</span></button>
+        <button class="tab" role="tab" aria-selected="false" type="button" data-show="tab:profile,sched,sched-empty,sched-add,tasks,tasks-empty">Quy tắc duyệt <span class="soon-tag">3</span></button>
         <button class="tab" role="tab" aria-selected="true" type="button" data-show="tab:rules,rule-add" hidden>Quy tắc duyệt <span class="soon-tag">3</span></button>
-        <button class="tab" role="tab" aria-selected="false" type="button">Việc đã làm <span class="soon-tag">5</span></button>
+        <!-- Change 15b D6: the tab is not rendered for Nhân viên. -->
+        <button class="tab" role="tab" aria-selected="false" type="button" data-show="tab:profile,rules,rule-add,sched,sched-empty,sched-add role:owner,manager">Việc đã làm</button>
+        <button class="tab" role="tab" aria-selected="true" type="button" data-show="tab:tasks,tasks-empty role:owner,manager" hidden>Việc đã làm</button>
       </div>
 
       <div class="cols" data-show="tab:profile">
@@ -513,7 +567,7 @@
               <li><time>30/11<br>08:00</time><span>Nhắc đại lý chưa đặt hàng · hết ngân sách tháng 11</span><span class="badge badge-muted">Bỏ qua</span></li>
               <li><time>27/11<br>16:30</time><span>Tổng hợp câu hỏi tồn kho</span><span class="badge badge-danger">Lỗi</span></li>
             </ol>
-            <a class="btn btn-outline btn-block" href="#" style="margin-top:0.875rem">Xem trong Việc đã làm <span class="soon-tag">5</span></a>
+            <a class="btn btn-outline btn-block" href="#" style="margin-top:0.875rem">Xem trong Việc đã làm</a>
           </section>
           <section class="card panel" aria-labelledby="sc-how">
             <h2 id="sc-how">Lịch chạy thế nào</h2>
@@ -535,6 +589,165 @@
           <p class="hint" data-show="role:member" hidden>Trưởng phòng hoặc Owner / Admin đặt lịch cho An.</p>
         </section>
       </div>
+
+      <!-- TASK LOG (change 15b add-skill-scripts-ui D6, spec task-log) -->
+      <div class="cols" data-show="tab:tasks role:owner,manager" hidden>
+        <section class="card panel" aria-labelledby="tl">
+          <div class="tasks-head">
+            <h2 id="tl">Việc đã làm</h2>
+            <span class="hint">Mới nhất trước · không hiện nội dung tin nhắn hay file</span>
+          </div>
+          <ul class="tasks">
+            <!-- 1. Open: a Telegram task with two script runs. -->
+            <li class="task">
+              <button class="task-row" type="button" aria-expanded="true" aria-controls="t1">
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                <span class="task-when"><b>09:42</b><span>Hôm nay</span></span>
+                <span class="task-what">
+                  <span class="task-who"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>Telegram</span><span>Nguyễn Thị Lan giao</span></span>
+                  <span class="task-meta"><span>Kỹ năng Phiếu giao hàng</span><span>34 giây</span><span>3.110đ</span><span class="script-n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>2 lần chạy script</span></span>
+                </span>
+                <span class="task-state"><span class="badge badge-success">Xong</span></span>
+              </button>
+              <div class="task-body" id="t1">
+                <p class="task-facts"><span>Tạo <b>09:42:05</b></span><span>Bắt đầu <b>09:42:06</b></span><span>Kết thúc <b>09:42:40</b></span><span><b>7</b> bước</span></p>
+                <ol class="sruns" aria-label="Các lần chạy script">
+                  <li class="srun">
+                    <div class="srun-head"><code>scripts/tao_phieu.py</code><span class="skill">Phiếu giao hàng · 18 giây · 1.260đ</span><span class="badge badge-success">Xong</span></div>
+                    <ul class="srun-files">
+                      <li><span class="dir">Vào</span><span class="gone">don-hang-DH-1042.xlsx</span><span class="size">24 KB</span></li>
+                      <li><span class="dir">Ra</span><a href="#" aria-label="Tải phieu-DH-1042.pdf">phieu-DH-1042.pdf</a><span class="size">86 KB</span></li>
+                    </ul>
+                  </li>
+                  <li class="srun">
+                    <div class="srun-head"><code>scripts/doi_chieu.py</code><span class="skill">Phiếu giao hàng · 6 giây · 410đ</span><span class="badge badge-warning">Xong · script báo lỗi</span></div>
+                    <ul class="srun-files">
+                      <li><span class="dir">Vào</span><span class="gone">don-hang-DH-1042.xlsx</span><span class="size">24 KB</span></li>
+                      <li><span class="dir">Ra</span><span class="gone hint">Không có file ra</span><span></span></li>
+                    </ul>
+                  </li>
+                </ol>
+              </div>
+            </li>
+            <!-- 2. Open: a scheduled task that failed because the script ran too long. -->
+            <li class="task">
+              <button class="task-row" type="button" aria-expanded="true" aria-controls="t2">
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                <span class="task-when"><b>08:00</b><span>Hôm nay</span></span>
+                <span class="task-what">
+                  <span class="task-who"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Lịch</span><span>Theo lịch</span></span>
+                  <span class="task-meta"><span>Kỹ năng Tổng hợp tồn kho</span><span>2 phút 4 giây</span><span>2.430đ</span><span class="script-n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>1 lần chạy script</span></span>
+                </span>
+                <span class="task-state"><span class="badge badge-danger">Lỗi</span><small>Script chạy quá 120 giây</small></span>
+              </button>
+              <div class="task-body" id="t2">
+                <p class="task-facts"><span>Tạo <b>08:00:00</b></span><span>Bắt đầu <b>08:00:02</b></span><span>Kết thúc <b>08:02:04</b></span><span><b>3</b> bước</span></p>
+                <ol class="sruns" aria-label="Các lần chạy script">
+                  <li class="srun">
+                    <div class="srun-head"><code>scripts/tong_hop_ton.py</code><span class="skill">Tổng hợp tồn kho · 120 giây · 2.100đ</span><span class="badge badge-danger">Quá thời gian (120 giây)</span></div>
+                    <ul class="srun-files">
+                      <li><span class="dir">Vào</span><span class="gone">ton-kho-thang-12.csv</span><span class="size">1,2 MB</span></li>
+                      <li><span class="dir">Ra</span><span class="gone hint">Không có file ra</span><span></span></li>
+                    </ul>
+                  </li>
+                </ol>
+              </div>
+            </li>
+            <!-- 3. Closed: stopped by the Task's money cap, no scripts. -->
+            <li class="task">
+              <button class="task-row" type="button" aria-expanded="false">
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                <span class="task-when"><b>16:15</b><span>08/12</span></span>
+                <span class="task-what">
+                  <span class="task-who"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Web</span><span>Hoàng Văn Việt giao</span></span>
+                  <span class="task-meta"><span>12 bước</span><span>1 phút 10 giây</span><span>5.000đ</span></span>
+                </span>
+                <span class="task-state"><span class="badge badge-warning">Đã dừng</span><small>Chạm trần tiền của một việc</small></span>
+              </button>
+            </li>
+            <!-- 4. Open: an old Zalo task whose output is past 90 days. -->
+            <li class="task">
+              <button class="task-row" type="button" aria-expanded="true" aria-controls="t4">
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                <span class="task-when"><b>10:20</b><span>01/09</span></span>
+                <span class="task-what">
+                  <span class="task-who"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Zalo</span><span>Phạm Thu Hà giao</span></span>
+                  <span class="task-meta"><span>Kỹ năng Phiếu giao hàng</span><span>22 giây</span><span>1.540đ</span><span class="script-n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>1 lần chạy script</span></span>
+                </span>
+                <span class="task-state"><span class="badge badge-success">Xong</span></span>
+              </button>
+              <div class="task-body" id="t4">
+                <ol class="sruns" aria-label="Các lần chạy script">
+                  <li class="srun">
+                    <div class="srun-head"><code>scripts/tao_phieu.py</code><span class="skill">Phiếu giao hàng · 15 giây · 1.120đ</span><span class="badge badge-success">Xong</span></div>
+                    <ul class="srun-files">
+                      <li><span class="dir">Ra</span><span class="gone">phieu-DH-0877.pdf <small>· Đã xoá sau 90 ngày</small></span><span class="size">81 KB</span></li>
+                    </ul>
+                  </li>
+                </ol>
+              </div>
+            </li>
+            <!-- 5. Closed: a plain web task. -->
+            <li class="task">
+              <button class="task-row" type="button" aria-expanded="false">
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                <span class="task-when"><b>14:03</b><span>31/08</span></span>
+                <span class="task-what">
+                  <span class="task-who"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Web</span><span>Nguyễn Thị Lan giao</span></span>
+                  <span class="task-meta"><span>4 bước</span><span>9 giây</span><span>620đ</span></span>
+                </span>
+                <span class="task-state"><span class="badge badge-success">Xong</span></span>
+              </button>
+            </li>
+          </ul>
+          <div class="more"><button class="btn btn-outline" type="button">Xem thêm</button></div>
+        </section>
+
+        <aside style="display:grid; gap:1.25rem">
+          <section class="card panel" aria-labelledby="tl-how">
+            <h2 id="tl-how">Đọc log việc</h2>
+            <ol class="timeline">
+              <li><i></i><div><b>Mỗi dòng là một việc</b><small>Nguồn, người giao (việc theo lịch ghi "Theo lịch"), trạng thái, thời gian chạy và tiền đã dùng.</small></div></li>
+              <li><i></i><div><b>Mở dòng để xem script</b><small>Mỗi lần chạy: script, kỹ năng, trạng thái, thời gian, tiền, file vào / ra.</small></div></li>
+              <li><i></i><div><b>Tải file ra trong 90 ngày</b><small>Sau đó file bị xoá, chỉ còn tên.</small></div></li>
+              <li class="muted"><i></i><div><b>Không có nội dung</b><small>Không hiện tin nhắn, yêu cầu gửi vào script hay nhật ký của script. Đọc hội thoại trong web chat.</small></div></li>
+            </ol>
+          </section>
+          <section class="card panel" aria-labelledby="tl-who">
+            <h2 id="tl-who">Ai xem được</h2>
+            <p class="hint">Owner, Admin và Trưởng phòng của phòng Kinh doanh. Nhân viên không có tab này.</p>
+          </section>
+        </aside>
+      </div>
+
+      <div class="cols" data-show="tab:tasks-empty role:owner,manager" hidden>
+        <section class="card panel" aria-labelledby="tl-e" style="text-align:center; padding-block:3rem">
+          <h2 id="tl-e" style="justify-content:center">Chưa có việc nào</h2>
+          <p class="hint" style="max-width:32rem; margin:0.5rem auto 0">Khi An nhận việc qua web chat, Telegram, Zalo hoặc lịch, mỗi việc hiện ở đây kèm trạng thái, thời gian và tiền đã dùng.</p>
+        </section>
+      </div>
+
+      <div class="callout callout-info" data-show="tab:tasks,tasks-empty role:member" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <span>(Ghi chú bản vẽ) Nhân viên không có tab Việc đã làm: hồ sơ chỉ có các tab khác, API trả 403.</span>
+      </div>
+
+      <details class="notes" open data-show="tab:tasks,tasks-empty" hidden>
+        <summary>Ghi chú cho change add-skill-scripts-ui nửa 2 (tab Việc đã làm)</summary>
+        <ul>
+          <li><b>Spec task-log</b>: Owner / Admin mọi worker; Trưởng phòng worker phòng mình; Nhân viên không có tab (403 + <code>AuditEvent</code>). 20 việc mỗi trang, "Xem thêm" (không cuộn vô hạn).</li>
+          <li>Dòng việc là nút mở / đóng có <code>aria-expanded</code> (Enter / Space). Việc không chạy script không có phần lần chạy (dòng 3, 5 mở ra chỉ có giờ và số bước).</li>
+          <li>Trạng thái lần chạy dùng <b>chung</b> câu với kết quả chạy thử ở màn kiểm duyệt: Xong, Xong · script báo lỗi, Quá thời gian (120 giây), File ra quá 20 MB nên không lưu, Đã dừng, Bị gián đoạn, Lỗi khi chạy.</li>
+          <li>File vào không có link (là file khách gửi worker, xem trong hội thoại); file ra có link tới <code>/files/&lt;run&gt;/&lt;file&gt;</code>; quá 90 ngày ghi "Đã xoá sau 90 ngày".</li>
+          <li>≤ 560 px: giờ lên cùng hàng với trạng thái, lý do dừng chỉ hiện khi mở dòng; tên file xuống dòng, không cuộn ngang.</li>
+        </ul>
+        <h3>Cần Harry xem</h3>
+        <ul>
+          <li>Câu lý do dừng / lỗi của việc (vd. "Chạm trần tiền của một việc", "Script chạy quá 120 giây"): web chưa có bộ câu này (runner gửi câu thông báo vào chat), nên đặt mới trong <code>tasks.vi.ts</code>, một câu cho mỗi <code>stop_reason</code>.</li>
+          <li>File vào: hiện tên + cỡ, không link — đúng ý không?</li>
+          <li>Hai việc đầu mở sẵn chỉ để vẽ; khi vào tab mọi việc đều đóng.</li>
+        </ul>
+      </details>
 
       <details class="notes" open data-show="tab:sched,sched-empty,sched-add" hidden>
         <summary>Ghi chú cho change add-schedules (tab Lịch)</summary>
