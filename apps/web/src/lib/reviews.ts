@@ -19,6 +19,7 @@ import { t, tf } from '../i18n/t.ts';
 import { ApiError, api } from './api.ts';
 import { GRANT_LEVELS, type GrantLevel, levelLabel } from './connectors.ts';
 import { apiErrorMessage } from './form-errors.ts';
+import { type ScriptSection, scriptConditions, trialPollInterval } from './review-scripts.ts';
 
 /**
  * Review screen and worker alerts data layer (change add-review-ui, tasks 2.2). Shapes mirror
@@ -71,6 +72,8 @@ export interface ReviewListItem {
   readonly decidedBy: NamedRef | null;
   readonly createdAt: string;
   readonly decidedAt: string | null;
+  /** The version has scripts (tag "Có script", add-skill-scripts-ui). */
+  readonly hasScripts?: boolean;
 }
 
 export interface ReviewPage {
@@ -129,6 +132,8 @@ export interface ReviewDetail {
   readonly requestedBy: NamedRef;
   readonly decidedBy: NamedRef | null;
   readonly history: readonly ReviewHistoryEntry[];
+  /** Scripts, trial runs and fake files; null without scripts (add-skill-scripts-ui). */
+  readonly script: ScriptSection | null;
 }
 
 export interface WorkerAlert {
@@ -174,6 +179,10 @@ export const reviewDetailQuery = (id: string) =>
   queryOptions({
     queryKey: ['reviews', 'detail', id],
     queryFn: () => api<ReviewDetail>(`/api/reviews/${encodeURIComponent(id)}`),
+    // A running trial is followed every 2 s while the tab is visible (add-skill-scripts-ui D1).
+    refetchInterval: (query) => trialPollInterval(query.state.data?.script),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
 
 /** Owner / Admin only (design D7): the caller checks `can(role, 'review.decide')`. */
@@ -308,6 +317,8 @@ export interface FullApprovalInput {
   readonly findings: readonly Finding[] | null;
   readonly acknowledged: ReadonlySet<string>;
   readonly note: string;
+  /** Script conditions of the review (add-skill-scripts-ui); absent = none. */
+  readonly script?: ScriptSection | null;
 }
 
 export interface FullApprovalState {
@@ -316,6 +327,8 @@ export interface FullApprovalState {
   /** Medium / high findings not yet ticked. */
   readonly unread: number;
   readonly notable: number;
+  /** Script files not opened by me at this scan. */
+  readonly unviewedScripts: readonly string[];
 }
 
 /** What the "cần đủ ba điều" box still lacks; mirrors `checkApproval` (D4). */
@@ -327,7 +340,15 @@ export function fullApprovalReady(input: FullApprovalInput): FullApprovalState {
   if (!input.viewedByMe) missing.push('viewed');
   if (input.findings === null || unread > 0) missing.push('acknowledgements');
   if (length < REVIEW_NOTE_MIN || length > REVIEW_NOTE_MAX) missing.push('note');
-  return { ready: missing.length === 0, missing, unread, notable: notable.length };
+  const script = scriptConditions(input.script);
+  missing.push(...script.missing);
+  return {
+    ready: missing.length === 0,
+    missing,
+    unread,
+    notable: notable.length,
+    unviewedScripts: script.unviewed,
+  };
 }
 
 /** Levels the approver may choose: the system's level or higher (D5). */

@@ -106,10 +106,10 @@ Mọi lỗi của file giả và chạy thử SHALL hiện câu tiếng Việt t
 - **THEN** Admin A thấy câu báo đã quét lại, chi tiết được nạp lại, và không có lần chạy mới
 
 ### Requirement: Người chỉ xem phần script
-Trưởng phòng và người gửi SHALL xem được phần Script, phát hiện, file giả hiện có (tên, cỡ) và kết quả chạy thử, và tải được file ra của chạy thử. Trang MUST NOT có nút tải / xoá file giả, Chạy thử, Dừng hay Duyệt đầy đủ với họ, mà có câu "Chỉ Owner / Admin chạy thử. Bạn xem được kết quả." Họ mở script MUST NOT tạo dấu đã xem.
+Trưởng phòng và Nhân viên xem được `Review` (theo luật xem của `Review`) SHALL xem được phần Script, phát hiện, file giả hiện có (tên, cỡ) và kết quả chạy thử, và tải được file ra của chạy thử. Trang MUST NOT có nút tải / xoá file giả, Chạy thử, Dừng hay Duyệt đầy đủ với họ, mà có câu "Chỉ Owner / Admin chạy thử. Bạn xem được kết quả." Họ mở script MUST NOT tạo dấu đã xem.
 
 #### Scenario: Trưởng phòng mở Review có script
-- **WHEN** Trưởng phòng mở `Review` version có script của phòng mình
+- **WHEN** Trưởng phòng mở `Review` version có script do mình gửi
 - **THEN** trang có nội dung script và các lần chạy thử, không có nút tải file giả, Chạy thử, Dừng hay Duyệt đầy đủ
 
 #### Scenario: Người gửi tải file ra của chạy thử

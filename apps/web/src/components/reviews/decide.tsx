@@ -29,6 +29,7 @@ export function DecidePanel({
   risk,
   full,
   onRiskChange,
+  onPart,
 }: {
   detail: ReviewDetail;
   acknowledged: ReadonlySet<string>;
@@ -37,6 +38,8 @@ export function DecidePanel({
   /** Full approval: the system's or the picked risk is high (same rule as the API). */
   full: boolean;
   onRiskChange: (risk: RiskLevel) => void;
+  /** Jump to a part of a review with scripts (each unmet script condition is a button). */
+  onPart?: ((part: 'script' | 'trial') => void) | undefined;
 }) {
   const queryClient = useQueryClient();
   const [note, setNote] = useState('');
@@ -48,7 +51,9 @@ export function DecidePanel({
     findings: detail.findings,
     acknowledged,
     note,
+    script: detail.script,
   });
+  const scripted = Boolean(detail.script?.required);
   const noteId = `note-${detail.id}`;
   const riskId = `risk-${detail.id}`;
   const busy = approve.isPending || rescan.isPending;
@@ -133,7 +138,15 @@ export function DecidePanel({
         )}
       </Field>
 
-      {full ? <Checks missing={state.missing} unread={state.unread} /> : null}
+      {full ? (
+        <Checks
+          missing={state.missing}
+          unread={state.unread}
+          scripted={scripted}
+          unviewedScripts={state.unviewedScripts.length}
+          onPart={onPart}
+        />
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         {full ? (
@@ -161,7 +174,13 @@ export function DecidePanel({
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        {t(full ? 'reviews.decide.noQuick' : 'reviews.decide.quickHint')}
+        {t(
+          scripted
+            ? 'reviews.decide.noQuickScript'
+            : full
+              ? 'reviews.decide.noQuick'
+              : 'reviews.decide.quickHint',
+        )}
       </p>
       <RejectDialog open={rejecting} onOpenChange={setRejecting} reviewId={detail.id} />
     </section>
@@ -197,9 +216,30 @@ function DecideError({
   );
 }
 
-/** "Rủi ro cao: cần đủ ba điều trước khi duyệt" with each condition met or not. */
-function Checks({ missing, unread }: { missing: readonly ApprovalMissing[]; unread: number }) {
-  const rows: ReadonlyArray<{ key: ApprovalMissing; text: string }> = [
+type CheckRow = {
+  readonly key: ApprovalMissing;
+  readonly text: string;
+  readonly part?: 'script' | 'trial';
+};
+
+/**
+ * "Rủi ro cao: cần đủ ba điều trước khi duyệt" with each condition met or not; a review with
+ * scripts has five, and an unmet script condition is a button to its tab (design D2).
+ */
+function Checks({
+  missing,
+  unread,
+  scripted,
+  unviewedScripts,
+  onPart,
+}: {
+  missing: readonly ApprovalMissing[];
+  unread: number;
+  scripted: boolean;
+  unviewedScripts: number;
+  onPart?: ((part: 'script' | 'trial') => void) | undefined;
+}) {
+  const rows: CheckRow[] = [
     { key: 'viewed', text: t('reviews.decide.check.viewed') },
     {
       key: 'acknowledgements',
@@ -214,12 +254,40 @@ function Checks({ missing, unread }: { missing: readonly ApprovalMissing[]; unre
         : t('reviews.decide.check.noteDone'),
     },
   ];
+  if (scripted) {
+    rows.splice(
+      1,
+      0,
+      {
+        key: 'scripts_viewed',
+        part: 'script',
+        text: missing.includes('scripts_viewed')
+          ? tf('reviews.decide.check.scriptsTodo', { n: unviewedScripts })
+          : t('reviews.decide.check.scriptsDone'),
+      },
+      {
+        key: 'trial_run',
+        part: 'trial',
+        text: missing.includes('trial_run')
+          ? t('reviews.decide.check.trialTodo')
+          : t('reviews.decide.check.trialDone'),
+      },
+    );
+  }
   return (
     <div className="review-checks" aria-live="polite">
-      <p className="font-semibold">{t('reviews.decide.checks')}</p>
+      <p className="font-semibold">
+        {t(scripted ? 'reviews.decide.checks.script' : 'reviews.decide.checks')}
+      </p>
       <ul>
         {rows.map((row) => {
           const met = !missing.includes(row.key);
+          const status = (
+            <span className="sr-only">
+              {' '}
+              ({t(met ? 'reviews.decide.check.met' : 'reviews.decide.check.unmet')})
+            </span>
+          );
           return (
             <li key={row.key} data-met={met ? '' : undefined}>
               {met ? (
@@ -227,13 +295,21 @@ function Checks({ missing, unread }: { missing: readonly ApprovalMissing[]; unre
               ) : (
                 <Circle aria-hidden="true" className="size-4 shrink-0" />
               )}
-              <span>
-                {row.text}
-                <span className="sr-only">
-                  {' '}
-                  ({t(met ? 'reviews.decide.check.met' : 'reviews.decide.check.unmet')})
+              {!met && row.part && onPart ? (
+                <button
+                  type="button"
+                  className="review-check-go"
+                  onClick={() => onPart(row.part ?? 'script')}
+                >
+                  {row.text}
+                  {status}
+                </button>
+              ) : (
+                <span>
+                  {row.text}
+                  {status}
                 </span>
-              </span>
+              )}
             </li>
           );
         })}

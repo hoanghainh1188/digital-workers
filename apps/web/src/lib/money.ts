@@ -11,6 +11,14 @@ export function formatVnd(amount: number): string {
   return amount < 0 ? `−${text}` : text;
 }
 
+/**
+ * Micro-đồng (a BigInt string from the API) → whole đồng, rounded down like `floorVnd` of
+ * packages/billing and the payroll (add-skill-scripts-ui D3). Never through floating point.
+ */
+export function microVndToVnd(micro: string): number {
+  return Number(BigInt(micro) / 1_000_000n);
+}
+
 /** +1000000 → "+1.000.000đ", −18420 → "−18.420đ". */
 export function formatSignedVnd(amount: number): string {
   return amount > 0 ? `+${formatVnd(amount)}` : formatVnd(amount);

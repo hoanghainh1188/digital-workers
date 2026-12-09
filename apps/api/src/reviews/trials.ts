@@ -44,6 +44,11 @@ export interface TrialDeps {
   readonly balance: (companyId: string) => Promise<number>;
 }
 
+/** Only Anthropic has a sandbox (0.2 #287); shown to the web as `trialAvailable` (15b D5). */
+export function trialAvailable(deps: Pick<TrialDeps, 'workerModel'>): boolean {
+  return deps.workerModel.provider === 'anthropic';
+}
+
 const notPending = () => rejected(409, 'not_pending');
 const noConditions = () => rejected(409, 'no_script_conditions');
 
@@ -204,7 +209,7 @@ export async function startTrial(
   if (!found.ok) return found;
   const { review, versionId } = found.value;
   if (input.scanRevision !== review.scanRevision) return rejected(409, 'review_changed');
-  if (deps.workerModel.provider !== 'anthropic') return rejected(409, 'sandbox_unavailable');
+  if (!trialAvailable(deps)) return rejected(409, 'sandbox_unavailable');
   const runs = await trialRunsOf(tx, review.id);
   if (runs.length >= SCRIPT_TRIALS_PER_REVIEW) return rejected(409, 'trial_limit');
   if (runs.some((run) => run.status === 'running')) return rejected(409, 'trial_running');

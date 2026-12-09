@@ -128,6 +128,8 @@ export interface ScriptSection {
   readonly trialRuns: readonly TrialRunView[];
   readonly trialFiles: readonly { readonly filename: string; readonly size: number }[];
   readonly trialsLeft: number;
+  /** The trial model can run the sandbox (add-skill-scripts-ui D5); no model name is given. */
+  readonly trialAvailable: boolean;
 }
 
 export function lineCount(text: string): number {
@@ -152,6 +154,7 @@ export async function scriptSection(
   tx: CompanyTx,
   review: ReviewRow,
   memberId: string,
+  trialAvailable: boolean,
 ): Promise<ScriptSection | null> {
   const version = await scriptVersionOf(tx, review);
   if (!version?.hasScripts) return null;
@@ -202,5 +205,6 @@ export async function scriptSection(
       size: file.size,
     })),
     trialsLeft: Math.max(0, SCRIPT_TRIALS_PER_REVIEW - runs.length),
+    trialAvailable,
   };
 }

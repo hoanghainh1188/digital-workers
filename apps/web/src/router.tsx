@@ -16,6 +16,7 @@ import { AppShell, type SignedInMe } from '@/components/app/app-shell';
 import { NotFoundPage } from '@/components/app/not-found';
 import { RunFileDownload } from '@/components/files/run-file-download';
 import { PlatformShell } from '@/components/platform/platform-shell';
+import { REVIEW_PARTS } from '@/components/reviews/detail';
 import { Callout } from '@/components/ui/callout';
 import { t } from '@/i18n/t';
 import { INBOX_BOXES } from '@/lib/approvals';
@@ -233,10 +234,14 @@ const approvalRoute = createRoute({
   },
 });
 
-/** Review screen (change add-review-ui, design D1): tab and kind live in the URL. */
+/**
+ * Review screen (change add-review-ui, design D1): tab and kind live in the URL; so does the
+ * open part of a review with scripts (`part`, add-skill-scripts-ui D2 — `tab` is the list's).
+ */
 const reviewsSearch = z.object({
   tab: z.enum(REVIEW_TABS).optional().catch(undefined),
   kind: z.enum(REVIEW_KINDS).optional().catch(undefined),
+  part: z.enum(REVIEW_PARTS).optional().catch(undefined),
 });
 
 const reviewsRoute = createRoute({
@@ -259,10 +264,18 @@ const reviewRoute = createRoute({
   beforeLoad: requireCompany,
   component: function ReviewRoute() {
     const { id } = reviewRoute.useParams();
-    const { tab, kind } = reviewRoute.useSearch();
+    const { tab, kind, part } = reviewRoute.useSearch();
     return (
       <InApp
-        render={(me) => <ReviewsPage me={me} tab={tab ?? 'pending'} kind={kind ?? null} id={id} />}
+        render={(me) => (
+          <ReviewsPage
+            me={me}
+            tab={tab ?? 'pending'}
+            kind={kind ?? null}
+            id={id}
+            part={part ?? 'findings'}
+          />
+        )}
       />
     );
   },
