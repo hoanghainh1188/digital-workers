@@ -1,4 +1,5 @@
 export { checkExcessGrants, type ExcessInput, type GrantFact, neededLevel } from './excess.ts';
+export { maskSecrets } from './mask.ts';
 export { computeRisk, READ_WORDS, type RiskInput, WRITE_WORDS, wordRisk } from './risk.ts';
 export { companyDomains, PUBLIC_EMAIL_DOMAINS } from './rules/external-email.ts';
 export { RULES } from './rules/index.ts';

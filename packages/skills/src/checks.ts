@@ -33,6 +33,7 @@ export const CHECKS = {
   contentMismatch: 'CONTENT_MISMATCH',
   notUtf8: 'NOT_UTF8',
   scriptNotPython: 'SCRIPT_NOT_PYTHON',
+  scriptRequirements: 'SCRIPT_REQUIREMENTS',
   pythonOutsideScripts: 'PYTHON_OUTSIDE_SCRIPTS',
   hasScripts: 'HAS_SCRIPTS',
   pathUnsafe: 'PATH_UNSAFE',

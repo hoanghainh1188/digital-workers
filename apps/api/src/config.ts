@@ -56,6 +56,8 @@ export const apiConfigSchema = z
     /** Lists the test action in approval rules (change add-approval-inbox D1). Staging only. */
     DEMO_ACTIONS: envFields.demoActions,
     ...envFields.skillBuilderLimits,
+    /** Trial runs of skill scripts use it; only Anthropic has a sandbox (0.2 #287). */
+    WORKER_MODEL: envFields.workerModel,
   })
   .superRefine((config, ctx) => {
     demoActionsGuard(config, ctx);

@@ -21,7 +21,7 @@ import {
 } from './routes/morning-report.ts';
 import { registerPayrollRoutes } from './routes/payroll.ts';
 import { type PlatformRouteDeps, registerPlatformRoutes } from './routes/platform.ts';
-import { registerReviewRoutes } from './routes/reviews.ts';
+import { type ReviewRouteDeps, registerReviewRoutes } from './routes/reviews.ts';
 import { registerScheduleRoutes } from './routes/schedules.ts';
 import { registerSkillBuilderRoutes, type SkillBuilderRouteDeps } from './routes/skill-builder.ts';
 import { registerSkillRoutes } from './routes/skills.ts';
@@ -39,7 +39,8 @@ export type PlatformDeps = TenancyRouteDeps &
   Pick<ConnectorRouteDeps, 'connectorsConfig'> &
   Pick<OrgRouteDeps, 'approvalsConfig'> &
   Pick<MorningReportRouteDeps, 'morningReport'> &
-  Pick<SkillBuilderRouteDeps, 'skillBuilder'> & {
+  Pick<SkillBuilderRouteDeps, 'skillBuilder'> &
+  Pick<ReviewRouteDeps, 'reviewScripts'> & {
     readonly auth: Auth;
     readonly resolveContext: ContextResolver;
     /** Origins allowed to send state-changing requests (CSRF). */

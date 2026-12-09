@@ -109,6 +109,9 @@ export const skillVersions = pgTable(
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     rejectReason: text('reject_reason'),
     everApproved: boolean('ever_approved').notNull().default(false),
+    /** Set when a Review with the script conditions approved this version (change 15 D6). */
+    scriptReviewedAt: timestamp('script_reviewed_at', { withTimezone: true }),
+    scriptReviewId: uuid('script_review_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

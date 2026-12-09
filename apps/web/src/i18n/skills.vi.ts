@@ -223,6 +223,10 @@ export const skillsVi = {
   'check.NOT_UTF8.fix': 'Lưu lại file với bảng mã UTF-8.',
   'check.SCRIPT_NOT_PYTHON': 'Script chỉ nhận .py',
   'check.SCRIPT_NOT_PYTHON.fix': 'Bỏ file này khỏi scripts/ hoặc viết lại bằng Python.',
+  'check.SCRIPT_REQUIREMENTS':
+    'Sandbox không có mạng nên không cài thêm thư viện được, chỉ dùng thư viện có sẵn',
+  'check.SCRIPT_REQUIREMENTS.fix':
+    'Bỏ requirements.txt và chỉ dùng thư viện có sẵn trong sandbox (pandas, openpyxl, reportlab…).',
   'check.PYTHON_OUTSIDE_SCRIPTS': 'File .py phải nằm trong scripts/',
   'check.PYTHON_OUTSIDE_SCRIPTS.fix': 'Chuyển file vào thư mục scripts/ ở gốc gói.',
   'check.HAS_SCRIPTS': 'Có thư mục scripts/ ({count} file Python)',

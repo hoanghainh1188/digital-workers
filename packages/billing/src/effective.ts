@@ -1,6 +1,6 @@
-import { type Database, fxRates, modelPrices, priceMultipliers } from '@dw/db';
+import { type Database, fxRates, modelPrices, priceMultipliers, sandboxPrices } from '@dw/db';
 import { and, desc, eq, sql } from '@dw/db/drizzle';
-import type { ModelPrice } from './pricing.ts';
+import type { ModelPrice, SandboxPrice } from './pricing.ts';
 
 /** The provider ids the platform supports (NFR-09: adding one = config + prices). */
 export const PROVIDERS = ['anthropic', 'openai'] as const;
@@ -58,6 +58,39 @@ export async function effectivePrice(
     outputUsdMicrosPerMtok: row.outputUsdMicrosPerMtok,
     cacheReadUsdMicrosPerMtok: row.cacheReadUsdMicrosPerMtok,
     cacheWriteUsdMicrosPerMtok: row.cacheWriteUsdMicrosPerMtok,
+  };
+}
+
+export type EffectiveSandboxPrice = SandboxPrice & {
+  readonly id: string;
+  readonly provider: Provider;
+  readonly effectiveFrom: Date;
+};
+
+/** Sandbox price of `provider` in effect at `at`, or null (the run is then refused). */
+export async function effectiveSandboxPrice(
+  reader: Reader,
+  provider: Provider,
+  at: Date,
+): Promise<EffectiveSandboxPrice | null> {
+  const [row] = await reader
+    .select()
+    .from(sandboxPrices)
+    .where(
+      and(
+        eq(sandboxPrices.provider, provider),
+        sql`${sandboxPrices.effectiveFrom} <= ${at.toISOString()}`,
+      ),
+    )
+    .orderBy(desc(sandboxPrices.effectiveFrom))
+    .limit(1);
+  if (!row) return null;
+  return {
+    id: row.id,
+    provider: row.provider as Provider,
+    effectiveFrom: row.effectiveFrom,
+    usdMicrosPerHour: row.usdMicrosPerHour,
+    minSeconds: row.minSeconds,
   };
 }
 

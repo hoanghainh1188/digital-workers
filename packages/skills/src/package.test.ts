@@ -51,6 +51,19 @@ describe('checkFile — "Thư mục scripts"', () => {
     );
   });
 
+  it('scripts/requirements.txt is refused with its own reason', () => {
+    expect(
+      checkFile('scripts/requirements.txt', new TextEncoder().encode('qrcode==7.4'))?.check,
+    ).toBe('SCRIPT_REQUIREMENTS');
+    const result = checkPackage([
+      text('SKILL.md', skillMd()),
+      text('scripts/a.py', 'x=1'),
+      text('scripts/requirements.txt', 'qrcode'),
+    ]);
+    expect(result.ok).toBe(false);
+    expect(result.checks.map((item) => item.check)).toContain('SCRIPT_REQUIREMENTS');
+  });
+
   it('a package with a script is accepted, flagged and high risk', () => {
     const result = checkPackage([text('SKILL.md', skillMd()), text('scripts/doi_chieu.py', 'x=1')]);
     expect(result.ok).toBe(true);

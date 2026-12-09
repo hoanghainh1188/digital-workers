@@ -26,7 +26,23 @@ export function quickApprove(risk: RiskLevel): boolean {
   return risk !== 'high';
 }
 
-export type ApprovalMissing = 'viewed' | 'acknowledgements' | 'note';
+export type ApprovalMissing =
+  | 'viewed'
+  | 'acknowledgements'
+  | 'note'
+  | 'scripts_viewed'
+  | 'trial_run';
+
+/** Script conditions of a review (change add-skill-scripts D7); facts read by the service. */
+export interface ScriptConditions {
+  readonly required: boolean;
+  /** Every `scripts/` file of the version. */
+  readonly files: readonly string[];
+  /** Files the approver opened at the current scan revision. */
+  readonly viewedByApprover: readonly string[];
+  /** A `succeeded` trial run of this review at the current scan revision exists. */
+  readonly succeededTrial: boolean;
+}
 
 export interface ApprovalInput {
   /** The system risk of the review (floor). */
@@ -40,6 +56,7 @@ export interface ApprovalInput {
   readonly acknowledged?: readonly string[] | undefined;
   /** The caller opened the review's detail (`review_views`). */
   readonly viewed: boolean;
+  readonly script?: ScriptConditions | undefined;
 }
 
 export type ApprovalCheck =
@@ -56,12 +73,16 @@ export type ApprovalCheck =
       readonly code: 'full_review_required';
       readonly missing: readonly ApprovalMissing[];
       readonly unacknowledged: readonly string[];
+      /** Script files the approver has not opened yet (with `scripts_viewed`). */
+      readonly unviewedScripts?: readonly string[];
     };
 
 /**
  * Quick approval for low / medium; high needs the caller's own view, an acknowledgement of
- * every medium / high finding and a note of 10–1000 characters (D6, 0.2 #232). Pure: the api
- * applies the decision only on `ok`.
+ * every medium / high finding and a note of 10–1000 characters (D6, 0.2 #232). A review with
+ * script conditions is never quick and also needs every script opened by the approver and a
+ * succeeded trial run at the current scan (add-skill-scripts D7). Pure: the api applies the
+ * decision only on `ok`.
  */
 export function checkApproval(input: ApprovalInput): ApprovalCheck {
   if (input.findings === null) return { ok: false, code: 'scan_required' };
@@ -70,7 +91,8 @@ export function checkApproval(input: ApprovalInput): ApprovalCheck {
     return { ok: false, code: 'risk_below_floor' };
   }
   const finalRisk = input.sentRisk ?? input.risk;
-  if (input.risk !== 'high' && finalRisk !== 'high') {
+  const script = input.script?.required ? input.script : null;
+  if (!script && input.risk !== 'high' && finalRisk !== 'high') {
     return { ok: true, mode: 'quick', finalRisk, acknowledged: [] };
   }
   const sent = new Set(input.acknowledged ?? []);
@@ -82,8 +104,18 @@ export function checkApproval(input: ApprovalInput): ApprovalCheck {
   if (!input.viewed) missing.push('viewed');
   if (unacknowledged.length > 0) missing.push('acknowledgements');
   if (note.length < REVIEW_NOTE_MIN) missing.push('note');
+  const viewedScripts = new Set(script?.viewedByApprover ?? []);
+  const unviewedScripts = (script?.files ?? []).filter((path) => !viewedScripts.has(path));
+  if (unviewedScripts.length > 0) missing.push('scripts_viewed');
+  if (script && !script.succeededTrial) missing.push('trial_run');
   if (missing.length > 0) {
-    return { ok: false, code: 'full_review_required', missing, unacknowledged };
+    return {
+      ok: false,
+      code: 'full_review_required',
+      missing,
+      unacknowledged,
+      ...(script ? { unviewedScripts } : {}),
+    };
   }
   const known = new Set(input.findings.map((finding) => finding.id));
   return {

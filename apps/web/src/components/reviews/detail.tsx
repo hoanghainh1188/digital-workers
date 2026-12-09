@@ -1,4 +1,4 @@
-import { notableFindings, RULE_TEXTS, SEVERITY_TEXTS } from '@dw/core/review';
+import { findingText, notableFindings, SEVERITY_TEXTS } from '@dw/core/review';
 import type { RiskLevel } from '@dw/core/skills';
 import { Link } from '@tanstack/react-router';
 import { ArrowUpRight } from 'lucide-react';
@@ -217,7 +217,7 @@ function FindingList({
               {SEVERITY_TEXTS[finding.severity]}
             </span>
             <div className="grid min-w-0 gap-1">
-              <p className="text-sm font-medium">{RULE_TEXTS[finding.ruleId]}</p>
+              <p className="text-sm font-medium">{findingText(finding.ruleId, finding.params)}</p>
               {place ? (
                 <p className="text-xs text-muted-foreground">
                   <bdi>{place}</bdi>

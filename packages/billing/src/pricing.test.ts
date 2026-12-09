@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { applyCarry, computeCost, divRoundHalfUp, floorVnd, type ModelPrice } from './pricing.ts';
+import {
+  applyCarry,
+  billedSandboxSeconds,
+  computeCost,
+  computeSandboxCost,
+  divRoundHalfUp,
+  floorVnd,
+  type ModelPrice,
+} from './pricing.ts';
 
 const sonnet: ModelPrice = {
   inputUsdMicrosPerMtok: 3_000_000,
@@ -105,5 +113,27 @@ describe('applyCarry (spec model-pricing "Cộng dồn phần lẻ")', () => {
 describe('floorVnd', () => {
   it('rounds down to whole đồng', () => {
     expect(floorVnd(268_900_999_999n)).toBe(268_900);
+  });
+});
+
+describe('sandbox pricing (change add-skill-scripts D3)', () => {
+  const anthropic = { usdMicrosPerHour: 50_000, minSeconds: 300 };
+
+  it('bills at least the minimum, rounding seconds up', () => {
+    expect(billedSandboxSeconds(18_000, 300)).toBe(300);
+    expect(billedSandboxSeconds(400_000, 300)).toBe(400);
+    expect(billedSandboxSeconds(400_001, 300)).toBe(401);
+    expect(() => billedSandboxSeconds(-1, 300)).toThrow(RangeError);
+  });
+
+  it('300 seconds at $0,05/h, 26.000đ, × 1,3 → 108,33đ real, 140,83đ sale', () => {
+    expect(computeSandboxCost(300, anthropic, 26_000, 1300)).toEqual({
+      realMicroVnd: 108_333_333n,
+      chargeMicroVnd: 140_833_333n,
+    });
+  });
+
+  it('400 seconds costs 4/3 of the minimum', () => {
+    expect(computeSandboxCost(400, anthropic, 26_000, 1300).chargeMicroVnd).toBe(187_777_778n);
   });
 });

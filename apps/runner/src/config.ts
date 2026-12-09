@@ -3,16 +3,6 @@ import { z } from 'zod';
 
 const positiveInt = envFields.positiveInt;
 
-/** `provider:model`, e.g. `anthropic:claude-sonnet-5-5` (0.2 #131). */
-const workerModel = z
-  .string()
-  .default('anthropic:claude-sonnet-5-5')
-  .pipe(z.string().regex(/^(anthropic|openai):[A-Za-z0-9._-]{1,100}$/))
-  .transform((value) => {
-    const [provider, id] = value.split(':') as ['anthropic' | 'openai', string];
-    return { provider, id } as const;
-  });
-
 /**
  * Environment variables used by the runner (change add-worker-runtime-webchat, task 1.3).
  * Limits are per Task and shared by every worker in the MVP (0.2 #123).
@@ -31,7 +21,7 @@ export const runnerConfigSchema = z
     /** Sends worker answers through each worker's bot (change add-channel-telegram D1). */
     TELEGRAM_API_ROOT: envFields.telegramApiRoot,
     ZALO_API_BASE: envFields.zaloApiBase,
-    WORKER_MODEL: workerModel,
+    WORKER_MODEL: envFields.workerModel,
     RUNNER_CONCURRENCY: positiveInt(4, 64),
     TASK_MAX_STEPS: positiveInt(12, 100),
     TASK_MAX_SECONDS: positiveInt(180, 3600),

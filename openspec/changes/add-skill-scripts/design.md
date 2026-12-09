@@ -40,25 +40,27 @@ Xem proposal.md (Why). Hiện trạng liên quan:
 `createSandbox(deps).run(request)` là cửa duy nhất. `request` gồm `companyId`, `workerId?`, `taskId?`, `reviewId?`, version kỹ năng (danh sách `{ path, bytes }`), `script`, file vào, `instruction`, `deadline` (Date) và `abortSignal`. Các bước:
 
 1. **Kiểm trước**: có giá sandbox hiện hành; có giá cho mô hình; số dư > 0; file vào ≤ 5 file / 10 MB (D4). Thiếu một điều thì dừng, chưa gửi gì đi.
-2. **Tải kỹ năng lên**: `POST /v1/skills`, multipart, các file của version đặt trong thư mục `dw-<runId>/`. Workspace của platform dùng chung cho mọi công ty, nên tên tải lên (thư mục, `name`, `display_title`) **duy nhất theo `runId`**. Skills API có luật riêng cho frontmatter: `name` ≤ 64 ký tự `a-z0-9-`, không có từ dành riêng `anthropic` / `claude`, không thẻ XML; `description` ≤ 1.024 ký tự, không thẻ XML. Luật `skill-package` của mình chưa chặn từ dành riêng và thẻ XML, nên **chỉ bản tải lên** được viết lại frontmatter: `name = dw-<runId>`, `description` = mô tả gốc bỏ `<` / `>` (rỗng thì câu cố định). Thân `SKILL.md`, `scripts/` và mọi file khác giữ nguyên từng byte. Không chặn khi gửi duyệt: tên khách đặt không bao giờ tới nhà cung cấp. Ghi `skill_id` + version vào `skill_runs.provider_refs`.
-3. **Tải file vào lên** bằng `uploadFile({ api: anthropic.files() })` (AI SDK). Ghi `file_id` vào `provider_refs`.
-4. **Gọi Messages** qua AI SDK `generateText`: tool `code_execution` (bản mới nhất AI SDK hỗ trợ), `providerOptions.anthropic.container.skills = [{ type: 'custom', skillId, version }]`, các file vào dạng `containerUpload`. Prompt hệ thống cố định (tiếng Việt, trong file i18n) yêu cầu: chạy đúng `python dw-<runId>/scripts/<script> <đường dẫn file vào…> <thư mục ra>`, không sửa script, không viết code khác ngoài việc chạy lệnh và liệt kê file ra. Yêu cầu của worker Chính thức / người chạy thử vào tin người dùng, bọc `<data source="script_request">`. Worker Thử việc không có `request`: tin người dùng là câu lệnh cố định (D5). `maxOutputTokens` 2.048.
+2. **Tải kỹ năng lên**: `POST /v1/skills`, multipart, các file của version đặt trong thư mục `dw-<runId>/`. Workspace của platform dùng chung cho mọi công ty, nên tên tải lên (thư mục, `name`) **duy nhất theo `runId`**. Không gửi `display_title` (trường của bản beta cũ) hay `display_name`: Skills API bản không beta tự lấy tên hiển thị từ `name` trong `SKILL.md`, đã duy nhất. Skills API có luật riêng cho frontmatter: `name` ≤ 64 ký tự `a-z0-9-`, không có từ dành riêng `anthropic` / `claude`, không thẻ XML; `description` ≤ 1.024 ký tự, không thẻ XML. Luật `skill-package` của mình chưa chặn từ dành riêng và thẻ XML, nên **chỉ bản tải lên** được viết lại frontmatter: `name = dw-<runId>`, `description` = mô tả gốc bỏ `<` / `>` (rỗng thì câu cố định). Thân `SKILL.md`, `scripts/` và mọi file khác giữ nguyên từng byte. Không chặn khi gửi duyệt: tên khách đặt không bao giờ tới nhà cung cấp. Ghi `skill_id` + version vào `skill_runs.provider_refs`.
+3. **Tải file vào lên**: `POST /v1/files`. Ghi `file_id` vào `provider_refs`.
+4. **Gọi Messages** (`POST /v1/messages`, bằng `fetch`, xem phương án (c)): tool `code_execution_20250825`, `container.skills = [{ type: 'custom', skill_id, version: 'latest' }]`, các file vào dạng khối `container_upload`. Prompt hệ thống cố định (tiếng Việt, trong file i18n) yêu cầu: chạy đúng `python dw-<runId>/scripts/<script> <đường dẫn file vào…> <thư mục ra>`, không sửa script, không viết code khác ngoài việc chạy lệnh và liệt kê file ra. Yêu cầu của worker Chính thức / người chạy thử vào tin người dùng, bọc `<data source="script_request">`. Worker Thử việc không có `request`: tin người dùng là câu lệnh cố định (D5). `max_tokens` 2.048.
    - Gặp `pause_turn` thì gọi tiếp, tối đa 4 lượt.
+   - Giờ sandbox tính từ lúc gửi lần gọi Messages đầu tiên **được trả lời** (hoặc bị cắt vì hết hạn / Dừng, lúc đó container đang chạy). Lần gọi đầu bị từ chối (4xx) thì chưa có container, không tính sandbox.
+   - Lỗi khác của tool (`bash_code_execution_tool_result_error`) không làm hỏng lần chạy: `execution_time_exceeded` ghi đúng mã đó (D2); mã khác ghi `error_code = 'tool_error'`, mã gốc của nhà cung cấp nằm trong `log_tail`.
    - **Mỗi lượt xong ghi ngay `CostEntry` token** (dùng chung `recordUsage` với cổng), nên lượt nào đã xong đều được tính.
 5. **Tải file ra về**: lấy `file_id` từ các khối kết quả. Đọc metadata (cỡ) trước; tổng > 20 MB hoặc > 10 file thì không tải file nào (D4). Lưu vào `skill_run_files`.
 6. **Ghi tiền sandbox** (D3).
 7. **Dọn ở nhà cung cấp**: `DELETE /v1/skills/{id}` (kèm version), `DELETE /v1/files/{id}` cho file vào và file ra. Lỗi thì ghi `skill_runs.cleanup_pending = true`; job `skill-script.cleanup` thử lại mỗi 15 phút (đọc `provider_refs`).
 
-Phần Skills API, tải file về và xoá thì gọi bằng `fetch` trong `packages/llm`, dùng key lấy từ `ProviderKeyStore` (#016). Test chặn import mở rộng thêm: chỉ `packages/llm` chứa chuỗi `api.anthropic.com`.
+Mọi lệnh gọi (Skills API, Files API, Messages, tải về, xoá) dùng `fetch` trong `packages/llm`, dùng key lấy từ `ProviderKeyStore` (#016). Test chặn import mở rộng thêm: chỉ `packages/llm` chứa chuỗi `api.anthropic.com`.
 
 **Phương án đã cân nhắc:**
 - (a) Gắn code execution thẳng vào vòng lặp của worker. Bỏ: mô hình sẽ có code execution trên toàn bộ ngữ cảnh `Task`, không kiểm được file nào vào sandbox (FR-14-02); tool phía nhà cung cấp chạy ngay trong lượt gọi, nên runtime không kiểm được luật Thử việc / Chính thức trước khi chạy.
 - (b) Giữ skill đã tải lên theo version (bảng ánh xạ) để khỏi tải lại mỗi lần. Bỏ trong MVP: skill nằm lâu ở nhà cung cấp, và workspace của platform là chung cho mọi công ty. Tải lại mỗi lần chỉ tốn khoảng 1–2 giây.
-- (c) Gọi Messages bằng `fetch` cho đồng bộ với phần Skills API. Bỏ: AI SDK đã hỗ trợ container skills và `containerUpload`, và cổng đang đọc token theo AI SDK. Nếu lúc apply AI SDK chưa trả được `file_id` của file ra thì dùng `fetch` cho riêng lượt Messages, giữ nguyên giao diện `Sandbox`, và ghi lại trong PR.
+- (c) **Đã chọn lúc apply**: gọi Messages bằng `fetch` cho đồng bộ với phần Skills API. AI SDK `generateText` được cân nhắc trước (đã hỗ trợ container skills và `containerUpload`), nhưng cần `file_id` của file ra và `container.id` để gọi tiếp `pause_turn`; dùng `fetch` thì một lớp HTTP cho cả chuỗi, giao diện `Sandbox` không đổi.
 
 ### D2. Hạn chót và quá thời gian
 
-`deadline = min(bắt đầu + 120 s, hạn của Task)`. Một `AbortController` huỷ mọi lệnh `fetch` / `generateText` đang chạy khi tới hạn, hoặc khi có người bấm Dừng (chạy thử, D9). Khi bị huỷ:
+`deadline = min(bắt đầu + 120 s, hạn của Task)`. Một `AbortController` huỷ mọi lệnh `fetch` đang chạy khi tới hạn, hoặc khi có người bấm Dừng (chạy thử, D9). Khi bị huỷ:
 
 - `SkillRun.status = 'timed_out'` hoặc `'stopped'`; không tải file ra.
 - **Token**: chỉ các lượt đã xong có `CostEntry`; lượt đang dở không có số token nên không tính (giống luật "chỉ tính tiền khi có kết quả" của `llm-gateway`).
@@ -135,7 +137,7 @@ Khai báo trong `skill-tools.ts`, dựng theo luật `skill-scripts`:
 
 - **`skill_runs`** (RLS theo `company_id`):
   - liên kết: `id`, `company_id`, `skill_id`, `skill_version_id`, `worker_id?`, `task_id?`, `review_id?`, `started_by_member_id?`, `script`;
-  - kết quả: `status` (`running | succeeded | timed_out | stopped | output_too_large | failed`), `error_code?`, `started_at`, `ended_at?`, `scan_revision?` (chạy thử), `charge_microvnd` (tổng), `log_tail` (≤ 4 KB, che bí mật bằng `mask`);
+  - kết quả: `status` (`running | succeeded | timed_out | stopped | output_too_large | failed`), `error_code?`, `started_at` (lúc tạo dòng), `claimed_at?` (lúc job giành, D9), `ended_at?`, `scan_revision?` (chạy thử), `charge_microvnd` (tổng), `log_tail` (≤ 4 KB, che bí mật bằng `mask`);
   - phía nhà cung cấp: `provider`, `provider_refs` (jsonb: id skill / file ở nhà cung cấp, không có nội dung), `cleanup_pending`, `stop_requested`.
 
   CHECK: có `task_id` thì có `worker_id`; có `review_id` thì có `started_by_member_id`; đúng một trong hai: `task_id` hoặc `review_id`. Unique một dòng `running` cho mỗi `review_id` (chỉ mục từng phần), dùng cho luật "mỗi lúc 1 lần chạy thử".
@@ -194,7 +196,9 @@ Job chỉ chở `runId` (không có nội dung trong hàng đợi, đúng spec `
 - mô hình là `WORKER_MODEL`;
 - tín hiệu huỷ nối với việc hỏi `stop_requested` mỗi 2 giây.
 
-Job chết giữa chừng (deploy): pg-boss thử lại; dòng `running` quá 5 phút thì job dọn chuyển `failed` / `interrupted`, và vẫn dọn ở nhà cung cấp. Không chạy lại tự động, để không tính tiền hai lần.
+Job **giành dòng** trước khi làm gì: `UPDATE skill_runs SET claimed_at = now() WHERE id = … AND status = 'running' AND claimed_at IS NULL`. Không giành được (dòng đã kết thúc, hoặc lần giao job khác đã giành) thì bỏ qua.
+
+Job chết giữa chừng (deploy): dòng `running` có `claimed_at` quá 5 phút thì job dọn chuyển `failed` / `interrupted`, và vẫn dọn ở nhà cung cấp. Dòng chưa ai giành quá 5 phút kể từ `started_at` (hàng đợi kẹt) cũng `failed` / `interrupted`, chưa có gì ở nhà cung cấp; job tới muộn không giành được nữa. Đo từ `claimed_at` nên hàng đợi chậm (chờ 4 phút, chạy 2 phút) không làm job dọn dừng một lần chạy đang chạy. Không chạy lại tự động, để không tính tiền hai lần.
 
 ### D10. Bộ quét (`packages/scanner`)
 

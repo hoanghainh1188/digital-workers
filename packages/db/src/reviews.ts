@@ -2,7 +2,7 @@ import type { Finding, ReviewKind, ReviewStatus } from '@dw/core/review';
 import { and, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import { connectorResources } from './schema/connectors.ts';
 import { reviews, reviewViews } from './schema/reviews.ts';
-import { skills } from './schema/skills.ts';
+import { skills, skillVersions } from './schema/skills.ts';
 import { auditEvents, memberProfiles } from './schema/tenancy.ts';
 import { workers } from './schema/workers.ts';
 import type { CompanyTx } from './tenancy.ts';
@@ -269,6 +269,8 @@ export interface ReviewListItem {
   readonly resourceTitle: string | null;
   readonly requestedByName: string | null;
   readonly decidedByName: string | null;
+  /** The version reviewed (or in use, for an assignment) has `scripts/` (add-skill-scripts). */
+  readonly hasScripts: boolean;
 }
 
 /** Highest risk first, then oldest (pending); latest decision first (decided); else newest. */
@@ -324,6 +326,11 @@ export async function listReviews(
         select ${memberProfiles.name} from ${memberProfiles}
         where ${memberProfiles.id} = ${reviews.decidedByMemberId}
       )`,
+      hasScripts: sql<boolean>`exists (
+        select 1 from ${skillVersions}
+        where ${skillVersions.id} = coalesce(${reviews.skillVersionId}, ${skills.currentVersionId})
+          and ${skillVersions.hasScripts}
+      )`,
       total: sql<number>`count(*) over ()`.mapWith(Number),
     })
     .from(reviews)
@@ -344,6 +351,7 @@ export async function listReviews(
       resourceTitle: row.resourceTitle,
       requestedByName: row.requestedByName,
       decidedByName: row.decidedByName,
+      hasScripts: row.hasScripts,
     })),
     total: rows[0]?.total ?? 0,
   };

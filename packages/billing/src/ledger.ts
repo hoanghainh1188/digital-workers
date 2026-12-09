@@ -10,12 +10,20 @@ import {
 import { and, eq, sql } from '@dw/db/drizzle';
 import {
   type EffectivePrice,
+  type EffectiveSandboxPrice,
   effectiveDefaultMultiplier,
   effectiveFxRate,
   resolveMultiplier,
 } from './effective.ts';
 import { afterCredit, afterDebit, type BalanceEvent } from './events.ts';
-import { applyCarry, computeCost, type TokenUsage } from './pricing.ts';
+import {
+  applyCarry,
+  billedSandboxSeconds,
+  type Cost,
+  computeCost,
+  computeSandboxCost,
+  type TokenUsage,
+} from './pricing.ts';
 
 /** Trial credit for a new company (0.2 #073). */
 export const TRIAL_AMOUNT_VND = 200_000;
@@ -130,18 +138,10 @@ export type UsageRecord = {
 export async function recordUsage(database: Db, input: UsageInput): Promise<UsageRecord> {
   return withCompany(database, input.companyId, async (tx) => {
     const account = await lockAccount(tx, input.companyId);
-    const vndPerUsd = await effectiveFxRate(tx, input.at);
-    const multiplier = resolveMultiplier(
-      account.multiplierPermille,
-      await effectiveDefaultMultiplier(tx, input.at),
-    );
+    const { vndPerUsd, multiplier } = await rates(tx, account.multiplierPermille, input.at);
     const cost = computeCost(input.usage, input.price, vndPerUsd, multiplier);
-    const { debitVnd, carryMicroVnd } = applyCarry(account.carryMicroVnd, cost.chargeMicroVnd);
-    const balanceAfterVnd = account.balanceVnd - debitVnd;
-
-    const [entry] = await tx
-      .insert(costEntries)
-      .values({
+    return writeUsage(tx, account, {
+      entry: {
         companyId: input.companyId,
         workerId: input.workerId ?? null,
         taskId: input.taskId ?? null,
@@ -149,51 +149,140 @@ export async function recordUsage(database: Db, input: UsageInput): Promise<Usag
         model: input.price.model,
         priceId: input.price.id,
         ...input.usage,
-        vndPerUsd,
-        multiplierPermille: multiplier,
-        realCostMicroVnd: cost.realMicroVnd,
-        chargeMicroVnd: cost.chargeMicroVnd,
         createdAt: input.at,
-      })
-      .returning({ id: costEntries.id });
-    if (!entry) throw new Error('cost entry insert returned no row');
+      },
+      cost,
+      vndPerUsd,
+      multiplier,
+    });
+  });
+}
 
-    const [transaction] = await tx
-      .insert(creditTransactions)
-      .values({
+export type SandboxUsageInput = {
+  readonly companyId: string;
+  readonly workerId?: string | null;
+  readonly taskId?: string | null;
+  readonly price: EffectiveSandboxPrice;
+  /** Measured sandbox time; billed rounded up and at least `price.minSeconds`. */
+  readonly elapsedMs: number;
+  readonly at: Date;
+};
+
+/** Model name of sandbox cost rows (cost_entries.model is NOT NULL, D3). */
+export const SANDBOX_COST_MODEL = 'code_execution';
+
+/**
+ * Records the sandbox time of one script run (change add-skill-scripts D3): a CostEntry of
+ * kind 'sandbox' plus one `usage` transaction, exactly like recordUsage (carry, events).
+ */
+export async function recordSandboxUsage(
+  database: Db,
+  input: SandboxUsageInput,
+): Promise<UsageRecord & { readonly seconds: number }> {
+  const seconds = billedSandboxSeconds(input.elapsedMs, input.price.minSeconds);
+  return withCompany(database, input.companyId, async (tx) => {
+    const account = await lockAccount(tx, input.companyId);
+    const { vndPerUsd, multiplier } = await rates(tx, account.multiplierPermille, input.at);
+    const cost = computeSandboxCost(seconds, input.price, vndPerUsd, multiplier);
+    const record = await writeUsage(tx, account, {
+      entry: {
         companyId: input.companyId,
-        kind: 'usage',
-        amountVnd: -debitVnd,
-        balanceAfterVnd,
-        costEntryId: entry.id,
-        createdAt: afterLock,
-      })
-      .returning({ id: creditTransactions.id });
-    if (!transaction) throw new Error('credit transaction insert returned no row');
+        workerId: input.workerId ?? null,
+        taskId: input.taskId ?? null,
+        kind: 'sandbox',
+        provider: input.price.provider,
+        model: SANDBOX_COST_MODEL,
+        priceId: null,
+        sandboxPriceId: input.price.id,
+        sandboxSeconds: seconds,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        createdAt: input.at,
+      },
+      cost,
+      vndPerUsd,
+      multiplier,
+    });
+    return { ...record, seconds };
+  });
+}
 
-    const decision = afterDebit(
-      account.balanceVnd,
-      balanceAfterVnd,
-      account.lastCreditVnd,
-      account,
-    );
-    await tx
-      .update(creditAccounts)
-      .set({ balanceVnd: balanceAfterVnd, carryMicroVnd, ...decision.flags, updatedAt: new Date() })
-      .where(eq(creditAccounts.companyId, input.companyId));
+type Account = Awaited<ReturnType<typeof lockAccount>>;
 
-    return {
-      costEntryId: entry.id,
-      transactionId: transaction.id,
-      debitVnd,
-      balanceAfterVnd,
+async function rates(
+  tx: CompanyTx,
+  companyPermille: number | null,
+  at: Date,
+): Promise<{ vndPerUsd: number; multiplier: number }> {
+  const vndPerUsd = await effectiveFxRate(tx, at);
+  const multiplier = resolveMultiplier(companyPermille, await effectiveDefaultMultiplier(tx, at));
+  return { vndPerUsd, multiplier };
+}
+
+type EntryValues = Omit<
+  typeof costEntries.$inferInsert,
+  'vndPerUsd' | 'multiplierPermille' | 'realCostMicroVnd' | 'chargeMicroVnd'
+>;
+
+/** CostEntry + one `usage` transaction + account update, under the account lock (D5). */
+async function writeUsage(
+  tx: CompanyTx,
+  account: Account,
+  input: {
+    readonly entry: EntryValues;
+    readonly cost: Cost;
+    readonly vndPerUsd: number;
+    readonly multiplier: number;
+  },
+): Promise<UsageRecord> {
+  const { cost, vndPerUsd, multiplier } = input;
+  const { debitVnd, carryMicroVnd } = applyCarry(account.carryMicroVnd, cost.chargeMicroVnd);
+  const balanceAfterVnd = account.balanceVnd - debitVnd;
+
+  const [entry] = await tx
+    .insert(costEntries)
+    .values({
+      ...input.entry,
       vndPerUsd,
       multiplierPermille: multiplier,
-      realMicroVnd: cost.realMicroVnd,
+      realCostMicroVnd: cost.realMicroVnd,
       chargeMicroVnd: cost.chargeMicroVnd,
-      events: decision.events,
-    };
-  });
+    })
+    .returning({ id: costEntries.id });
+  if (!entry) throw new Error('cost entry insert returned no row');
+
+  const [transaction] = await tx
+    .insert(creditTransactions)
+    .values({
+      companyId: account.companyId,
+      kind: 'usage',
+      amountVnd: -debitVnd,
+      balanceAfterVnd,
+      costEntryId: entry.id,
+      createdAt: afterLock,
+    })
+    .returning({ id: creditTransactions.id });
+  if (!transaction) throw new Error('credit transaction insert returned no row');
+
+  const decision = afterDebit(account.balanceVnd, balanceAfterVnd, account.lastCreditVnd, account);
+  await tx
+    .update(creditAccounts)
+    .set({ balanceVnd: balanceAfterVnd, carryMicroVnd, ...decision.flags, updatedAt: new Date() })
+    .where(eq(creditAccounts.companyId, account.companyId));
+
+  return {
+    costEntryId: entry.id,
+    transactionId: transaction.id,
+    debitVnd,
+    balanceAfterVnd,
+    vndPerUsd,
+    multiplierPermille: multiplier,
+    realMicroVnd: cost.realMicroVnd,
+    chargeMicroVnd: cost.chargeMicroVnd,
+    events: decision.events,
+  };
 }
 
 export type AdjustmentInput = {

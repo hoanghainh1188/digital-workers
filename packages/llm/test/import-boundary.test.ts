@@ -20,6 +20,15 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+/** Spec skill-scripts: only packages/llm calls the provider's HTTP API (Skills, Files, sandbox). */
+const PROVIDER_HOST = /api\.anthropic\.com|api\.openai\.com/;
+
+export function hostViolations(files: ReadonlyArray<readonly [string, string]>): string[] {
+  return files
+    .filter(([file, text]) => !file.startsWith(ALLOWED) && PROVIDER_HOST.test(text))
+    .map(([file]) => file);
+}
+
 export function importViolations(files: ReadonlyArray<readonly [string, string]>): string[] {
   return files
     .filter(([file, text]) => !file.startsWith(ALLOWED) && IMPORT.test(text))
@@ -53,6 +62,19 @@ describe('the AI SDK is only used inside packages/llm', () => {
 
   it('no other source file imports ai or @ai-sdk/*', () => {
     expect(importViolations(files)).toEqual([]);
+  });
+
+  it('no other source file calls a provider host directly', () => {
+    expect(hostViolations(files)).toEqual([]);
+  });
+
+  it('the host check catches a direct call (self-test)', () => {
+    expect(
+      hostViolations([
+        ['apps/runner/src/x.ts', "await fetch('https://api.anthropic.com/v1/skills');"],
+        ['packages/llm/src/sandbox/anthropic-api.ts', "'https://api.anthropic.com'"],
+      ]),
+    ).toEqual(['apps/runner/src/x.ts']);
   });
 
   it('no other workspace depends on ai or @ai-sdk/*', () => {
