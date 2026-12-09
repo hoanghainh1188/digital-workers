@@ -35,7 +35,7 @@ Mỗi dòng của log việc SHALL có: lúc tạo, lúc bắt đầu, lúc kế
 - **THEN** tab hiện đủ 45 việc theo thứ tự mới nhất trước, không trùng việc nào
 
 ### Requirement: Lần chạy script trong việc
-Mở một việc trong log SHALL hiện các `SkillRun` của việc đó theo thứ tự chạy: script, kỹ năng, trạng thái (Xong, Quá thời gian, Quá dung lượng ra, Bị gián đoạn, Lỗi), thời gian chạy, tiền, file vào và file ra (tên, cỡ). File ra còn hạn MUST có link tải tới trang `/files/<run>/<file>`; file đã dọn sau 90 ngày ghi "Đã xoá sau 90 ngày", không có link. Việc không chạy script MUST NOT có phần này.
+Mở một việc trong log SHALL hiện các `SkillRun` của việc đó theo thứ tự chạy: script, kỹ năng, trạng thái (cùng cách gọi với kết quả chạy thử trên màn kiểm duyệt: Xong, Xong · script báo lỗi, Quá thời gian, Quá dung lượng ra, Đã dừng, Bị gián đoạn, Lỗi), thời gian chạy, tiền, file vào và file ra (tên, cỡ). File ra còn hạn MUST có link tải tới trang `/files/<run>/<file>`; file đã dọn sau 90 ngày ghi "Đã xoá sau 90 ngày", không có link. Việc không chạy script MUST NOT có phần này.
 
 #### Scenario: Việc có chạy script
 - **WHEN** Admin mở một việc trong đó worker chạy `scripts/tao_phieu.py` xong trong 18 giây, tốn 1.260đ và tạo `phieu-DH-1042.pdf`
@@ -44,6 +44,14 @@ Mở một việc trong log SHALL hiện các `SkillRun` của việc đó theo 
 #### Scenario: Lần chạy quá thời gian
 - **WHEN** Admin mở một việc có lần chạy script quá 120 giây
 - **THEN** lần chạy ghi Quá thời gian, không có file ra, và tiền chỉ là phần đã dùng
+
+#### Scenario: Script báo lỗi
+- **WHEN** Admin mở một việc có lần chạy script xong nhưng script báo lỗi trong sandbox
+- **THEN** lần chạy ghi "Xong · script báo lỗi"
+
+#### Scenario: Việc bị dừng giữa lần chạy script
+- **WHEN** Admin mở một việc bị dừng trong lúc script đang chạy
+- **THEN** lần chạy ghi Đã dừng, không có file ra
 
 #### Scenario: File đã dọn
 - **WHEN** Trưởng phòng mở một việc 100 ngày trước có file ra

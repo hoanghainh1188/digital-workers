@@ -67,6 +67,10 @@ Kết quả lần chạy (không phải lỗi API) dịch theo `status` + `error
 - `succeeded` → "Xong"; kèm `errorCode = 'execution_time_exceeded'` → "Xong · script chạy quá giới hạn của sandbox"; `tool_error` → "Xong · script báo lỗi (xem log)". Vẫn tính là Xong cho điều kiện duyệt (đúng `countsNow` của API); người duyệt đọc log mà quyết.
 - `timed_out` → "Quá thời gian (120 giây)"; `stopped` → "Đã dừng"; `output_too_large` → "File ra quá 20 MB nên không lưu"; `failed` + `interrupted` → "Bị gián đoạn (máy chủ khởi động lại). Hãy chạy lại."; `failed` khác → "Lỗi khi chạy".
 - Mọi trạng thái kết thúc hiện tiền đã dùng.
+- File ra có `purged: true` (đã xoá khi `Review` được quyết, D11 change 15; hoặc quá 90 ngày) → hiện tên + "Đã xoá khi kiểm duyệt được quyết" (chạy thử) / "Đã xoá sau 90 ngày" (việc thật), không có link.
+- **Một hàm dịch** `status` + `errorCode` → câu, dùng chung cho kết quả chạy thử và tab Việc đã làm (D6), để hai màn gọi trạng thái giống nhau.
+
+Sau `POST …/trial-runs` (202) web **nạp lại chi tiết ngay** (`invalidate`): lần chạy mới hiện `running`, nên hỏi lại 2 giây (D1) bắt đầu luôn, không đợi lần nạp sau.
 
 Tiền: `chargeMicroVnd` (chuỗi BigInt) đổi sang đồng bằng hàm mới `microVndToVnd` trong `lib/money.ts`: `BigInt(chuỗi) / 1_000_000n`, **làm tròn xuống** như `floorVnd` của `packages/billing` và bảng lương (`packages/db/src/payroll.ts`), rồi `formatVnd`. Không dùng số thực cho tiền.
 
@@ -96,7 +100,7 @@ Bản vẽ ghi "chi tiết việc (dòng thời gian của `Task`) … Không th
 Đã cân nhắc:
 - (a) Trang mới `/tasks/$id`. Bỏ: trái với "không thêm màn mới", cần thêm điều hướng mà chỉ để xem vài dòng.
 - (b) Chỉ hiện lần chạy trong web chat (thẻ file dưới tin trả lời). Bỏ: việc từ Telegram / Zalo / lịch không có chỗ hiện, người quản lý không đọc được web chat của người khác (#127).
-- (c) Tách tab sang change 15c. Không chọn vì phần API + tab nhỏ (không schema mới) và khép được #298; nếu apply thấy quá 2 buổi thì nửa 2 (D9) tách được nguyên khối.
+- (c) Tách tab sang một change riêng (số 15c đã dùng cho bảng markdown, #119). Không chọn vì phần API + tab nhỏ (không schema mới) và khép được #298; nếu apply thấy quá 2 buổi thì nửa 2 (D9) tách được nguyên khối.
 
 **Vẽ thêm**: thêm trạng thái tab "Việc đã làm" vào `docs/design/screens/worker-profile.html` (một việc mở có 2 lần chạy script, một việc lỗi, trạng thái trống, 320 px) làm bước đầu của nửa 2, Harry xem trước khi code tab.
 
@@ -106,7 +110,7 @@ Bản vẽ ghi "chi tiết việc (dòng thời gian của `Task`) … Không th
 
 ### D8. Bảng markdown trong web chat: để sau
 
-Không làm trong change này: khác phạm vi (hiển thị tin chat, không phải script), cần chốt luật an toàn hiển thị markdown (spec `web-chat` "Hiển thị ba loại tin và an toàn nội dung") và có thể kéo theo Telegram / Zalo. Đề xuất một change nhỏ riêng sau 15b; nêu trong PR để Harry quyết có mở issue không.
+Không làm trong change này: khác phạm vi (hiển thị tin chat, không phải script), cần chốt luật an toàn hiển thị markdown (spec `web-chat` "Hiển thị ba loại tin và an toàn nội dung") và có thể kéo theo Telegram / Zalo. Làm ở change 15c (issue #119), sau 15b (Harry chốt trên PR #118).
 
 ### D9. Hai nửa khi apply
 

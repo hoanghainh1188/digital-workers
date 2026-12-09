@@ -72,7 +72,7 @@ Khi có lần chạy thử đang chạy, trang SHALL tự cập nhật trạng t
 - **THEN** trang hiện lần chạy đó với kết quả Xong
 
 ### Requirement: Kết quả chạy thử trên web
-Mỗi lần chạy thử SHALL hiện: người chạy, lúc chạy, script, trạng thái bằng tiếng Việt, thời gian, tiền (đồng), log (nguyên văn dạng chữ) và file ra có link tải. Lần chạy không tính cho lần quét hiện tại MUST ghi "Lần quét cũ — không tính". Lần chạy Xong mà script báo lỗi MUST ghi rõ script có lỗi.
+Mỗi lần chạy thử SHALL hiện: người chạy, lúc chạy, script, trạng thái bằng tiếng Việt, thời gian, tiền (đồng), log (nguyên văn dạng chữ) và file ra có link tải. File ra đã bị xoá (khi `Review` được quyết) MUST hiện tên kèm "Đã xoá khi kiểm duyệt được quyết", không có link. Lần chạy không tính cho lần quét hiện tại MUST ghi "Lần quét cũ — không tính". Lần chạy Xong mà script báo lỗi MUST ghi rõ script có lỗi.
 
 #### Scenario: Chạy thử xong có file ra
 - **WHEN** lần chạy thử xong trong 18 giây, tốn 1.260đ, tạo `phieu-DH-1042.pdf`
@@ -85,6 +85,10 @@ Mỗi lần chạy thử SHALL hiện: người chạy, lúc chạy, script, tr�
 #### Scenario: Quá dung lượng ra
 - **WHEN** script tạo 25 MB file ra
 - **THEN** kết quả ghi file ra quá 20 MB nên không lưu, kèm tiền đã dùng
+
+#### Scenario: File ra đã xoá khi kiểm duyệt được quyết
+- **WHEN** `Review` có lần chạy thử Xong tạo `phieu-DH-1042.pdf` đã được duyệt, rồi Trưởng phòng mở lại chi tiết
+- **THEN** kết quả vẫn có tên `phieu-DH-1042.pdf` kèm "Đã xoá khi kiểm duyệt được quyết" và không có link tải
 
 #### Scenario: Lần chạy của lần quét cũ
 - **WHEN** `Review` được quét lại sau một lần chạy thử Xong
