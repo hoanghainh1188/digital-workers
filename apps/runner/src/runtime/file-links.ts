@@ -10,8 +10,9 @@ import { type CompanyTx, taskOutputFiles } from '@dw/db';
 const MARKER = /\[\[file:([^\]\s]{1,64})\]\]/g;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The web page `/files/<run>/<file>` (sign-in first if needed), not the API itself. */
 export function fileLinkUrl(webOrigin: string, runId: string, fileId: string): string {
-  return new URL(`/api/skill-runs/${runId}/files/${fileId}`, webOrigin).toString();
+  return new URL(`/files/${runId}/${fileId}`, webOrigin).toString();
 }
 
 export async function resolveFileLinks(

@@ -103,7 +103,7 @@ export interface TaskHandlerDeps {
   /** Skill scripts (change add-skill-scripts D5): without a sandbox, `run_skill_script` is never offered. */
   readonly scripts?: {
     readonly sandbox: Sandbox;
-    /** Where `/api/skill-runs/…/files/…` links point (D5). */
+    /** Origin of the `/files/<run>/<file>` download pages linked in answers (D5). */
     readonly webOrigin: string;
   };
   /** Connector tools (change add-connector-google-sheets): without them, none are offered. */

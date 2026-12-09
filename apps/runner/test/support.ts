@@ -237,5 +237,5 @@ export async function outputLinks(app: Database, companyId: string): Promise<str
     companyId,
     "select id, run_id from skill_run_files where direction = 'out' order by created_at",
   );
-  return files.map((f) => `${WEB_ORIGIN}/api/skill-runs/${f.run_id}/files/${f.id}`);
+  return files.map((f) => `${WEB_ORIGIN}/files/${f.run_id}/${f.id}`);
 }

@@ -471,9 +471,7 @@ describe('run_skill_script (task 5.1)', () => {
         [task.id],
       );
       expect(answer?.content).toBe(`Phiếu đây: ${link}`);
-      expect(link).toMatch(
-        /^https:\/\/app\.example\.vn\/api\/skill-runs\/[0-9a-f-]{36}\/files\/[0-9a-f-]{36}$/,
-      );
+      expect(link).toMatch(/^https:\/\/app\.example\.vn\/files\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/);
       expect(answer?.content).not.toContain(foreign?.id ?? 'x');
       expect(answer?.content).not.toContain('[[file:');
     });

@@ -55,7 +55,12 @@ export interface SinkScripts {
   /** In the step's transaction; `pending` = calls of this step already planned. */
   readonly plan: (tx: CompanyTx, input: unknown, pending: number) => Promise<ScriptPlanResult>;
   /** After the step committed, outside any transaction. */
-  readonly execute: (plan: ScriptPlan, deadline: Date) => Promise<ScriptOutcome>;
+  /** `abortSignal`: stopping the Task (time limit today, cancel / pause later) stops the run. */
+  readonly execute: (
+    plan: ScriptPlan,
+    deadline: Date,
+    abortSignal?: AbortSignal,
+  ) => Promise<ScriptOutcome>;
 }
 
 export interface SinkConnectors {
@@ -154,11 +159,12 @@ export function taskSink(input: TaskSinkInput): LoopSink {
                 },
                 toolInput,
               ),
-            execute: (plan, deadline) =>
+            execute: (plan, deadline, abortSignal) =>
               executeScriptRun(
                 { ...(input.scripts as ScriptRunContext), workerId, taskId },
                 plan,
                 deadline,
+                abortSignal,
               ),
           },
         }

@@ -330,6 +330,7 @@ export async function executeScriptRun(
   ctx: ScriptRunContext,
   plan: ScriptPlan,
   deadline: Date,
+  abortSignal?: AbortSignal,
 ): Promise<ScriptOutcome> {
   const inCompany = <T>(fn: (tx: CompanyTx) => Promise<T>) =>
     withCompany(ctx.database, ctx.companyId, fn);
@@ -377,6 +378,7 @@ export async function executeScriptRun(
       inputs: plan.inputs,
       request: plan.request,
       deadline,
+      ...(abortSignal ? { abortSignal } : {}),
       onProviderRefs: (refs) => inCompany((tx) => setSkillRunProviderRefs(tx, runId, refs)),
     });
   } catch (error) {

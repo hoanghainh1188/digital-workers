@@ -40,6 +40,11 @@ export interface LoopLogger {
 }
 
 export interface LoopInput {
+  /**
+   * Stops the Task from outside (cancel / pause, not built yet): a script run in flight is
+   * stopped too. The time limit is not this signal: a run's own deadline already covers it.
+   */
+  readonly stop?: AbortSignal;
   readonly companyId: string;
   /** Null for a run without a worker or Task (skill-builder trial): "Chi phí chung" (#263). */
   readonly workerId: string | null;
@@ -349,7 +354,11 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
         const taskEnd = new Date(
           Date.now() + Math.max(0, deps.limits.maxMs - (now() - input.startedAtMs)),
         );
-        const outcome = await sink.scripts.execute(plan, scriptDeadline(new Date(), taskEnd));
+        const outcome = await sink.scripts.execute(
+          plan,
+          scriptDeadline(new Date(), taskEnd),
+          input.stop,
+        );
         chargeVnd += outcome.chargeVnd;
         // Its log and output files are private data (D5).
         if (outcome.ran) read.push('private');

@@ -156,7 +156,7 @@ Sau lần chạy, mô hình SHALL nhận: kết quả, danh sách file ra (tên,
 - **THEN** link tải và nội dung lấy từ file ra được gửi riêng cho người giao việc, trong nhóm chỉ có câu "đã gửi riêng"
 
 ### Requirement: File kết quả cho người dùng
-File ra của lần chạy thật SHALL được lưu và có link tải trên web. Chỉ những người sau MUST tải được: người giao việc, Owner / Admin, và Trưởng phòng của phòng có worker. Người khác MUST nhận 404 như file không tồn tại.
+File ra của lần chạy thật SHALL được lưu và có link tải trên web (trang `/files/<run>/<file>`, chưa đăng nhập thì đăng nhập rồi quay lại). Chỉ những người sau MUST tải được: người giao việc, Owner / Admin, và Trưởng phòng của phòng có worker. Người khác MUST nhận 404 như file không tồn tại.
 
 #### Scenario: Người giao việc tải file
 - **WHEN** Nhân viên giao việc cho worker và worker tạo `phieu-DH-1042.pdf`
@@ -165,6 +165,10 @@ File ra của lần chạy thật SHALL được lưu và có link tải trên w
 #### Scenario: Nhân viên khác tải file
 - **WHEN** một Nhân viên khác cùng công ty, không phải người giao việc, mở link tải đó
 - **THEN** API trả 404
+
+#### Scenario: Mở link từ kênh chat khi chưa đăng nhập web
+- **WHEN** người giao việc bấm link tải trong Telegram và trình duyệt chưa đăng nhập web
+- **THEN** trang đăng nhập hiện ra, và đăng nhập xong thì quay lại link đó và tải được file, không thấy JSON lỗi thô
 
 ### Requirement: Ai chạy thử script
 Chỉ Owner / Admin SHALL chạy thử, dừng chạy thử và tải file giả lên cho `Review` đang chờ có script. Trưởng phòng và người gửi MUST xem được kết quả các lần chạy thử, nhưng không chạy được; làm vậy MUST nhận 403 kèm `AuditEvent` truy cập bị từ chối. `Review` của công ty khác MUST trả 404.
