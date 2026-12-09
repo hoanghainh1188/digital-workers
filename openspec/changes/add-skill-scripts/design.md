@@ -202,7 +202,7 @@ Job chết giữa chừng (deploy): dòng `running` có `claimed_at` quá 5 phú
 
 ### D10. Bộ quét (`packages/scanner`)
 
-- `ALLOWED_IMPORTS` = thư viện chuẩn an toàn (`csv json math decimal datetime re statistics collections itertools functools string textwrap unicodedata os os.path pathlib sys argparse io zipfile typing dataclasses enum fractions random uuid hashlib base64 calendar locale copy operator heapq bisect`) + thư viện có sẵn trong sandbox theo tài liệu (`pandas numpy scipy sklearn statsmodels matplotlib seaborn pyarrow openpyxl xlsxwriter xlrd PIL pptx docx pypdf pdfplumber pypdfium2 pdf2image pdfkit tabula reportlab img2pdf sympy mpmath tqdm dateutil pytz joblib`).
+- `ALLOWED_IMPORTS` = thư viện chuẩn an toàn (`csv json math decimal datetime re statistics collections itertools functools string textwrap unicodedata os os.path pathlib sys argparse io zipfile typing dataclasses enum fractions random uuid hashlib base64 calendar locale copy operator heapq bisect time`) + thư viện có sẵn trong sandbox theo tài liệu (`pandas numpy scipy sklearn statsmodels matplotlib seaborn pyarrow openpyxl xlsxwriter xlrd PIL pptx docx pypdf pdfplumber pypdfium2 pdf2image pdfkit tabula reportlab img2pdf sympy mpmath tqdm dateutil pytz joblib`).
   - `os` và `sys` được phép, vì các luật `script_shell` / `script_env` / `script_path` đã bắt phần nguy hiểm của chúng.
 - `script_import` → mức **trung bình**, câu "Thư viện không có sẵn trong sandbox: {module}. Sandbox không có mạng nên không cài thêm được."
 - `script_eval` mở rộng: `importlib`, `ctypes`, `pickle.load(s)`, `marshal`, `__builtins__`.
