@@ -127,4 +127,4 @@ Không có migration DB. Deploy bình thường; rollback về bản trước ch
 
 ## Open Questions
 
-Không còn câu hỏi chặn. Các quyết định đề xuất cần Harry chốt ghi ở 0.2 #299 – #303 và nêu trong mô tả PR.
+Không còn câu hỏi chặn. Các quyết định đã ghi ở 0.2 #299 – #303 (Harry chốt trên PR #118).
