@@ -3,6 +3,7 @@ import {
   actionByToolName,
   checkTaskLimits,
   type LimitReason,
+  scriptDeadline,
   type TaskLimits,
   taskVisibility,
   type Visibility,
@@ -23,6 +24,7 @@ import {
   describeConnectorCalls,
   planConnectorCall,
 } from './connector-tools.ts';
+import { RUN_SKILL_SCRIPT, type ScriptOutcome, type ScriptPlan } from './script-tool.ts';
 import type { LoopSink } from './sink.ts';
 import {
   REPLY_PRIVATELY,
@@ -73,7 +75,8 @@ export type LoopResult =
     }
   | {
       readonly kind: 'stopped';
-      readonly reason: LimitReason | 'credit_exhausted';
+      /** `script_timeout`: the Task ends failed (change add-skill-scripts D2). */
+      readonly reason: LimitReason | 'credit_exhausted' | 'script_timeout';
       /** Text the model produced in its last step, sent along with the notice (D6). */
       readonly partialText: string;
       readonly steps: number;
@@ -223,7 +226,8 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
             readonly call: StepCall;
             readonly read: (signal: AbortSignal) => Promise<ToolOutput>;
             readonly visibility: Visibility;
-          };
+          }
+        | { readonly call: StepCall; readonly script: ScriptPlan };
       const { connectors, actions } = sink;
       // Before the transaction: lines for approval cards that need the connector (D8).
       const described = connectors
@@ -237,6 +241,7 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
         : new Map();
       const step = await withCompany(deps.database, input.companyId, async (tx) => {
         const results: StepResult[] = [];
+        let plannedScripts = 0;
         // Pass 1 (D6): check every connector call of the step before anything is decided.
         const checks = new Map<string, ConnectorCheck>();
         if (connectors) {
@@ -310,6 +315,17 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
             results.push({ call, output: outcome.output });
             continue;
           }
+          // Checked here, run after the commit (change add-skill-scripts D5).
+          if (call.toolName === RUN_SKILL_SCRIPT && sink.scripts) {
+            const plan = await sink.scripts.plan(tx, call.input, plannedScripts);
+            if (plan.kind === 'output') {
+              results.push({ call, output: plan.output });
+              continue;
+            }
+            plannedScripts += 1;
+            results.push({ call, script: plan.plan });
+            continue;
+          }
           // Skill tools, and any other name: the sink decides (a Task never runs an unknown tool).
           const output = await sink.runSkillTool(tx, call.toolName, call.input);
           // The first skill loaded is the run's kind of work (change 13 D3), once.
@@ -325,40 +341,66 @@ export async function runLoop(deps: LoopDeps, input: LoopInput): Promise<LoopRes
       // Committed: the decided actions (audit `action.started`) run now, in order, outside
       // the transaction (D5). They run even when a later call of the step stopped the loop.
       const outputs: Array<{ call: StepCall; output: ToolOutput }> = [];
+      let scriptStop: ScriptOutcome['fatal'] = null;
+      const runScript = async (plan: ScriptPlan): Promise<ToolOutput> => {
+        // After a fatal run, later scripts of the step do not start.
+        if (!sink.scripts || scriptStop) return { ok: false, text: TOOL_UNAVAILABLE };
+        // min(120 s, what is left of the Task) (spec "Giới hạn thời gian mỗi lần chạy").
+        const taskEnd = new Date(
+          Date.now() + Math.max(0, deps.limits.maxMs - (now() - input.startedAtMs)),
+        );
+        const outcome = await sink.scripts.execute(plan, scriptDeadline(new Date(), taskEnd));
+        chargeVnd += outcome.chargeVnd;
+        // Its log and output files are private data (D5).
+        if (outcome.ran) read.push('private');
+        scriptStop = outcome.fatal;
+        return outcome.output;
+      };
       for (const entry of step.results) {
         outputs.push({
           call: entry.call,
           output:
-            'read' in entry
-              ? await readConnector(entry.read, entry.visibility)
-              : 'run' in entry
-                ? await runDecidedAction(entry.run, deadline.signal, {
-                    onError: (error) =>
-                      deps.logger.warn(
-                        { ...log, action: entry.run.action.key, error: errorName(error) },
-                        'action failed',
-                      ),
-                    // Never fails the step: the action already ran; a missing end row reads as
-                    // "started, outcome unknown", which is true.
-                    onEnd: (outcome) =>
-                      withCompany(deps.database, input.companyId, (tx) =>
-                        actions
-                          ? actions.onEnd(tx, entry.run.action.key, outcome)
-                          : Promise.resolve(),
-                      ).catch((error: unknown) =>
+            'script' in entry
+              ? await runScript(entry.script)
+              : 'read' in entry
+                ? await readConnector(entry.read, entry.visibility)
+                : 'run' in entry
+                  ? await runDecidedAction(entry.run, deadline.signal, {
+                      onError: (error) =>
                         deps.logger.warn(
                           { ...log, action: entry.run.action.key, error: errorName(error) },
-                          'action end not recorded',
+                          'action failed',
                         ),
-                      ),
-                  })
-                : entry.output,
+                      // Never fails the step: the action already ran; a missing end row reads as
+                      // "started, outcome unknown", which is true.
+                      onEnd: (outcome) =>
+                        withCompany(deps.database, input.companyId, (tx) =>
+                          actions
+                            ? actions.onEnd(tx, entry.run.action.key, outcome)
+                            : Promise.resolve(),
+                        ).catch((error: unknown) =>
+                          deps.logger.warn(
+                            { ...log, action: entry.run.action.key, error: errorName(error) },
+                            'action end not recorded',
+                          ),
+                        ),
+                    })
+                  : entry.output,
         });
       }
       if (step.stop?.kind === 'lost') return { kind: 'lost', steps };
       if (step.stop?.kind === 'denied') return { kind: 'denied', steps, visibility: visibility() };
       if (step.stop?.kind === 'waiting') {
         return { kind: 'waiting', approval: step.stop, steps, visibility: visibility() };
+      }
+      if (scriptStop) {
+        return {
+          kind: 'stopped',
+          reason: scriptStop,
+          partialText,
+          steps,
+          visibility: visibility(),
+        };
       }
       messages.push({
         role: 'tool',

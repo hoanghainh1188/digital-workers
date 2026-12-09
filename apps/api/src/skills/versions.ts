@@ -286,8 +286,9 @@ export async function submitDraft(
 }
 
 /**
- * Keeps #088 true when the version in use changes: a script version never takes effect
- * for an active / suspended worker before review exists (change 11).
+ * Keeps #088 true when the version in use changes: a script version that is not
+ * script-reviewed never takes effect for an active / suspended worker (change 11). An
+ * approved script version always passed its script conditions (D12), so it locks nothing.
  */
 async function suspendForScripts(tx: CompanyTx, actor: Actor, skillId: string): Promise<void> {
   const activeLike = tx
@@ -315,12 +316,18 @@ async function suspendForScripts(tx: CompanyTx, actor: Actor, skillId: string): 
   }
 }
 
-async function pointAt(tx: CompanyTx, actor: Actor, skill: SkillRow, version: VersionRow) {
+async function pointAt(
+  tx: CompanyTx,
+  actor: Actor,
+  skill: SkillRow,
+  version: VersionRow,
+  scriptReviewed = version.scriptReviewedAt !== null,
+) {
   await tx
     .update(skills)
     .set({ currentVersionId: version.id, title: version.title, updatedAt: sql`now()` })
     .where(eq(skills.id, skill.id));
-  if (version.hasScripts) await suspendForScripts(tx, actor, skill.id);
+  if (version.hasScripts && !scriptReviewed) await suspendForScripts(tx, actor, skill.id);
 }
 
 async function pendingVersion(
@@ -358,7 +365,8 @@ export async function applyVersionApproval(
       updatedAt: sql`now()`,
     })
     .where(eq(skillVersions.id, version.id));
-  await pointAt(tx, actor, skill.value, version);
+  // Approving a script version means its script conditions were met (D7, D12).
+  await pointAt(tx, actor, skill.value, version, true);
   await auditSkill(
     tx,
     actor.memberId,

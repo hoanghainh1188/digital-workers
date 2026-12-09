@@ -75,10 +75,9 @@ export function decideAssignment(
   if (worker.status === 'offboarded') return { error: ASSIGNMENT_ERRORS.workerOffboarded };
   if (skill.alreadyAssigned) return { error: ASSIGNMENT_ERRORS.alreadyAssigned };
   const activeLike = ACTIVE_LIKE.has(worker.status);
-  if (skill.hasScripts) {
-    // Until review exists (change 11) script skills never reach an active worker (#088).
-    return activeLike ? { error: ASSIGNMENT_ERRORS.skillNeedsReview } : 'request';
-  }
+  // Script skills always wait for Owner / Admin, whoever gives them (change add-skill-scripts
+  // D12): a high-risk Review for an active / suspended worker, a request for a probation one.
+  if (skill.hasScripts) return 'request';
   if (!activeLike) return 'grant';
   return can(actor.role, 'skill.approve') === 'all' ? 'grant' : 'request';
 }

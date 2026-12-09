@@ -73,7 +73,7 @@ const toBytes = (body: unknown): Uint8Array =>
     : new Uint8Array(0);
 
 /** Attachment headers: never rendered by the browser as a page of the platform (D6). */
-function sendAttachment(
+export function sendAttachment(
   reply: FastifyReply,
   filename: string,
   mediaType: string,

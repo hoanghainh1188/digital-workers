@@ -73,6 +73,8 @@ export const STOP_REASONS = [
   'approval_expired',
   /** Change add-connector-google-sheets D8: a connector tool beyond the worker's grant. */
   'permission_denied',
+  /** Change add-skill-scripts D2: a skill script ran past its deadline. */
+  'script_timeout',
 ] as const;
 export type StopReason = (typeof STOP_REASONS)[number];
 

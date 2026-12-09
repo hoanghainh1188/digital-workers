@@ -23,10 +23,8 @@ for (const role of ['owner', 'admin'] as const) {
     TABLE.push([role, status, false, 'grant'], [role, status, true, 'request']);
   }
   for (const status of ['active', 'suspended'] as const) {
-    TABLE.push(
-      [role, status, false, 'grant'],
-      [role, status, true, { error: 'SKILL_NEEDS_REVIEW' }],
-    );
+    // Change add-skill-scripts D12: no 409 any more, always a request (high-risk Review).
+    TABLE.push([role, status, false, 'grant'], [role, status, true, 'request']);
   }
   TABLE.push([role, 'offboarded', false, { error: 'WORKER_OFFBOARDED' }]);
 }
@@ -34,10 +32,7 @@ for (const status of ['draft', 'probation'] as const) {
   TABLE.push(['manager', status, false, 'grant'], ['manager', status, true, 'request']);
 }
 for (const status of ['active', 'suspended'] as const) {
-  TABLE.push(
-    ['manager', status, false, 'request'],
-    ['manager', status, true, { error: 'SKILL_NEEDS_REVIEW' }],
-  );
+  TABLE.push(['manager', status, false, 'request'], ['manager', status, true, 'request']);
 }
 TABLE.push(['manager', 'offboarded', true, { error: 'WORKER_OFFBOARDED' }]);
 for (const status of ['draft', 'probation', 'active', 'suspended', 'offboarded'] as const) {

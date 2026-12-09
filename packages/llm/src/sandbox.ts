@@ -110,7 +110,18 @@ export class SandboxRefusedError extends Error {
   }
 }
 
+/** What the prechecks need: no file content, nothing sent anywhere. */
+export type SandboxPrecheck = Pick<SandboxRunRequest, 'companyId' | 'model' | 'script'> & {
+  readonly skillPaths: readonly string[];
+  readonly inputSizes: readonly number[];
+};
+
 export type Sandbox = {
+  /**
+   * The checks `run` starts with (spec "Kiểm trước"), alone: throws `SandboxRefusedError`,
+   * calls no provider. Lets a caller refuse before it records a run.
+   */
+  readonly precheck: (request: SandboxPrecheck) => Promise<void>;
   readonly run: (request: SandboxRunRequest) => Promise<SandboxRunResult>;
   /** Retry of a failed provider cleanup (D11). True when everything is gone. */
   readonly cleanup: (refs: ProviderRefs) => Promise<boolean>;
@@ -169,24 +180,39 @@ export function createSandbox(deps: SandboxDeps): Sandbox {
     );
   }
 
+  async function precheck(request: SandboxPrecheck) {
+    if (request.model.provider !== 'anthropic')
+      throw new SandboxRefusedError('sandbox_unavailable');
+    const at = now();
+    const sandboxPrice = await effectiveSandboxPrice(deps.database.db, 'anthropic', at);
+    if (!sandboxPrice) throw new SandboxRefusedError('no_sandbox_price');
+    const modelPrice = await effectivePrice(deps.database.db, 'anthropic', request.model.id, at);
+    if (!modelPrice) throw new SandboxRefusedError('no_model_price');
+    if ((await readBalance(deps.database, request.companyId)) <= 0) {
+      throw new SandboxRefusedError('insufficient_credit');
+    }
+    if (!inputsWithinLimits(request.inputSizes)) {
+      throw new SandboxRefusedError('input_too_large');
+    }
+    if (!request.skillPaths.includes(request.script)) {
+      throw new SandboxRefusedError('script_not_found');
+    }
+    return { sandboxPrice, modelPrice };
+  }
+
   return Object.freeze({
+    async precheck(request: SandboxPrecheck): Promise<void> {
+      await precheck(request);
+    },
+
     async run(request: SandboxRunRequest): Promise<SandboxRunResult> {
-      if (request.model.provider !== 'anthropic')
-        throw new SandboxRefusedError('sandbox_unavailable');
-      const at = now();
-      const sandboxPrice = await effectiveSandboxPrice(deps.database.db, 'anthropic', at);
-      if (!sandboxPrice) throw new SandboxRefusedError('no_sandbox_price');
-      const modelPrice = await effectivePrice(deps.database.db, 'anthropic', request.model.id, at);
-      if (!modelPrice) throw new SandboxRefusedError('no_model_price');
-      if ((await readBalance(deps.database, request.companyId)) <= 0) {
-        throw new SandboxRefusedError('insufficient_credit');
-      }
-      if (!inputsWithinLimits(request.inputs.map((file) => file.content.length))) {
-        throw new SandboxRefusedError('input_too_large');
-      }
-      if (!request.skillFiles.some((file) => file.path === request.script)) {
-        throw new SandboxRefusedError('script_not_found');
-      }
+      const { sandboxPrice, modelPrice } = await precheck({
+        companyId: request.companyId,
+        model: request.model,
+        script: request.script,
+        skillPaths: request.skillFiles.map((file) => file.path),
+        inputSizes: request.inputs.map((file) => file.content.length),
+      });
       const client = await clientFor();
 
       const controller = new AbortController();

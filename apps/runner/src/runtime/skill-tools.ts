@@ -3,6 +3,7 @@ import { type CompanyTx, type EffectiveSkill, skillBlobs, skillVersionFiles } fr
 import { and, asc, eq } from '@dw/db/drizzle';
 import { declareTool, type ToolSet } from '@dw/llm';
 import { z } from 'zod';
+import { loadSkillScriptLines, type ScriptRules } from './script-tool.ts';
 
 /** Largest piece of a skill file given to the model at once (0.2 #138). */
 export const MAX_SKILL_FILE_BYTES = 32 * 1024;
@@ -90,6 +91,8 @@ export async function runSkillTool(
   skills: readonly EffectiveSkill[],
   toolName: string,
   input: unknown,
+  /** The worker's script rules: `load_skill` says whether its scripts can run (D5). */
+  rules?: ScriptRules,
 ): Promise<ToolOutput> {
   if (toolName === 'load_skill') {
     const parsed = loadInput.safeParse(input);
@@ -108,8 +111,19 @@ export async function runSkillTool(
       attachments.length === 0
         ? 'Không có file đính kèm.'
         : attachments.map((file) => `- ${file.path} (${file.size} byte)`).join('\n');
+    const scripts = attachments
+      .filter((file) => file.path.startsWith('scripts/'))
+      .map((file) => file.path);
+    const scriptLines =
+      skill.hasScripts && rules && scripts.length > 0
+        ? `\n\n${loadSkillScriptLines(skill, scripts, rules)}`
+        : '';
     // SKILL.md was approved by an Owner / Admin: instructions, not outside data (D8.2).
-    return { ok: true, text: `${body.text}\n\n## File đính kèm\n${list}`, skillId: skill.skillId };
+    return {
+      ok: true,
+      text: `${body.text}\n\n## File đính kèm\n${list}${scriptLines}`,
+      skillId: skill.skillId,
+    };
   }
   if (toolName === 'read_skill_file') {
     const parsed = readInput.safeParse(input);

@@ -11,9 +11,15 @@ import {
 } from '@dw/db';
 import { createRecordingQueue } from '@dw/db/queue';
 import { startTestPostgres, type TestPostgres } from '@dw/db/testing';
-import { addModelPrice } from '@dw/db/testing/fixtures';
+import {
+  addModelPrice,
+  addSkill,
+  addSkillVersion,
+  assignSkill,
+  type TenantFixture,
+} from '@dw/db/testing/fixtures';
 import { createGateway } from '@dw/llm';
-import { createFakeModels, type FakeModels } from '@dw/llm/testing';
+import { createFakeModels, type FakeModels, fakeSandbox } from '@dw/llm/testing';
 import { createMemoryMailer } from '@dw/mail';
 import { createTaskHandlers, type TaskHandlerDeps } from '../src/tasks.ts';
 
@@ -166,3 +172,70 @@ export async function rows<T = Record<string, unknown>>(
 }
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export const WEB_ORIGIN = 'https://app.example.vn';
+
+/** A reviewed script skill held by `workerId` (change add-skill-scripts); returns its name. */
+export async function addScriptSkill(
+  app: Database,
+  tenant: TenantFixture,
+  workerId: string,
+  name = `phieu-${randomUUID().slice(0, 6)}`,
+): Promise<string> {
+  const skillId = await addSkill(app, tenant, name);
+  await addSkillVersion(app, tenant, skillId, {
+    number: 1,
+    description: 'Lập phiếu',
+    files: { 'SKILL.md': '# Lập phiếu', 'scripts/phieu.py': 'print("ok")\n' },
+    approve: true,
+    scripts: true,
+    scriptReviewed: true,
+  });
+  await assignSkill(app, tenant, workerId, skillId);
+  return name;
+}
+
+/** `scripts` deps of a runtime whose fake sandbox returns `phieu.csv`. */
+export function scriptDeps(app: Database) {
+  const sandbox = fakeSandbox({
+    database: app,
+    script: () => ({
+      files: [{ filename: 'phieu.csv', mediaType: 'text/csv', content: Buffer.from('a,b\n') }],
+    }),
+  });
+  return { sandbox, webOrigin: WEB_ORIGIN };
+}
+
+/**
+ * The fake model runs `skill`'s script, then answers with `[[file:<id>]]` of the file it
+ * got back, plus `extraIds` (ids it should not be able to link).
+ */
+export function answerWithFileLink(
+  fake: FakeModels,
+  skill: string,
+  extraIds: readonly string[] = [],
+): void {
+  fake.script.push({
+    inputTokens: 1,
+    outputTokens: 1,
+    toolCalls: [
+      { toolName: 'run_skill_script', input: { name: skill, script: 'scripts/phieu.py' } },
+    ],
+  });
+  fake.route = (request) => {
+    const id = /\[\[file:([0-9a-f-]{36})\]\]/.exec(JSON.stringify(request.prompt))?.[1];
+    if (!id) return null;
+    const others = extraIds.map((other) => ` [[file:${other}]]`).join('');
+    return { text: `Phiếu đây: [[file:${id}]]${others}`, inputTokens: 1, outputTokens: 1 };
+  };
+}
+
+/** The download link of a run's output file, as the sink writes it (D5). */
+export async function outputLinks(app: Database, companyId: string): Promise<string[]> {
+  const files = await rows<{ id: string; run_id: string }>(
+    app,
+    companyId,
+    "select id, run_id from skill_run_files where direction = 'out' order by created_at",
+  );
+  return files.map((f) => `${WEB_ORIGIN}/api/skill-runs/${f.run_id}/files/${f.id}`);
+}

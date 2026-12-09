@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { workerNameKey } from '@dw/core/workers';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../src/client.ts';
+import { insertReview } from '../src/reviews.ts';
 import { creditAccounts, modelPrices } from '../src/schema/billing.ts';
 import {
   skillBlobs,
@@ -131,11 +132,15 @@ export async function addWorker(
 }
 
 /** A price for `anthropic:<model>` in effect since 2026-01-01 (platform table, no RLS). */
-export async function addModelPrice(app: Database, model = 'claude-sonnet-5-5'): Promise<string> {
+export async function addModelPrice(
+  app: Database,
+  model = 'claude-sonnet-5-5',
+  provider: 'anthropic' | 'openai' = 'anthropic',
+): Promise<string> {
   const [row] = await app.db
     .insert(modelPrices)
     .values({
-      provider: 'anthropic',
+      provider,
       model,
       inputUsdMicrosPerMtok: 3_000_000,
       outputUsdMicrosPerMtok: 15_000_000,
@@ -182,8 +187,13 @@ export async function addSkillVersion(
     readonly description: string;
     readonly files: Readonly<Record<string, string | { bytes: Buffer; mediaType: string }>>;
     readonly approve: boolean;
+    /** The version has `scripts/`: high risk (change add-skill-scripts). */
+    readonly scripts?: boolean;
+    /** Approved by a review with script conditions (`script_reviewed_at`, D7). */
+    readonly scriptReviewed?: boolean;
   },
 ): Promise<string> {
+  const risk = options.scripts ? 'high' : 'low';
   return withCompany(app, tenant.companyId, async (tx) => {
     const [version] = await tx
       .insert(skillVersions)
@@ -193,7 +203,8 @@ export async function addSkillVersion(
         number: options.number,
         title: `v${options.number}`,
         description: options.description,
-        suggestedRisk: 'low',
+        suggestedRisk: risk,
+        hasScripts: options.scripts ?? false,
         createdByMemberId: tenant.ownerMemberId,
       })
       .returning({ id: skillVersions.id });
@@ -222,7 +233,27 @@ export async function addSkillVersion(
     if (options.approve) {
       await tx
         .update(skillVersions)
-        .set({ status: 'approved', risk: 'low', everApproved: true })
+        .set({
+          status: 'approved',
+          risk,
+          everApproved: true,
+          ...(options.scripts && options.scriptReviewed
+            ? {
+                scriptReviewedAt: new Date(),
+                scriptReviewId: (
+                  await insertReview(tx, {
+                    kind: 'skill_version',
+                    skillId,
+                    skillVersionId: versionId,
+                    scannerVersion: 2,
+                    findings: [],
+                    risk: 'high',
+                    requestedByMemberId: tenant.ownerMemberId,
+                  })
+                ).id,
+              }
+            : {}),
+        })
         .where(eq(skillVersions.id, versionId));
       await tx.update(skills).set({ currentVersionId: versionId }).where(eq(skills.id, skillId));
     }

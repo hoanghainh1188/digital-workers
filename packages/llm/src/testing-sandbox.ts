@@ -240,19 +240,23 @@ export function fakeSandbox(options: {
   readonly now?: () => Date;
 }): Sandbox & { readonly fakes: FakeAnthropic[] } {
   const fakes: FakeAnthropic[] = [];
-  const make = () => {
-    const fake = createFakeAnthropic(options.script);
-    fakes.push(fake);
-    return createSandbox({
+  const build = (fake: FakeAnthropic) =>
+    createSandbox({
       database: options.database,
       keys: { get: async () => 'sk-ant-test-key-000000000000000000' },
       logger: options.logger ?? quietLogger,
       fetch: fake.fetch,
       ...(options.now ? { now: options.now } : {}),
     });
+  const make = () => {
+    const fake = createFakeAnthropic(options.script);
+    fakes.push(fake);
+    return build(fake);
   };
   return {
     fakes,
+    // Prechecks call no provider: no fake is recorded for them.
+    precheck: (request) => build(createFakeAnthropic(options.script)).precheck(request),
     run: (request) => make().run(request),
     cleanup: (refs) => make().cleanup(refs),
   };
