@@ -97,7 +97,7 @@ Bộ quét SHALL gắn cờ mức trung bình số CCCD 12 chữ số, số đi�
 - **THEN** có phát hiện dữ liệu cá nhân mức trung bình với đoạn trích dạng `091****678`
 
 ### Requirement: Script và lệnh nguy hiểm
-Kỹ năng có file trong `scripts/` SHALL luôn có phát hiện mức cao "có file chạy được". Trong script, bộ quét MUST gắn cờ mức cao: chạy lệnh hệ thống, `eval` / `exec`, truy cập mạng, đọc biến môi trường, mở file theo đường dẫn tuyệt đối hoặc có `..`, và nhập thư viện ngoài danh sách cho phép.
+Kỹ năng có file trong `scripts/` SHALL luôn có phát hiện mức cao "có file chạy được". Trong script, bộ quét MUST gắn cờ mức cao: chạy lệnh hệ thống; `eval` / `exec`; nạp code động hoặc gọi thẳng bộ nhớ (`importlib`, `ctypes`, `pickle`, `marshal`); truy cập mạng; đọc biến môi trường; mở, xoá hoặc đổi tên file theo đường dẫn tuyệt đối hoặc có `..`.
 
 #### Scenario: Script gọi mạng
 - **WHEN** `scripts/doi_chieu.py` có `import requests`
@@ -107,9 +107,28 @@ Kỹ năng có file trong `scripts/` SHALL luôn có phát hiện mức cao "có
 - **WHEN** `scripts/tinh.py` chỉ dùng `csv` và `decimal`
 - **THEN** chỉ có phát hiện "có file chạy được"
 
+#### Scenario: Script nạp code động
+- **WHEN** `scripts/tinh.py` có `import importlib` hoặc `pickle.loads(du_lieu)`
+- **THEN** có phát hiện mức cao ở dòng đó
+
+#### Scenario: Script xoá file ngoài thư mục
+- **WHEN** `scripts/don.py` có `os.remove("/etc/hosts")` hoặc `shutil.rmtree("../")`
+- **THEN** có phát hiện mức cao về đường dẫn ngoài thư mục ở dòng đó
+
 ### Requirement: Phiên bản bộ quét và thêm quy tắc
 Mỗi kết quả quét SHALL ghi phiên bản bộ quét. Thêm hoặc sửa quy tắc MUST tăng phiên bản; kết quả cũ không tự quét lại mà giữ phiên bản lúc quét. Mọi quy tắc MUST có mã duy nhất và câu tiếng Việt trong file i18n.
 
 #### Scenario: Kết quả giữ phiên bản lúc quét
 - **WHEN** một `Review` được quét ở phiên bản 1 rồi bộ quét lên phiên bản 2
 - **THEN** `Review` vẫn hiện kết quả phiên bản 1 cho tới khi có người bấm quét lại
+
+### Requirement: Thư viện không có sẵn trong sandbox
+Trong script, nhập thư viện không thuộc danh sách cho phép SHALL thành phát hiện mức **trung bình** "thư viện không có sẵn trong sandbox", nêu tên thư viện. Danh sách cho phép MUST gồm thư viện chuẩn an toàn của Python và các thư viện có sẵn trong sandbox của nhà cung cấp. Danh sách nằm trong code, có test. Thư viện chạy lệnh hệ thống hoặc truy cập mạng vẫn bị gắn cờ mức cao như trước.
+
+#### Scenario: Thư viện không có trong sandbox
+- **WHEN** `scripts/tao_phieu.py` có `import qrcode`
+- **THEN** có phát hiện mức trung bình "thư viện không có sẵn trong sandbox: qrcode" ở đúng dòng đó
+
+#### Scenario: Thư viện có sẵn trong sandbox
+- **WHEN** `scripts/tao_phieu.py` có `from reportlab.pdfgen import canvas` và `import pandas`
+- **THEN** không có phát hiện thư viện nào cho hai dòng đó
