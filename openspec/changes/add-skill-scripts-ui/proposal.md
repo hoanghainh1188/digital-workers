@@ -7,7 +7,7 @@ Change 15 `add-skill-scripts` đã làm xong API + job cho kỹ năng có script
 - **Màn kiểm duyệt có script** (theo `docs/design/screens/review-script.html`), trong trang `/reviews/$id` hiện có:
   - danh sách file `scripts/` với dấu đã xem / chưa xem của người đang xem;
   - trình xem script: số dòng, dòng bị bộ quét gắn cờ kèm câu phát hiện, phần khác so với version đang dùng; nội dung hiện nguyên văn dạng chữ;
-  - khối **Chạy thử**: tải lên / xoá file giả (nhãn GIẢ, cảnh báo dữ liệu ra nước ngoài), chọn script, yêu cầu bằng chữ (≤ 2.000 ký tự), chọn file giả, số lần chạy thử còn lại;
+  - khối **Chạy thử**: tải lên / xoá file giả (nhãn GIẢ, cảnh báo dữ liệu ra nước ngoài), chọn script, yêu cầu bằng chữ tuỳ chọn (≤ 2.000 ký tự), chọn file giả, số lần chạy thử còn lại;
   - theo dõi lần chạy đang chạy (hỏi lại mỗi 2 giây), nút **Dừng**, kết quả từng lần: trạng thái, thời gian, tiền, log, link tải file ra; lần chạy của lần quét cũ ghi "không tính";
   - khối điều kiện duyệt đầy đủ thêm 2 điều (đã mở mọi file `scripts/`, có lần chạy thử Xong ở lần quét hiện tại); nút **Duyệt đầy đủ** chỉ mở khi đủ năm điều;
   - câu báo tiếng Việt cho mọi lỗi / giới hạn: quét lại (409 `review_changed`), sandbox không chạy được (`sandbox_unavailable`), hết lượt chạy thử, đang có lần chạy, hết credit, file giả sai loại / quá cỡ, yêu cầu quá dài, quá thời gian, quá dung lượng ra, bị gián đoạn;

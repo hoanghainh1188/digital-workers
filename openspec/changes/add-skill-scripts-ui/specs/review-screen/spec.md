@@ -42,7 +42,7 @@ Owner / Admin SHALL tải lên và xoá file giả cho `Review` đang chờ có 
 - **THEN** khối báo vượt tổng 10 MB và không có file mới
 
 ### Requirement: Bắt đầu chạy thử trên web
-Owner / Admin SHALL chạy thử từ khối **Chạy thử**: chọn script, nhập yêu cầu (đếm ký tự, tối đa 2.000), chọn file giả, thấy số lần chạy thử còn lại. Nút Chạy thử MUST tắt khi: đang có lần chạy, hết lượt, chạy thử không dùng được với mô hình hiện tại, hoặc yêu cầu quá dài; mỗi trường hợp có câu giải thích. Web gửi kèm lần quét đang xem.
+Owner / Admin SHALL chạy thử từ khối **Chạy thử**: chọn script, nhập yêu cầu tuỳ chọn (đếm ký tự, tối đa 2.000), chọn file giả, thấy số lần chạy thử còn lại. Nút Chạy thử MUST tắt khi: đang có lần chạy, hết lượt, chạy thử không dùng được với mô hình hiện tại, hoặc yêu cầu quá dài; mỗi trường hợp có câu giải thích. Web gửi kèm lần quét đang xem.
 
 #### Scenario: Chạy thử
 - **WHEN** Admin chọn `scripts/tao_phieu.py`, nhập "Tạo phiếu xuất kho cho đơn DH-1042", chọn `don-hang-gia.xlsx` và bấm Chạy thử

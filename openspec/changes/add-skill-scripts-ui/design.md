@@ -35,14 +35,16 @@ Khi `script.trialRuns` có lần `running`, query chi tiết `Review` đặt `re
 - (a) Đẩy qua WebSocket (`@fastify/websocket` đã có cho web chat). Bỏ: cần kênh mới có xác thực + RLS theo `Review`, runner phải phát sự kiện qua `LISTEN/NOTIFY`; lần chạy tối đa 120 giây, chạy thử hiếm, hỏi 2 giây ≈ 60 yêu cầu nhẹ mỗi lần chạy. Không đáng.
 - (b) Long-poll một route riêng. Bỏ: thêm route mà lợi không hơn (a) hay hỏi lại.
 
-Hỏi lại `GET /api/reviews/:id` **không** ghi dấu đã xem (chỉ route nội dung script ghi), nên an toàn để hỏi liên tục.
+Hỏi lại `GET /api/reviews/:id` **không** ghi dấu đã xem script (chỉ route nội dung script ghi). Route này có ghi dấu "đã mở chi tiết" (`recordReviewView`), nhưng ghi lặp lại vô hại (`ON CONFLICT DO NOTHING`), nên hỏi liên tục vẫn an toàn và không đổi dữ liệu.
+
+Chỉ hỏi lại khi trang đã biết có lần đang chạy: lần chạy do người khác bắt đầu thì trang thấy khi nạp lại / quay lại tab (`refetchOnWindowFocus`). Chấp nhận được vì mỗi `Review` một lần chạy một lúc và nút Chạy thử của mình gặp 409 `trial_running` thì nạp lại ngay (D3).
 
 ### D2. Bố cục trang chi tiết có script
 
 Theo bản vẽ: chi tiết `Review` có `script` thì có hàng tab **Phát hiện · Script (n / m đã xem) · Chạy thử (tóm tắt) · Nhật ký**, giữ tab trong URL (`?tab=`), như cách hồ sơ worker giữ tab. `Review` không có script giữ nguyên bố cục cũ (không có hàng tab).
 
 - **Script**: cột trái danh sách file `scripts/` (chấm xanh = chưa xem, ✓ = đã xem); cột phải trình xem. Ở ≤ 720 px danh sách thành hàng cuộn ngang trên trình xem. Mở file = `GET …/scripts/<path>` rồi `invalidate` chi tiết để dấu đã xem cập nhật. Dòng có cờ tô màu theo mức + câu phát hiện ngay dưới dòng (lấy câu từ `RULE_TEXTS` như phát hiện khác). Công tắc "Chỉ dòng đổi" khi có diff; đoạn không đổi gộp "… N dòng không đổi …". Mọi chữ vào DOM bằng text node (React mặc định), không `dangerouslySetInnerHTML`; tô màu cú pháp **không làm** (không thêm thư viện, ít giá trị cho việc duyệt).
-- **Chạy thử**: hai khối như bản vẽ — "Đầu vào chỉ file giả" (yêu cầu, file giả, cảnh báo nước ngoài, 3 ô giới hạn 120 giây / 10 MB / 20 MB, nút Chạy thử, số lần còn lại) và "Kết quả" (lần mới nhất mở sẵn, các lần trước gọn trong bảng "Các lần chạy thử", bấm để mở).
+- **Chạy thử**: hai khối như bản vẽ — "Đầu vào chỉ file giả" (yêu cầu — **không bắt buộc**, API nhận rỗng — file giả; tải lại cùng tên thì thay file cũ như API làm; cảnh báo nước ngoài, 3 ô giới hạn 120 giây / 10 MB / 20 MB, nút Chạy thử, số lần còn lại) và "Kết quả" (lần mới nhất mở sẵn, các lần trước gọn trong bảng "Các lần chạy thử", bấm để mở).
 - **Khối điều kiện duyệt đầy đủ** (đã có ba điều) thêm hai dòng: "Đã mở mọi file script (còn k)" và "Có lần chạy thử Xong ở lần quét này". Mỗi dòng chưa đủ là nút nhảy tới tab tương ứng.
 
 ### D3. Hiện lỗi và giới hạn
@@ -56,7 +58,7 @@ Một bảng ánh xạ mã → khoá i18n (`reviews.trial.error.<code>`), dùng 
 | hết lượt (`trialsLeft = 0` / `trial_limit`) | nút tắt sẵn + "Đã chạy thử tối đa 10 lần cho kiểm duyệt này." |
 | `trial_running` | nút tắt khi có lần `running`; gặp 409 (hai người bấm cùng lúc) thì báo "Đang có một lần chạy thử. Chờ xong hoặc bấm Dừng." và nạp lại |
 | 402 `insufficient_credit` | "Công ty đã hết credit." + link Nạp credit (`/credit`) |
-| `bad_trial_file` / `trial_files_too_large` | báo ngay ở khối file giả; web kiểm trước đuôi file (danh sách như API, trừ `.py`) và tổng cỡ để báo sớm, API vẫn là nơi quyết |
+| `bad_trial_file` / `trial_files_too_large` | báo ngay ở khối file giả. Web chỉ kiểm trước `.py`, số file (5) và tổng cỡ (10 MB) từ hằng số của `@dw/core`; loại file khác để API quyết (luật loại file nằm ở `packages/skills` / bộ quét, chép sang web dễ lệch) |
 | `request_too_long` | ô yêu cầu đếm ký tự, vượt 2.000 thì tắt nút |
 | `script_not_found` / `trial_file_not_found` / `not_pending` / `no_script_conditions` | câu tương ứng + nạp lại chi tiết |
 | Dừng gặp `not_running` | lần chạy vừa xong trước khi dừng: im lặng nạp lại |
@@ -66,7 +68,7 @@ Kết quả lần chạy (không phải lỗi API) dịch theo `status` + `error
 - `timed_out` → "Quá thời gian (120 giây)"; `stopped` → "Đã dừng"; `output_too_large` → "File ra quá 20 MB nên không lưu"; `failed` + `interrupted` → "Bị gián đoạn (máy chủ khởi động lại). Hãy chạy lại."; `failed` khác → "Lỗi khi chạy".
 - Mọi trạng thái kết thúc hiện tiền đã dùng.
 
-Tiền: `chargeMicroVnd` (chuỗi BigInt) đổi sang đồng bằng hàm đang dùng của `lib/money.ts` (cùng cách làm tròn như bảng lương), không dùng số thực cho tiền.
+Tiền: `chargeMicroVnd` (chuỗi BigInt) đổi sang đồng bằng hàm mới `microVndToVnd` trong `lib/money.ts`: `BigInt(chuỗi) / 1_000_000n`, **làm tròn xuống** như `floorVnd` của `packages/billing` và bảng lương (`packages/db/src/payroll.ts`), rồi `formatVnd`. Không dùng số thực cho tiền.
 
 ### D4. Người chỉ xem: ẩn, không khoá
 
@@ -100,7 +102,7 @@ Bản vẽ ghi "chi tiết việc (dòng thời gian của `Task`) … Không th
 
 ### D7. e2e với sandbox giả
 
-`e2e-server.ts` thêm: `WORKER_MODEL` của e2e có `provider: 'anthropic'` (mô hình giả mang nhãn Anthropic, không gọi mạng), `fakeSandbox` từ `@dw/llm/testing` với kịch bản theo tên script: `scripts/tao_phieu.py` xong sau ~1 giây với `phieu-DH-1042.pdf`; `scripts/cham.py` chạy tới khi bị huỷ (để thử Dừng). Job `skill-script.trial` chạy trong tiến trình sau khi giao dịch đã commit (như job `Task`), hỏi `stop_requested` như runner. Một route test-only `POST /__e2e/tasks-with-script-run` ghi một `Task` + `SkillRun` + file ra như runner làm (như `/__e2e/worker-alerts`), để test tab Việc đã làm không phải dựng cả vòng lặp worker.
+`e2e-server.ts` đã cho mô hình giả mang `provider: 'anthropic'` (không gọi mạng), nên route chạy thử qua được kiểm `sandbox_unavailable`. Thêm: `fakeSandbox` từ `@dw/llm/testing` với kịch bản theo tên script: `scripts/tao_phieu.py` xong sau ~1 giây với `phieu-DH-1042.pdf`; `scripts/cham.py` chạy tới khi bị huỷ (để thử Dừng). Job `skill-script.trial` chạy trong tiến trình sau khi giao dịch đã commit (như job `Task`), hỏi `stop_requested` như runner. Một route test-only `POST /__e2e/tasks-with-script-run` ghi một `Task` + `SkillRun` + file ra như runner làm (như `/__e2e/worker-alerts`), để test tab Việc đã làm không phải dựng cả vòng lặp worker.
 
 ### D8. Bảng markdown trong web chat: để sau
 
