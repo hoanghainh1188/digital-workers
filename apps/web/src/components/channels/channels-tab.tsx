@@ -38,6 +38,12 @@ export interface TabWorker {
 
 const KINDS: readonly ChannelKind[] = ['telegram', 'zalo'];
 
+/**
+ * The page "Tài khoản chat" comes in half 2 (task 4.1); until then the sentence names it
+ * without a link that would lead nowhere (review of PR #131).
+ */
+const CHAT_ACCOUNTS_ROUTE: string | null = null;
+
 /** Owner / Admin connect bots; `channel.connect` is the code name of 0.2 #147. */
 export function managesChannels(role: Role): boolean {
   return can(role, 'channel.connect') !== false;
@@ -94,7 +100,7 @@ function FullView({ worker }: { worker: CardWorker }) {
           <BotCard key={kind} kind={kind} worker={worker} />
         ))}
       </div>
-      {telegram.data && !worker.offboarded ? (
+      {telegram.data && telegram.data.status !== 'error' && !worker.offboarded ? (
         <GroupsList workerId={worker.id} botUsername={telegram.data.botUsername} />
       ) : null}
     </>
@@ -121,9 +127,13 @@ function ReadOnlyView({ worker }: { worker: TabWorker }) {
       {offboarded ? null : (
         <Callout tone="info">
           {tf('channels.note.viewer', { worker: worker.name })}{' '}
-          <a href="/chat-accounts" className="font-medium underline">
-            {t('channels.note.viewer.link')}
-          </a>{' '}
+          {CHAT_ACCOUNTS_ROUTE ? (
+            <a href={CHAT_ACCOUNTS_ROUTE} className="font-medium underline">
+              {t('channels.note.viewer.link')}
+            </a>
+          ) : (
+            t('channels.note.viewer.link')
+          )}{' '}
           {t('channels.note.viewer.end')}
         </Callout>
       )}

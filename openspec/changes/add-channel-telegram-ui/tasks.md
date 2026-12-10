@@ -27,7 +27,7 @@ Phần web của change 6 và 12. Không đổi schema, không thêm thư viện
   Xong khi test component: sau khi gắn không còn token trong DOM; lỗi `BOT_IN_USE` hiện câu, không hiện mã.
 - [x] 2.4 Hộp xác nhận Gỡ bot Telegram (nêu số nhóm) và Zalo (bản ghép giữ khi gắn lại đúng bot) (spec "Kiểm tra lại và gỡ bot trên web"). Xong khi test component: Huỷ không gọi API.
 - [x] 2.5 Danh sách nhóm Telegram (spec "Nhóm Telegram trên web"): ba phần, Đã rời gọn lại kèm lý do, Đăng ký / Từ chối, Huỷ đăng ký qua hộp xác nhận, `GROUP_STATE` → báo và nạp lại.
-- [x] 2.6 Bản chỉ xem cho Trưởng phòng / Nhân viên (spec "Ai thấy tab Kênh chat"): dùng route 1.1, không nút, không nhóm, không "Gắn từ" / "Token", link "ghép tài khoản chat của bạn" (tới `/chat-accounts`; ở nửa 1 link vẫn render, trang có ở nửa 2).
+- [x] 2.6 Bản chỉ xem cho Trưởng phòng / Nhân viên (spec "Ai thấy tab Kênh chat"): dùng route 1.1, không nút, không nhóm, không "Gắn từ" / "Token", link "ghép tài khoản chat của bạn" (ở nửa 1 chỉ là chữ, chưa có link vì trang `/chat-accounts` có ở nửa 2 — review PR #131).
 - [x] 2.7 Câu theo vòng đời (spec "Kênh chat theo vòng đời worker"): Nháp / Thử việc, Đã nghỉ việc; người chỉ xem không thấy lời mời ghép và câu bảo gỡ bot cho worker đã nghỉ việc.
 - [x] 2.8 Chuỗi tiếng Việt trong `channels.vi.ts`; test i18n hiện có xanh.
 
@@ -44,7 +44,7 @@ Phần web của change 6 và 12. Không đổi schema, không thêm thư viện
 
 ## 4. Nửa 2: Tài khoản chat
 
-- [ ] 4.1 Route `/chat-accounts`, nhóm thanh bên "Của tôi" với mục Tài khoản chat cho mọi vai trò (D5).
+- [ ] 4.1 Route `/chat-accounts`, nhóm thanh bên "Của tôi" với mục Tài khoản chat cho mọi vai trò (D5); bật link "ghép tài khoản chat của bạn" ở tab Kênh chat (`CHAT_ACCOUNTS_ROUTE`).
 - [ ] 4.2 Khối ghép (spec "Ghép tài khoản trên web"):
   - ô mã chuẩn hoá (in hoa, bỏ dấu cách / gạch ngang), đủ 8 ký tự mới bật nút;
   - bước xem trước có tên, username, `workerName` (Zalo) và giờ hết hạn;

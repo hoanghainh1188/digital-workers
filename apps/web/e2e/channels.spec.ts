@@ -234,6 +234,8 @@ test('tab Kênh chat: connect Telegram, groups, Zalo; read-only Member; company 
   const panel = member.page.getByRole('tabpanel');
   await expect(panel.getByText(`@${username}`)).toBeVisible();
   await expect(panel.getByText(vi['channels.note.viewer.link'])).toBeVisible();
+  // No link until /chat-accounts exists (half 2, task 4.1).
+  await expect(panel.getByRole('link', { name: vi['channels.note.viewer.link'] })).toHaveCount(0);
   await expect(panel.getByRole('button')).toHaveCount(0);
   await expect(panel.getByText(vi['channels.bot.token'])).toHaveCount(0);
   await expect(panel.getByText(vi['channels.groups.title'])).toHaveCount(0);
