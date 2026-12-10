@@ -7,6 +7,7 @@ import {
   builderErrorText,
   builderSessionKey,
   builderSessionQuery,
+  commandFailure,
   type EndReason,
   endReason,
   isSessionGone,
@@ -18,10 +19,6 @@ import {
 } from '@/lib/skill-builder';
 import { checksOf, useRefreshSkills } from '@/lib/skills';
 import type { DraftSaveResult } from './draft-pane.tsx';
-
-/** Caps the session view shows by itself (`capReason`); credit has no such field. */
-const VIEW_CAP_CODES = new Set(['SESSION_CAP', 'DAILY_CAP']);
-const isCapError = (error: unknown) => error instanceof ApiError && VIEW_CAP_CODES.has(error.code);
 
 const newMessageId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -81,10 +78,10 @@ export function useBuilder() {
     try {
       return await work(sessionId);
     } catch (error) {
-      if (isSessionGone(error)) end();
+      const failure = commandFailure(error);
+      if (failure.kind === 'ended') end();
       else {
-        // The page's cap callout already says why (from the session's cost): no second notice.
-        if (!isCapError(error)) setActionError(builderErrorText(error));
+        if (failure.kind === 'notice') setActionError(failure.text);
         await read();
       }
       return null;

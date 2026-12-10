@@ -137,6 +137,8 @@ export const skillBuilderVi = {
   'builder.test.empty': 'Chưa có bộ dữ liệu giả nào.',
   'builder.test.generate': 'Tạo dữ liệu giả',
   'builder.test.regenerate': 'Nhờ trợ lý tạo lại',
+  'builder.test.regenerateHint':
+    'Tạo lại thay mọi bộ do trợ lý tạo, kể cả bộ bạn đã sửa, cùng kết quả chạy thử của chúng. Bộ bạn tự viết được giữ.',
   'builder.test.writeOwn': 'Tự viết ví dụ',
   'builder.test.add': 'Thêm bộ dữ liệu',
   'builder.test.editSet': 'Sửa bộ "{label}"',

@@ -355,6 +355,12 @@ test('Nhân viên: chạy thử bộ "Đại lý Hồng Phát", tối đa 5 bộ
   await expect(mine.getByText(fill(vi['builder.test.trialsLeft'], { n: 9 }))).toBeVisible();
   await shoot(mine, 'trial');
 
+  // The chosen set survives a trip to the SKILL.md tab.
+  await sets.getByRole('radio', { name: /Đại lý Minh Châu/ }).check();
+  await mine.getByRole('tab', { name: vi['builder.draft.tabSkill'] }).click();
+  await mine.getByRole('tab', { name: vi['builder.draft.tabTest'] }).click();
+  await expect(sets.getByRole('radio', { name: /Đại lý Minh Châu/ })).toBeChecked();
+
   // Five sets at most: the sixth is refused and the list stays at five.
   for (const label of ['Đại lý Thu Hà', 'Đại lý Phúc An', 'Đại lý Kim Liên']) {
     const dialog = await addSet(mine, label);

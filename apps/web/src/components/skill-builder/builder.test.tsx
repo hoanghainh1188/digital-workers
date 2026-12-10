@@ -273,6 +273,18 @@ describe('chạy thử (half 2)', () => {
     expect(markup).toContain(t('builder.test.ask'));
   });
 
+  it('"Chưa đúng" is hidden while capped: the answer box is off', () => {
+    const shown = render(
+      <TrialView result={trial()} readOnly={false} onNotRight={() => undefined} />,
+    );
+    expect(shown).toContain(t('builder.test.wrong'));
+    const capped = render(
+      <TrialView result={trial()} readOnly={false} canAsk={false} onNotRight={() => undefined} />,
+    );
+    expect(capped).not.toContain(t('builder.test.wrong'));
+    expect(capped).toContain(t('builder.test.right'));
+  });
+
   it('every stop reason of the runner and the scripts note have a sentence', () => {
     for (const reason of [
       'answer',

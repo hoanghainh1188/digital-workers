@@ -8,6 +8,7 @@ import {
   canWriteNow,
   capped,
   capReason,
+  commandFailure,
   costText,
   draftHeader,
   endReason,
@@ -278,5 +279,26 @@ describe('start files', () => {
     expect(sessionFilePath('setup.exe')).toBeNull();
     expect(sessionFilePath('tinh.py')).toBeNull();
     expect(sessionFilePath('README')).toBeNull();
+  });
+});
+
+describe('commandFailure: what a failed command does (review of PR #125)', () => {
+  it('409 SKILL_CHANGED keeps the session and says why', () => {
+    expect(commandFailure(new ApiError(409, 'SKILL_CHANGED'))).toEqual({
+      kind: 'notice',
+      text: 'Kỹ năng đã có bản mới hơn, mở lại để sửa trên bản mới.',
+    });
+  });
+
+  it('404 ends the session; a cap the page shows is silent; credit is said', () => {
+    expect(commandFailure(new ApiError(404, 'NOT_FOUND'))).toEqual({ kind: 'ended' });
+    expect(commandFailure(new ApiError(409, 'SESSION_CAP', { maxVnd: 20_000 }))).toEqual({
+      kind: 'silent',
+    });
+    expect(commandFailure(new ApiError(409, 'DAILY_CAP'))).toEqual({ kind: 'silent' });
+    expect(commandFailure(new ApiError(402, 'CREDIT_EXHAUSTED'))).toEqual({
+      kind: 'notice',
+      text: 'Công ty đã hết credit.',
+    });
   });
 });

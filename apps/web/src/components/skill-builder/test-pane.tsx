@@ -7,6 +7,7 @@ import { Field, Input, Textarea } from '@/components/ui/field';
 import { t, tf } from '@/i18n/t';
 import {
   canRunTrial,
+  capped,
   chosenTestData,
   noteLabel,
   type SessionView,
@@ -89,6 +90,9 @@ export function TestPane({
             </span>
           )}
         </div>
+        {view.testData.length && !readOnly ? (
+          <p className="text-xs text-muted-foreground">{t('builder.test.regenerateHint')}</p>
+        ) : null}
         {view.testData.length ? (
           <div role="radiogroup" aria-labelledby="builder-test-sets" className="grid gap-2">
             {view.testData.map((item) => (
@@ -131,7 +135,14 @@ export function TestPane({
       ) : null}
       {set ? (
         result ? (
-          <TrialView result={result} onNotRight={actions.onNotRight} readOnly={readOnly} />
+          <TrialView
+            // A new run or another set asks "Đúng ý bạn không?" again.
+            key={`${set.id}-${view.cost.trialCount}`}
+            result={result}
+            readOnly={readOnly}
+            canAsk={!capped(view)}
+            onNotRight={actions.onNotRight}
+          />
         ) : (
           <p className="text-sm text-muted-foreground">{t('builder.test.noResult')}</p>
         )
@@ -233,10 +244,13 @@ function SetCard({
 export function TrialView({
   result,
   readOnly,
+  canAsk = true,
   onNotRight,
 }: {
   result: TrialResult;
   readOnly: boolean;
+  /** "Chưa đúng" points at the answer box: hidden when the assistant is capped (it is off). */
+  canAsk?: boolean;
   onNotRight: () => void;
 }) {
   const [answered, setAnswered] = useState(false);
@@ -301,9 +315,11 @@ export function TrialView({
           >
             {t('builder.test.right')}
           </Button>
-          <Button type="button" className="h-8 px-3 text-xs" variant="ghost" onClick={onNotRight}>
-            {t('builder.test.wrong')}
-          </Button>
+          {canAsk ? (
+            <Button type="button" className="h-8 px-3 text-xs" variant="ghost" onClick={onNotRight}>
+              {t('builder.test.wrong')}
+            </Button>
+          ) : null}
         </div>
       )}
     </section>

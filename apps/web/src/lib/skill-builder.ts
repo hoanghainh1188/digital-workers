@@ -423,3 +423,19 @@ export function trialSummary(result: TrialResult): string {
 export function chosenTestData(view: SessionView, chosen: string | null): TestData | null {
   return view.testData.find((set) => set.id === chosen) ?? view.testData[0] ?? null;
 }
+
+/** Caps the session view shows by itself (`capReason`); credit has no such field. */
+const VIEW_CAP_CODES = new Set(['SESSION_CAP', 'DAILY_CAP']);
+
+/**
+ * What a failed command does to the screen (D5, D6): a 404 ends the session; a cap the page
+ * already shows is silent; anything else (409 `SKILL_CHANGED`, `BUSY`, …) keeps the session
+ * and shows its sentence.
+ */
+export function commandFailure(
+  error: unknown,
+): { kind: 'ended' } | { kind: 'silent' } | { kind: 'notice'; text: string } {
+  if (isSessionGone(error)) return { kind: 'ended' };
+  if (error instanceof ApiError && VIEW_CAP_CODES.has(error.code)) return { kind: 'silent' };
+  return { kind: 'notice', text: builderErrorText(error) };
+}

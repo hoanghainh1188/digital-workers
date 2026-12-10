@@ -130,7 +130,7 @@ export function DraftPane({
         hidden={!testing}
         className="grid gap-4"
       >
-        {testing ? testPane : null}
+        {frameReady ? testPane : null}
       </div>
       <div
         id="builder-tab-skill-panel"
