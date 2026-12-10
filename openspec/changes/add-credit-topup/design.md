@@ -253,7 +253,7 @@ Change này không đổi code dọn dữ liệu. Chỉ thêm spec và một tes
 
 ### D12. Thông tin xuất hoá đơn và ngày nhận tiền
 
-Theo các bản tóm tắt Nghị định 254/2026/NĐ-CP (thay Nghị định 123/2020 và 70/2025 từ 1/7/2026), dịch vụ thu tiền trước thì lập hoá đơn tại thời điểm thu tiền (Điều 9 khoản 2), và hoá đơn phải ghi thông tin người mua; thiếu thì ghi "Bán cho người tiêu dùng". Chưa đối chiếu văn bản gốc.
+Theo các bản tóm tắt Nghị định 254/2026/NĐ-CP (thay Nghị định 123/2020 và 70/2025 từ 1/7/2026), dịch vụ thu tiền trước thì lập hoá đơn tại thời điểm thu tiền (Điều 9 khoản 2), và hoá đơn phải ghi thông tin người mua; thiếu thì ghi "Bán cho người tiêu dùng". Chưa đối chiếu văn bản gốc. Kế toán xác nhận credit nạp trước lập hoá đơn **theo lần nạp**, tại thời điểm thu tiền (0.2 #317).
 
 - **Bảng `company_billing_profiles`**: một dòng mỗi công ty (`company_id` là khoá chính, RLS `ENABLE + FORCE`), cùng các cột người mua như D1 và `updated_at`, `updated_by_member_id`.
   - Mã số thuế: `^\d{10}(-\d{3})?$` hoặc `^\d{12}$` (số định danh cá nhân dùng làm mã số thuế cá nhân). Bắt buộc với `organization`.
@@ -278,20 +278,19 @@ Platform là **bên kiểm soát** với dữ liệu thanh toán và tài khoả
 | Ghi chú đối soát, lý do huỷ | có thể lỡ chứa số tài khoản người chuyển | Điều 19.1.d | Platform admin; lý do huỷ cả Owner, Admin | Như sổ |
 
 Luật để không thu thêm:
-- Không lưu số tài khoản hay tên người chuyển, không nhận ảnh CCCD hay ảnh sao kê. Ảnh CCCD và lịch sử giao dịch tài khoản ngân hàng là dữ liệu nhạy cảm (NĐ 356/2025 Điều 4.1 điểm i, k). Xử lý dữ liệu nhạy cảm làm platform mất quyền miễn đánh giá tác động của doanh nghiệp nhỏ (Luật 91 Điều 38.2, NĐ 356 Điều 41).
+- Không lưu số tài khoản hay tên người chuyển, không nhận ảnh CCCD hay ảnh sao kê. Ảnh CCCD và lịch sử giao dịch tài khoản ngân hàng là dữ liệu nhạy cảm (NĐ 356/2025 Điều 4.1 điểm i, k). Platform đã không dựa vào quyền miễn đánh giá tác động (0.2 #319), nhưng vẫn không thu những thứ này vì không cần, và lộ ra thì phải báo cơ quan và từng chủ thể trong 72 giờ (0.2 #320).
 - Ghi chú và lý do huỷ chặn dãy từ 9 chữ số (#103). Quy trình đối soát: platform admin **không dán nội dung sao kê ngân hàng** vào ghi chú, chỉ ghi điều cần (ví dụ "chuyển thiếu 500.000đ").
 - Log và nhật ký không chứa mã số thuế, địa chỉ, email nhận hoá đơn, số tài khoản hay ghi chú (NFR-03).
 - Gỡ thành viên hay xoá tài khoản người dùng không xoá lần nạp: `created_by_member_id` giữ id, danh sách platform không hiện email nữa. Người yêu cầu xoá được trả lời bằng lý do giữ (Luật 91 Điều 14.5); câu trả lời này nằm ở quy trình hỗ trợ, change này không thêm API.
 
-Cơ chế giám sát của Điều 19.2 (quy trình, biện pháp bảo vệ, kiểm tra định kỳ, kênh phản ánh) cần cho cả platform, không riêng change này; ghi vào câu hỏi 0.4.
+Cơ chế giám sát của Điều 19.2, hồ sơ đánh giá tác động và quy trình sự cố 72 giờ là việc của cả platform, đã chốt ở 0.2 #319, #320. Change này góp phần của nó: quyền theo vai trò (Owner / platform admin), nhật ký mọi thao tác, và dữ liệu tối thiểu. Hồ sơ đánh giá tác động liệt kê bảng trên.
 
 ## Risks / Trade-offs
 
 - [Khách chuyển sai nội dung hoặc chuyển vào lần nạp đã huỷ] → Platform admin tìm theo số tiền và thời gian trên màn 16b. Xác nhận lần nạp khác của công ty, hoặc dùng "Điều chỉnh credit tay" (lý do "Đã nhận chuyển khoản", ghi chú kèm mã). Không mở lại lần nạp đã huỷ, để giữ luật "huỷ là hết".
 - [Platform admin xác nhận nhầm công ty] → Không có nút "huỷ xác nhận". Sửa bằng điều chỉnh trừ tay có lý do, và cả hai dòng đều nằm trong sổ và nhật ký. Màn 16b nên hiện tên công ty và số tiền trong hộp xác nhận (ghi vào ghi chú cho 16b).
-- [Chưa chốt pháp nhân / điều khoản bán lại (0.4)] → Không chặn code, vì số hoá đơn ghi tay và tài khoản nhận cấu hình bằng biến môi trường. Không bật trên production (biến môi trường để trống → 503) cho tới khi chốt. Issue #17 giữ nhãn bị chặn cho tới lúc đó.
+- [Chưa chốt pháp nhân / điều khoản bán lại (0.4); chưa nộp hồ sơ đánh giá tác động và chưa có runbook sự cố (0.2 #319, #320)] → Không chặn code, vì số hoá đơn ghi tay và tài khoản nhận cấu hình bằng biến môi trường. Không bật trên production (biến môi trường để trống → 503) cho tới khi xong các việc này. Issue #17 giữ nhãn bị chặn cho tới lúc đó.
 - [Một số ngân hàng không đọc trường `62/08` của VietQR] → Mã nạp vẫn hiện thành chữ để khách gõ tay. Đối soát tìm mã không phân biệt hoa thường và bỏ qua dấu cách (D2).
-- [Credit nạp trước có thuộc nhóm "dịch vụ công nghệ số, nền tảng số" được lập hoá đơn sau đối soát của Nghị định 254/2026 không] → Nếu thuộc, hoá đơn có thể lập theo kỳ dùng thay vì theo lần nạp. Thiết kế hiện tại đúng với cách lập theo lần nạp; đổi sang theo kỳ chỉ thêm một báo cáo, không đổi bảng lần nạp. Câu hỏi cho kế toán (0.4).
 - [Số tài khoản nằm trong phản hồi API cho Owner] → Đó là thông tin để chuyển khoản, chỉ Owner (quyền `credit.topup`) và Admin xem lần nạp chờ mới thấy. Không có trong log hay nhật ký.
 
 ## Migration Plan
@@ -310,5 +309,4 @@ Cơ chế giám sát của Điều 19.2 (quy trình, biện pháp bảo vệ, ki
 
 - Danh sách BIN → tên ngân hàng ban đầu (D4). Chỉ ảnh hưởng chữ hiển thị; BIN lạ vẫn chạy.
 - Hướng vẽ ảnh QR ở 16b (thư viện hay tự viết). Quyết ở PR propose 16b, không đổi API của change này.
-- Hoá đơn lập theo lần nạp hay theo kỳ dùng (Risks, Nghị định 254/2026). Chờ kế toán.
-- Platform có còn được miễn đánh giá tác động xử lý dữ liệu cá nhân không (0.4). Không đổi thiết kế của change này.
+

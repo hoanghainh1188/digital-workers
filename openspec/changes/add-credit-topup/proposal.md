@@ -33,4 +33,4 @@ Credit hiện chỉ được cộng tay trên màn quản trị platform (change
 - `apps/api`: route `/api/credit/billing-profile`, `/api/credit/top-ups*` và `/api/credit/statements/:month`, route `/api/platform/top-ups*`, cấu hình tài khoản nhận tiền qua biến môi trường.
 - Chưa có thay đổi ở `apps/web`; màn hình làm ở change 16b.
 - Không thêm thư viện.
-- **Chưa apply được** khi issue #17 còn bị chặn: cần chốt pháp nhân nhận tiền / xuất hoá đơn và kiểm tra điều khoản bán lại của Anthropic / OpenAI (0.4).
+- **Chưa apply được** khi issue #17 còn bị chặn: cần chốt pháp nhân nhận tiền / xuất hoá đơn và kiểm tra điều khoản bán lại của Anthropic / OpenAI (0.4). Trước khi bật trên production còn cần hồ sơ đánh giá tác động xử lý dữ liệu cá nhân và runbook sự cố 72 giờ (0.2 #319, #320).
