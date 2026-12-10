@@ -28,11 +28,12 @@ Xem proposal.md (Why). Hiện trạng liên quan:
 - Mã chuyển khoản và VietQR dùng được ngay với ứng dụng ngân hàng Việt Nam, không thêm thư viện.
 - Sao kê tháng dựng lại được từ sổ cho mọi tháng cũ.
 - Bước xác nhận tay sau này thay được bằng webhook cổng thanh toán mà không đổi bảng hay luồng cộng credit.
+- Mỗi lần nạp có đủ dữ liệu để lập hoá đơn điện tử đúng ngày tiền về (D12), và không thu thêm dữ liệu cá nhân ngoài phần kế toán cần (D13).
 
 **Non-Goals:**
 - Màn hình (change 16b), kể cả vẽ ảnh mã QR.
 - Đối soát tự động với sao kê ngân hàng hay cổng thanh toán (sau MVP, #023).
-- Xuất hoá đơn điện tử (phần mềm bên ngoài, FR-13-06), hoàn tiền (#026).
+- Xuất hoá đơn điện tử (phần mềm bên ngoài, FR-13-06), hoàn tiền (#026). Change này chỉ giữ đủ dữ liệu để lập hoá đơn (D12).
 - Biên nhận qua app chat (theo #101, để sau).
 
 ## Decisions
@@ -49,9 +50,10 @@ Bảng nghiệp vụ, có `company_id NOT NULL` và RLS `ENABLE + FORCE` như c�
   - `received_vnd` (bigint, NULL cho tới khi xác nhận, CHECK 1–100.000.000)
 - **Trạng thái:**
   - `status`: enum `pending | confirmed | cancelled`.
-  - `created_by_member_id`, `created_at`.
+  - `created_by_member_id`, `created_at`. Chỉ lưu id, không chép email (D13).
   - `idempotency_key`, UNIQUE theo công ty.
 - **Xác nhận:**
+  - `received_on` (date, ngày tiền về theo sao kê ngân hàng, giờ Việt Nam; D12).
   - `confirmed_at`, `confirmed_by_admin_id`.
   - `confirm_source`: `manual`, sau này thêm `gateway` (D6).
   - `confirm_note`: ghi chú đối soát, ≤ 200 ký tự.
@@ -60,14 +62,16 @@ Bảng nghiệp vụ, có `company_id NOT NULL` và RLS `ENABLE + FORCE` như c�
   - `cancelled_at`.
   - `cancelled_by_member_id` hoặc `cancelled_by_admin_id` (đúng một trong hai, CHECK).
   - `cancel_reason`: bắt buộc khi platform admin huỷ.
+- **Người mua (chụp lúc tạo, D12):** `buyer_kind` (`organization | individual`), `buyer_name`, `buyer_tax_code` (NULL được với `individual`), `buyer_address`, `buyer_invoice_email`. Chỉ có cột chữ và số, không có file hay ảnh giấy tờ.
 - **Hoá đơn:** `invoice_number` (1–50 ký tự), `invoice_recorded_at`.
 
 CHECK theo trạng thái:
 - `pending`: không có cột xác nhận / huỷ / hoá đơn.
-- `confirmed`: có `received_vnd`, `confirmed_at` và `credit_transaction_id`.
+- `confirmed`: có `received_vnd`, `received_on`, `confirmed_at` và `credit_transaction_id`.
+- Mọi trạng thái: có `buyer_kind`, `buyer_name`, `buyer_address`, `buyer_invoice_email`; `organization` thì có `buyer_tax_code`.
 - `cancelled`: có `cancelled_at`, không có số hoá đơn.
 
-Index `(company_id, created_at)` cho lịch sử. Index một phần `(created_at) WHERE status = 'pending'` cho danh sách chờ của platform admin.
+Index `(company_id, created_at)` cho lịch sử. Index một phần `(created_at) WHERE status = 'pending'` cho danh sách chờ, và `(received_on) WHERE status = 'confirmed' AND invoice_number IS NULL` cho danh sách "chưa có số hoá đơn" của platform admin.
 
 Quyền DB: ứng dụng có `SELECT, INSERT, UPDATE`, không có `DELETE`. Chỉ đổi được trạng thái và các cột xác nhận / huỷ / hoá đơn. Ràng buộc "không quay lại `pending`, không rời `confirmed`" nằm ở trigger `BEFORE UPDATE`, để một câu `UPDATE` sai cũng không đổi được lần nạp đã xác nhận (lớp chặn thứ hai sau code).
 
@@ -125,11 +129,11 @@ Phương án đã cân nhắc: lưu trong `platform_settings`, sửa trên màn 
 
 ### D5. Xác nhận: credit chỉ cộng một lần
 
-Hàm `confirmTopUp(database, {topUpId, companyId, receivedVnd, note, source, actorAdminId})` chạy trong **một** transaction `withCompany`, theo thứ tự:
+Hàm `confirmTopUp(database, {topUpId, companyId, receivedVnd, receivedOn, note, source, actorAdminId})` chạy trong **một** transaction `withCompany`, theo thứ tự:
 
 1. Khoá dòng tài khoản credit (`lockAccount`), rồi khoá dòng lần nạp (`SELECT … FOR UPDATE`). Thứ tự khoá luôn là tài khoản trước, lần nạp sau, giống mọi đường cộng / trừ khác, để không deadlock.
 2. Xử lý theo trạng thái của lần nạp:
-   - `confirmed` với cùng `received_vnd`: trả lại kết quả cũ (`replayed: true`), không ghi gì, không gửi email.
+   - `confirmed` với cùng `received_vnd` (bỏ qua `received_on`): trả lại kết quả cũ (`replayed: true`), không ghi gì, không gửi email.
    - `confirmed` với số khác: `TopUpConflictError` (409).
    - `cancelled`: 409.
 3. `pending`: ghi giao dịch credit, cập nhật tài khoản (`afterCredit`, `last_credit_vnd = received_vnd`), cập nhật lần nạp sang `confirmed` kèm `credit_transaction_id`, rồi chạy `onWritten` (nhật ký platform). Tất cả cùng commit.
@@ -178,8 +182,10 @@ CHECK `credit_transactions_adjustment_shape` đã đòi `reason` và `note` khá
 
 | Route | Quyền | Mô tả |
 |---|---|---|
+| `GET /api/credit/billing-profile` | `credit.topup` (Owner) | Thông tin xuất hoá đơn của công ty, hoặc `null` (D12) |
+| `PUT /api/credit/billing-profile` | `credit.topup` | `{buyerKind, buyerName, taxCode?, address, invoiceEmail}` |
 | `POST /api/credit/top-ups` | `credit.topup` (Owner) | `{amountVnd}` + header `Idempotency-Key` → 201 lần nạp + `payment {bankName, bin, accountNumber, accountName, amountVnd, content, vietQr}` |
-| `GET /api/credit/top-ups?status=` | `credit.view` | Danh sách lần nạp của công ty, mới nhất trước, tối đa 100 |
+| `GET /api/credit/top-ups?status=` | `credit.view` | Danh sách lần nạp của công ty, mới nhất trước, tối đa 100, kèm `receivedOn` và số hoá đơn. Không kèm thông tin người mua đã chụp (Admin không xem được, D13) |
 | `GET /api/credit/top-ups/:id` | `credit.view` | Chi tiết; lần nạp chờ kèm `payment` để hiện lại QR |
 | `POST /api/credit/top-ups/:id/cancel` | `credit.topup` | Owner huỷ |
 | `GET /api/credit/statements/:month` | `credit.view` | CSV `YYYY-MM` (D9) |
@@ -188,8 +194,8 @@ CHECK `credit_transactions_adjustment_shape` đã đòi `reason` và `note` khá
 
 | Route | Mô tả |
 |---|---|
-| `GET /api/platform/top-ups?status=&q=` | Đọc qua hàm `app.platform_top_ups(status, q)` (`SECURITY DEFINER`, chỉ các cột spec cho phép) |
-| `POST /api/platform/top-ups/:id/confirm` | `{receivedVnd, note?}` |
+| `GET /api/platform/top-ups?status=&q=` | `status` là `pending`, `confirmed`, `cancelled` hoặc `needs_invoice`. Đọc qua hàm `app.platform_top_ups(status, q)` (`SECURITY DEFINER`, chỉ các cột spec cho phép; email người tạo nối lúc đọc, chỉ khi thành viên đó còn hoạt động) |
+| `POST /api/platform/top-ups/:id/confirm` | `{receivedVnd, receivedOn, note?}` |
 | `POST /api/platform/top-ups/:id/cancel` | `{reason}` |
 | `PUT /api/platform/top-ups/:id/invoice` | `{invoiceNumber}` |
 
@@ -199,7 +205,7 @@ Route platform tìm `company_id` của lần nạp qua hàm `app.platform_top_up
 - Quyền mới `credit.topup = { owner: 'all' }` trong `packages/core/src/access/permissions.ts`. Trưởng phòng / Nhân viên bị chặn bởi guard có sẵn (403 + `AuditEvent`).
 - Kiểm email đã xác minh (#033) ở route tạo, dùng cùng cách với route mời người.
 - Ghi chú đối soát và lý do huỷ dùng lại luật "không có dãy từ 9 chữ số" của điều chỉnh tay (#103).
-- Mã lỗi mới: `TOPUP_NOT_CONFIGURED` (503), `EMAIL_NOT_VERIFIED` (403, mã đã có), `TOPUP_PENDING_LIMIT` (409), `TOPUP_STATE` (409, lần nạp không ở trạng thái cho phép), `TOPUP_AMOUNT_MISMATCH` (409, xác nhận lại với số khác).
+- Mã lỗi mới: `BILLING_PROFILE_REQUIRED` (409, chưa khai thông tin xuất hoá đơn), `TOPUP_NOT_CONFIGURED` (503), `EMAIL_NOT_VERIFIED` (403, mã đã có), `TOPUP_PENDING_LIMIT` (409), `TOPUP_STATE` (409, lần nạp không ở trạng thái cho phép), `TOPUP_AMOUNT_MISMATCH` (409, xác nhận lại với số khác).
 
 ### D9. Sao kê tháng
 
@@ -229,7 +235,8 @@ Route platform tìm `company_id` của lần nạp qua hàm `app.platform_top_up
 - Hàm dọn dữ liệu hằng đêm (#203) **không** xoá `credit_transactions`, `cost_entries` và `credit_top_ups`.
 - `Task` vẫn giữ như hiện nay; chỉ nội dung tin nhắn bị xoá sau 90 ngày.
 - Sao kê chỉ cần số tiền, thời điểm, worker và mã nạp, nên không phụ thuộc nội dung tin nhắn.
-- Đề xuất giữ tối thiểu 10 năm (thời hạn lưu chứng từ kế toán thường gặp) và để việc xoá thật cho sau MVP. Thời hạn chính xác cần kế toán / pháp lý xác nhận cùng câu hỏi pháp nhân ở 0.4.
+- Giữ tối thiểu 10 năm: Luật Kế toán (văn bản hợp nhất 25/VBHN-VPQH năm 2025) đòi lưu chứng từ dùng ghi sổ kế toán ít nhất 10 năm. Việc xoá thật để sau MVP.
+- Giữ dù người tạo hay Owner yêu cầu xoá dữ liệu: Luật 91/2025/QH15 Điều 14.2 cho phép không xoá dữ liệu xử lý theo Điều 19 (thực hiện thoả thuận, nghĩa vụ luật khác quy định); Điều 14.5 đòi báo lý do cho người yêu cầu (D13).
 
 Change này không đổi code dọn dữ liệu. Chỉ thêm spec và một test tích hợp xác nhận rằng chạy hàm dọn không làm mất dòng nào của ba bảng.
 
@@ -242,6 +249,41 @@ Change này không đổi code dọn dữ liệu. Chỉ thêm spec và một tes
   - Câu "Hoá đơn điện tử sẽ được gửi riêng."
   - Link `/credit`.
 - Người nhận: mọi Owner đang hoạt động, đọc trong RLS của công ty như `notifier.ts`.
+- Biên nhận gửi cho Owner, không gửi tới email nhận hoá đơn: hoá đơn điện tử do phần mềm hoá đơn bên ngoài gửi tới email đó.
+
+### D12. Thông tin xuất hoá đơn và ngày nhận tiền
+
+Theo các bản tóm tắt Nghị định 254/2026/NĐ-CP (thay Nghị định 123/2020 và 70/2025 từ 1/7/2026), dịch vụ thu tiền trước thì lập hoá đơn tại thời điểm thu tiền (Điều 9 khoản 2), và hoá đơn phải ghi thông tin người mua; thiếu thì ghi "Bán cho người tiêu dùng". Chưa đối chiếu văn bản gốc.
+
+- **Bảng `company_billing_profiles`**: một dòng mỗi công ty (`company_id` là khoá chính, RLS `ENABLE + FORCE`), cùng các cột người mua như D1 và `updated_at`, `updated_by_member_id`.
+  - Mã số thuế: `^\d{10}(-\d{3})?$` hoặc `^\d{12}$` (số định danh cá nhân dùng làm mã số thuế cá nhân). Bắt buộc với `organization`.
+  - Chỉ Owner đọc / sửa (`credit.topup`). Sửa ghi `AuditEvent` với tên trường đã đổi, không có giá trị.
+- **Chụp lại khi tạo lần nạp**: `createTopUp` đọc profile trong cùng transaction và chép vào các cột `buyer_*`. Chưa có profile → 409 `BILLING_PROFILE_REQUIRED`. Sửa profile sau đó không đổi lần nạp cũ, vì hoá đơn của lần nạp đó lập theo thông tin lúc mua.
+- **Ngày nhận tiền**: platform admin nhập `receivedOn` theo sao kê ngân hàng khi xác nhận. Không trước ngày tạo lần nạp, không sau hôm nay (giờ Việt Nam). Tiền về hôm trước, sáng hôm sau mới xác nhận thì hoá đơn vẫn lập theo ngày tiền về.
+- **Danh sách "chưa có số hoá đơn"** (`status=needs_invoice`): lần nạp đã xác nhận chưa có số hoá đơn, ngày nhận tiền cũ nhất lên đầu, kèm thông tin người mua, để platform admin không sót hoá đơn nào.
+
+Phương án đã cân nhắc:
+- Lấy thông tin người mua từ tên công ty hiện có: không đủ (thiếu mã số thuế, địa chỉ), và tên hiển thị không phải tên pháp lý.
+- Cho tạo lần nạp khi chưa có profile rồi hỏi sau: dễ đến lúc lập hoá đơn mới thiếu thông tin, quá hạn lập hoá đơn.
+
+### D13. Dữ liệu cá nhân
+
+Platform là **bên kiểm soát** với dữ liệu thanh toán và tài khoản của change này (tự quyết mục đích và cách xử lý), khác với nội dung khách gửi worker (0.4).
+
+| Dữ liệu | Có thể là dữ liệu cá nhân vì | Căn cứ xử lý (Luật 91/2025/QH15) | Ai xem | Giữ |
+|---|---|---|---|---|
+| Id người tạo, người huỷ lần nạp | gắn với một người | Điều 19.1.d (thực hiện thoả thuận) | Owner, Admin của công ty; platform admin | Như sổ (D10) |
+| Email người tạo trên danh sách platform | email cá nhân | Điều 19.1.d | Platform admin | Không lưu; đọc lúc xem, người đã rời thì không hiện |
+| Thông tin xuất hoá đơn khi người mua là cá nhân / hộ kinh doanh (họ tên, mã số thuế hoặc số định danh, địa chỉ, email) | dữ liệu cơ bản (NĐ 356/2025 Điều 3) | Điều 19.1.d và đ (nghĩa vụ hoá đơn, kế toán) | Owner; platform admin | Profile: tới khi Owner sửa. Bản chụp trên lần nạp: như sổ (D10) |
+| Ghi chú đối soát, lý do huỷ | có thể lỡ chứa số tài khoản người chuyển | Điều 19.1.d | Platform admin; lý do huỷ cả Owner, Admin | Như sổ |
+
+Luật để không thu thêm:
+- Không lưu số tài khoản hay tên người chuyển, không nhận ảnh CCCD hay ảnh sao kê. Ảnh CCCD và lịch sử giao dịch tài khoản ngân hàng là dữ liệu nhạy cảm (NĐ 356/2025 Điều 4.1 điểm i, k). Xử lý dữ liệu nhạy cảm làm platform mất quyền miễn đánh giá tác động của doanh nghiệp nhỏ (Luật 91 Điều 38.2, NĐ 356 Điều 41).
+- Ghi chú và lý do huỷ chặn dãy từ 9 chữ số (#103). Quy trình đối soát: platform admin **không dán nội dung sao kê ngân hàng** vào ghi chú, chỉ ghi điều cần (ví dụ "chuyển thiếu 500.000đ").
+- Log và nhật ký không chứa mã số thuế, địa chỉ, email nhận hoá đơn, số tài khoản hay ghi chú (NFR-03).
+- Gỡ thành viên hay xoá tài khoản người dùng không xoá lần nạp: `created_by_member_id` giữ id, danh sách platform không hiện email nữa. Người yêu cầu xoá được trả lời bằng lý do giữ (Luật 91 Điều 14.5); câu trả lời này nằm ở quy trình hỗ trợ, change này không thêm API.
+
+Cơ chế giám sát của Điều 19.2 (quy trình, biện pháp bảo vệ, kiểm tra định kỳ, kênh phản ánh) cần cho cả platform, không riêng change này; ghi vào câu hỏi 0.4.
 
 ## Risks / Trade-offs
 
@@ -249,12 +291,14 @@ Change này không đổi code dọn dữ liệu. Chỉ thêm spec và một tes
 - [Platform admin xác nhận nhầm công ty] → Không có nút "huỷ xác nhận". Sửa bằng điều chỉnh trừ tay có lý do, và cả hai dòng đều nằm trong sổ và nhật ký. Màn 16b nên hiện tên công ty và số tiền trong hộp xác nhận (ghi vào ghi chú cho 16b).
 - [Chưa chốt pháp nhân / điều khoản bán lại (0.4)] → Không chặn code, vì số hoá đơn ghi tay và tài khoản nhận cấu hình bằng biến môi trường. Không bật trên production (biến môi trường để trống → 503) cho tới khi chốt. Issue #17 giữ nhãn bị chặn cho tới lúc đó.
 - [Một số ngân hàng không đọc trường `62/08` của VietQR] → Mã nạp vẫn hiện thành chữ để khách gõ tay. Đối soát tìm mã không phân biệt hoa thường và bỏ qua dấu cách (D2).
+- [Credit nạp trước có thuộc nhóm "dịch vụ công nghệ số, nền tảng số" được lập hoá đơn sau đối soát của Nghị định 254/2026 không] → Nếu thuộc, hoá đơn có thể lập theo kỳ dùng thay vì theo lần nạp. Thiết kế hiện tại đúng với cách lập theo lần nạp; đổi sang theo kỳ chỉ thêm một báo cáo, không đổi bảng lần nạp. Câu hỏi cho kế toán (0.4).
 - [Số tài khoản nằm trong phản hồi API cho Owner] → Đó là thông tin để chuyển khoản, chỉ Owner (quyền `credit.topup`) và Admin xem lần nạp chờ mới thấy. Không có trong log hay nhật ký.
 
 ## Migration Plan
 
 1. Migration chỉ thêm, theo thứ tự:
    - Enum `credit_top_up_status`, `credit_top_up_confirm_source`.
+   - Bảng `company_billing_profiles` cùng RLS và quyền.
    - Bảng `credit_top_ups` cùng RLS, quyền và trigger.
    - Cột `credit_transactions.top_up_id` (NULL được) kèm UNIQUE và khoá ngoại.
    - Hàm `app.platform_top_ups`, `app.platform_top_up_company`.
@@ -266,3 +310,5 @@ Change này không đổi code dọn dữ liệu. Chỉ thêm spec và một tes
 
 - Danh sách BIN → tên ngân hàng ban đầu (D4). Chỉ ảnh hưởng chữ hiển thị; BIN lạ vẫn chạy.
 - Hướng vẽ ảnh QR ở 16b (thư viện hay tự viết). Quyết ở PR propose 16b, không đổi API của change này.
+- Hoá đơn lập theo lần nạp hay theo kỳ dùng (Risks, Nghị định 254/2026). Chờ kế toán.
+- Platform có còn được miễn đánh giá tác động xử lý dữ liệu cá nhân không (0.4). Không đổi thiết kế của change này.

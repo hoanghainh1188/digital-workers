@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Tạo lần nạp
-Owner SHALL tạo được một lần nạp credit cho công ty mình bằng một số tiền nguyên VNĐ, từ 100.000đ đến 100.000.000đ và là bội số của 1.000đ. Lần nạp mới MUST ở trạng thái chờ và kèm mã chuyển khoản, chuỗi VietQR, tên ngân hàng, số tài khoản, tên chủ tài khoản và số tiền. Tạo lần nạp MUST NOT làm đổi số dư credit.
+Owner SHALL tạo được một lần nạp credit cho công ty mình bằng một số tiền nguyên VNĐ, từ 100.000đ đến 100.000.000đ và là bội số của 1.000đ. Lần nạp mới MUST ở trạng thái chờ và kèm mã chuyển khoản, chuỗi VietQR, tên ngân hàng, số tài khoản, tên chủ tài khoản và số tiền. Lần nạp MUST chụp lại thông tin xuất hoá đơn của công ty tại lúc tạo. Tạo lần nạp MUST NOT làm đổi số dư credit.
 
 #### Scenario: Owner tạo lần nạp
 - **WHEN** Owner đã xác minh email tạo lần nạp 2.000.000đ
@@ -16,11 +16,15 @@ Owner SHALL tạo được một lần nạp credit cho công ty mình bằng m�
 - **THEN** chỉ có một lần nạp và lần gửi thứ hai trả lại lần nạp đó
 
 ### Requirement: Điều kiện tạo lần nạp
-Owner chưa xác minh email MUST NOT tạo được lần nạp (0.2 #033). Một công ty MUST có tối đa 3 lần nạp đang chờ cùng lúc. Khi platform chưa cấu hình tài khoản nhận tiền, API MUST từ chối tạo lần nạp và không sinh mã.
+Owner chưa xác minh email MUST NOT tạo được lần nạp (0.2 #033). Công ty chưa khai thông tin xuất hoá đơn MUST NOT tạo được lần nạp. Một công ty MUST có tối đa 3 lần nạp đang chờ cùng lúc. Khi platform chưa cấu hình tài khoản nhận tiền, API MUST từ chối tạo lần nạp và không sinh mã.
 
 #### Scenario: Chưa xác minh email
 - **WHEN** Owner chưa xác minh email tạo lần nạp
 - **THEN** API trả 403 với mã cần xác minh email và không có lần nạp mới
+
+#### Scenario: Chưa khai thông tin xuất hoá đơn
+- **WHEN** công ty chưa có thông tin xuất hoá đơn và Owner tạo lần nạp
+- **THEN** API trả 409 với mã cần khai thông tin xuất hoá đơn và không có lần nạp mới
 
 #### Scenario: Quá số lần nạp đang chờ
 - **WHEN** công ty đã có 3 lần nạp đang chờ và Owner tạo thêm một lần
@@ -86,11 +90,15 @@ Owner SHALL huỷ được lần nạp đang chờ của công ty mình. Lần n
 - **THEN** API trả 409 và lần nạp vẫn đã xác nhận
 
 ### Requirement: Platform admin xem lần nạp
-Platform admin SHALL xem danh sách lần nạp của mọi công ty, lọc theo trạng thái và tìm theo mã chuyển khoản. Mỗi dòng MUST chỉ có tên công ty, email Owner, mã chuyển khoản, số tiền yêu cầu, số tiền thực nhận, trạng thái, thời điểm tạo, xác nhận hoặc huỷ, và số hoá đơn. API MUST NOT trả dữ liệu nghiệp vụ khác của công ty (0.2 #077).
+Platform admin SHALL xem danh sách lần nạp của mọi công ty, lọc theo trạng thái hoặc "đã xác nhận, chưa có số hoá đơn", và tìm theo mã chuyển khoản. Mỗi dòng MUST chỉ có tên công ty, email hiện tại của người tạo, mã chuyển khoản, số tiền yêu cầu, số tiền thực nhận, ngày nhận tiền, trạng thái, thời điểm tạo, xác nhận hoặc huỷ, số hoá đơn, và thông tin xuất hoá đơn đã chụp trên lần nạp. API MUST NOT trả dữ liệu nghiệp vụ khác của công ty (0.2 #077).
 
 #### Scenario: Lọc lần nạp đang chờ
 - **WHEN** platform admin lọc trạng thái chờ
 - **THEN** danh sách chỉ có các lần nạp đang chờ, cũ nhất lên đầu
+
+#### Scenario: Lọc lần nạp chưa có hoá đơn
+- **WHEN** có một lần nạp đã xác nhận chưa có số hoá đơn, một lần đã có số hoá đơn, và platform admin lọc "chưa có số hoá đơn"
+- **THEN** danh sách chỉ có lần nạp chưa có số hoá đơn, kèm ngày nhận tiền và thông tin xuất hoá đơn của nó
 
 #### Scenario: Tìm theo mã trong sao kê ngân hàng
 - **WHEN** platform admin tìm `dw7kq4m2xp`
@@ -101,7 +109,7 @@ Platform admin SHALL xem danh sách lần nạp của mọi công ty, lọc theo
 - **THEN** API trả 404 như các route quản trị platform khác
 
 ### Requirement: Xác nhận lần nạp
-Platform admin SHALL xác nhận một lần nạp đang chờ với số tiền thực nhận (nguyên VNĐ, từ 1đ đến 100.000.000đ) và ghi chú đối soát tuỳ chọn (tối đa 200 ký tự, không có dãy từ 9 chữ số liền nhau). Xác nhận MUST cộng đúng số tiền thực nhận vào số dư bằng một giao dịch credit mới gắn với lần nạp, đặt lại ngưỡng báo sắp hết theo số tiền này (0.2 #071), và cho worker nhận việc lại ngay nếu số dư lên trên 0.
+Platform admin SHALL xác nhận một lần nạp đang chờ với số tiền thực nhận (nguyên VNĐ, từ 1đ đến 100.000.000đ), ngày nhận tiền và ghi chú đối soát tuỳ chọn (tối đa 200 ký tự, không có dãy từ 9 chữ số liền nhau). Xác nhận MUST cộng đúng số tiền thực nhận vào số dư bằng một giao dịch credit mới gắn với lần nạp, đặt lại ngưỡng báo sắp hết theo số tiền này (0.2 #071), và cho worker nhận việc lại ngay nếu số dư lên trên 0.
 
 #### Scenario: Xác nhận đúng số tiền
 - **WHEN** platform admin xác nhận lần nạp 2.000.000đ với số tiền thực nhận 2.000.000đ cho công ty có số dư 0đ
@@ -114,6 +122,17 @@ Platform admin SHALL xác nhận một lần nạp đang chờ với số tiền
 #### Scenario: Ghi chú có số tài khoản
 - **WHEN** ghi chú đối soát có dãy 12 chữ số liền nhau
 - **THEN** API trả 400 và lần nạp vẫn đang chờ
+
+### Requirement: Ngày nhận tiền
+Ngày nhận tiền SHALL là ngày tiền về theo sao kê ngân hàng, tính theo giờ Việt Nam, và là ngày dùng để lập hoá đơn điện tử. Ngày nhận tiền MUST NOT trước ngày tạo lần nạp hay sau hôm nay. Owner và Admin SHALL thấy ngày nhận tiền trong lịch sử lần nạp.
+
+#### Scenario: Ngày nhận tiền không hợp lệ
+- **WHEN** platform admin xác nhận với ngày nhận tiền là ngày mai, hoặc trước ngày tạo lần nạp
+- **THEN** API trả 400 và lần nạp vẫn đang chờ
+
+#### Scenario: Tiền về hôm trước, xác nhận hôm sau
+- **WHEN** tiền về ngày 3/12/2026 và platform admin xác nhận ngày 4/12/2026 với ngày nhận tiền 3/12/2026
+- **THEN** lần nạp ghi ngày nhận tiền 3/12/2026 và thời điểm xác nhận ngày 4/12/2026
 
 ### Requirement: Credit chỉ cộng một lần
 Một lần nạp MUST cộng credit nhiều nhất một lần. Xác nhận lại một lần nạp đã xác nhận MUST trả lại kết quả của lần xác nhận đầu mà không tạo giao dịch mới; xác nhận với số tiền khác số đã ghi MUST trả 409. Hai lần xác nhận chạy cùng lúc MUST chỉ tạo một giao dịch. Lần nạp đã huỷ MUST NOT xác nhận được.
@@ -172,7 +191,7 @@ Platform admin SHALL ghi số hoá đơn điện tử (1–50 ký tự) vào m�
 - **THEN** API trả 409 và lần nạp không có số hoá đơn
 
 ### Requirement: Nhật ký các thao tác nạp tiền
-Xác nhận, huỷ của platform admin và ghi hoặc sửa số hoá đơn SHALL mỗi việc ghi một sự kiện nhật ký cấp platform (người làm, hành động, lần nạp, công ty, thời điểm). Owner tạo hoặc huỷ lần nạp SHALL ghi một `AuditEvent` của công ty. Nhật ký MUST NOT chứa số tài khoản hay ghi chú đối soát.
+Xác nhận, huỷ của platform admin và ghi hoặc sửa số hoá đơn SHALL mỗi việc ghi một sự kiện nhật ký cấp platform (người làm, hành động, lần nạp, công ty, thời điểm). Owner tạo hoặc huỷ lần nạp SHALL ghi một `AuditEvent` của công ty. Nhật ký MUST NOT chứa số tài khoản, ghi chú đối soát hay thông tin xuất hoá đơn.
 
 #### Scenario: Xác nhận được ghi nhật ký
 - **WHEN** platform admin xác nhận một lần nạp
@@ -185,3 +204,40 @@ Xác nhận, huỷ của platform admin và ghi hoặc sửa số hoá đơn SHA
 #### Scenario: Owner tạo lần nạp được ghi nhật ký
 - **WHEN** Owner tạo lần nạp
 - **THEN** công ty có một `AuditEvent` tạo lần nạp với người làm và mã lần nạp, không có số tài khoản nhận
+
+### Requirement: Thông tin xuất hoá đơn
+Owner SHALL khai và sửa được thông tin xuất hoá đơn của công ty mình: loại người mua (tổ chức / hộ kinh doanh, hoặc cá nhân), tên người mua (1–200 ký tự), mã số thuế, địa chỉ (1–300 ký tự) và email nhận hoá đơn. Mã số thuế MUST có dạng 10 chữ số, 10 chữ số kèm `-` và 3 chữ số, hoặc 12 chữ số; người mua là tổ chức / hộ kinh doanh MUST có mã số thuế. Sửa thông tin MUST NOT đổi thông tin đã chụp trên các lần nạp cũ.
+
+#### Scenario: Owner khai thông tin xuất hoá đơn
+- **WHEN** Owner khai người mua là tổ chức "Công ty TNHH Gốm An Phú", mã số thuế `0312345678`, địa chỉ và email nhận hoá đơn
+- **THEN** API trả 200 và lần nạp tạo sau đó chụp đúng các thông tin này
+
+#### Scenario: Tổ chức thiếu mã số thuế
+- **WHEN** Owner khai người mua là tổ chức mà để trống mã số thuế, hoặc mã số thuế `03123`
+- **THEN** API trả 400 và thông tin cũ không đổi
+
+#### Scenario: Sửa sau khi đã nạp
+- **WHEN** công ty có một lần nạp đã chụp địa chỉ cũ và Owner sửa địa chỉ
+- **THEN** lần nạp cũ vẫn giữ địa chỉ cũ, lần nạp mới chụp địa chỉ mới
+
+### Requirement: Quyền với thông tin xuất hoá đơn
+Chỉ Owner SHALL xem và sửa thông tin xuất hoá đơn của công ty mình, vì với người mua là cá nhân hay hộ kinh doanh đây là dữ liệu cá nhân. Admin, Trưởng phòng và Nhân viên MUST nhận 403 kèm `AuditEvent` truy cập bị từ chối.
+
+#### Scenario: Admin xem thông tin xuất hoá đơn
+- **WHEN** Admin gọi API thông tin xuất hoá đơn
+- **THEN** API trả 403 và có `AuditEvent` truy cập bị từ chối
+
+#### Scenario: Thông tin theo công ty
+- **WHEN** Owner công ty A đọc thông tin xuất hoá đơn
+- **THEN** API chỉ trả thông tin của công ty A
+
+### Requirement: Dữ liệu cá nhân trong lần nạp
+Lần nạp SHALL chỉ lưu dữ liệu cá nhân cần cho kế toán và đối soát. Lần nạp MUST NOT lưu số tài khoản hay tên người chuyển, ảnh giấy tờ, hay nội dung sao kê ngân hàng. Lần nạp MUST lưu người tạo bằng id, không chép email; email người tạo MUST được đọc lúc xem. Xoá hoặc gỡ một thành viên MUST NOT xoá lần nạp, giao dịch hay thông tin xuất hoá đơn đã chụp. Log và nhật ký MUST NOT chứa mã số thuế, địa chỉ hay email nhận hoá đơn.
+
+#### Scenario: Người tạo đã rời công ty
+- **WHEN** Owner tạo lần nạp rồi bị gỡ khỏi công ty, và platform admin xem danh sách lần nạp
+- **THEN** lần nạp vẫn còn đủ số tiền, mã và thông tin xuất hoá đơn, và dòng đó không hiện email của người đã rời
+
+#### Scenario: Sửa thông tin xuất hoá đơn được ghi nhật ký
+- **WHEN** Owner sửa mã số thuế trong thông tin xuất hoá đơn
+- **THEN** công ty có một `AuditEvent` sửa thông tin xuất hoá đơn ghi tên trường đã đổi, không có giá trị cũ hay mới
