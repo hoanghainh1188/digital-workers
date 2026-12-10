@@ -59,6 +59,8 @@ export type WorkerDetail = Omit<WorkerCard, 'jobSummary' | 'hasPendingProposal' 
   canEdit: boolean;
   /** The viewer may open the web chat with this worker (change add-webchat-ui). */
   canChat: boolean;
+  /** Owner / Admin / the worker's department manager: tab "Việc đã làm" (change 15b D6). */
+  canSeeTasks: boolean;
   budgetLocked: boolean;
 };
 

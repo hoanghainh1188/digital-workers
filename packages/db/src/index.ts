@@ -67,6 +67,7 @@ export {
   workerSkillTarget,
   workersHoldingSkill,
 } from './skills.ts';
+export * from './task-log.ts';
 export {
   type AttentionKind,
   addTaskCharge,

@@ -26,6 +26,7 @@ import { registerScheduleRoutes } from './routes/schedules.ts';
 import { registerSkillBuilderRoutes, type SkillBuilderRouteDeps } from './routes/skill-builder.ts';
 import { registerSkillRunRoutes } from './routes/skill-runs.ts';
 import { registerSkillRoutes } from './routes/skills.ts';
+import { registerTaskLogRoutes } from './routes/task-log.ts';
 import { registerTenancyRoutes, type TenancyRouteDeps } from './routes/tenancy.ts';
 import { registerWorkerAlertRoutes } from './routes/worker-alerts.ts';
 import { registerWorkerRoutes } from './routes/workers.ts';
@@ -80,6 +81,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerSkillBuilderRoutes(app, deps.platform);
     registerReviewRoutes(app, deps.platform);
     registerWorkerAlertRoutes(app, deps.platform);
+    registerTaskLogRoutes(app, deps.platform);
     registerCreditRoutes(app, deps.platform);
     registerPlatformRoutes(app, deps.platform);
     registerChatRoutes(app, deps.platform);

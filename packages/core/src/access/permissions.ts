@@ -65,6 +65,8 @@ export const PERMISSIONS = {
   'payroll.estimates.edit': ownDept,
   // Turn on one's own morning report; a Manager's covers their department (0.2 #268).
   'morning_report.receive': ownDept,
+  // The worker's task log, tab "Việc đã làm" (change 15b, 0.2 #302).
+  'task.log.view': ownDept,
 } as const satisfies Record<string, Row>;
 
 export type Action = keyof typeof PERMISSIONS;

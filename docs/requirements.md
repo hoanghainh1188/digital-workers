@@ -392,6 +392,7 @@ Hiện không có đề xuất chờ chốt.
 | Xem bảng lương | ✓ (cả công ty) | ✓ (cả công ty) | ✓ (phòng mình) | — |
 | Sửa định mức giờ công (#266) | ✓ | ✓ | ✓ (phòng mình) | — |
 | Nhận báo cáo sáng (#268) | ✓ | ✓ | ✓ (phòng mình) | — |
+| Xem log việc của worker (#302) | ✓ | ✓ | ✓ (phòng mình) | — |
 
 ---
 

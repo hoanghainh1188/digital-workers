@@ -9,6 +9,7 @@ import { reviewsVi } from './reviews.vi.ts';
 import { schedulesVi } from './schedules.vi.ts';
 import { skillBuilderVi } from './skill-builder.vi.ts';
 import { skillsVi } from './skills.vi.ts';
+import { tasksVi } from './tasks.vi.ts';
 import { workersVi } from './workers.vi.ts';
 
 /** Vietnamese UI strings (0.2 #020). Components read these through `t()` only. */
@@ -371,6 +372,7 @@ export const vi = {
   ...approvalsVi,
   ...reviewsVi,
   ...schedulesVi,
+  ...tasksVi,
   ...connectorsVi,
   ...payrollVi,
   ...filesVi,

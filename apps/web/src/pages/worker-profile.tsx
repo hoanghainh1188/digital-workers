@@ -21,6 +21,7 @@ import {
   ProbationPanel,
   TestersDialog,
 } from '@/components/workers/profile-side';
+import { TasksTab } from '@/components/workers/tasks-tab';
 import { WorkerAvatar, WorkerStatusBadge } from '@/components/workers/worker-badges';
 import { t, tf } from '@/i18n/t';
 import type { MessageKey } from '@/i18n/vi';
@@ -47,12 +48,16 @@ const PRIMARY: ReadonlySet<WorkerEvent> = new Set([
 ]);
 
 /** Tabs for later changes ("Sắp có · change N", design D9). */
-const SOON_TABS: ReadonlyArray<readonly [MessageKey, number]> = [
-  ['profile.tab.channels', 6],
-  ['profile.tab.tasks', 5],
-];
+const SOON_TABS: ReadonlyArray<readonly [MessageKey, number]> = [['profile.tab.channels', 6]];
 
-export type ProfileTab = 'profile' | 'skills' | 'rules' | 'schedules' | 'grants' | 'reviews';
+export type ProfileTab =
+  | 'profile'
+  | 'skills'
+  | 'rules'
+  | 'schedules'
+  | 'grants'
+  | 'reviews'
+  | 'tasks';
 const TABS: ReadonlyArray<readonly [ProfileTab, MessageKey]> = [
   ['profile', 'profile.tab.profile'],
   ['skills', 'profile.tab.skills'],
@@ -60,6 +65,7 @@ const TABS: ReadonlyArray<readonly [ProfileTab, MessageKey]> = [
   ['schedules', 'profile.tab.schedules'],
   ['grants', 'profile.tab.data'],
   ['reviews', 'profile.tab.reviews'],
+  ['tasks', 'profile.tab.tasks'],
 ];
 
 type Open = { kind: 'event'; event: DialogEvent } | { kind: 'testers' } | { kind: 'move' } | null;
@@ -68,7 +74,7 @@ type Open = { kind: 'event'; event: DialogEvent } | { kind: 'testers' } | { kind
 export function WorkerProfilePage({
   me,
   id,
-  tab,
+  tab: requestedTab,
 }: {
   me: SignedInMe;
   id: string;
@@ -115,6 +121,9 @@ export function WorkerProfilePage({
           person.role === 'admin'),
     )
     .map((person) => ({ id: person.id, name: person.name }));
+  // Spec task-log: the tab is not rendered for a Member, even from a link with ?tab=tasks.
+  const tab: ProfileTab =
+    requestedTab === 'tasks' && !worker.canSeeTasks ? 'profile' : requestedTab;
   const heroEvents = HERO_EVENTS.filter((event) => worker.availableEvents.includes(event));
 
   return (
@@ -223,7 +232,7 @@ export function WorkerProfilePage({
         aria-label={t('profile.tabs.label')}
         className="my-6 flex gap-1 overflow-x-auto border-b"
       >
-        {TABS.map(([value, label]) => (
+        {TABS.filter(([value]) => value !== 'tasks' || worker.canSeeTasks).map(([value, label]) => (
           <button
             key={value}
             type="button"
@@ -274,6 +283,11 @@ export function WorkerProfilePage({
       {tab === 'reviews' ? (
         <div role="tabpanel" id="panel-reviews" aria-labelledby="tab-reviews">
           <WorkerReviewsTab worker={worker} role={role} />
+        </div>
+      ) : null}
+      {tab === 'tasks' && worker.canSeeTasks ? (
+        <div role="tabpanel" id="panel-tasks" aria-labelledby="tab-tasks">
+          <TasksTab workerId={worker.id} workerName={worker.name} />
         </div>
       ) : null}
       {tab === 'skills' ? (

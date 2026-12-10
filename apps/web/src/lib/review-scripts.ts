@@ -241,8 +241,15 @@ export function reloadsDetail(error: unknown): boolean {
 
 /* ---------- run status (D3: one translator for trials and the task log) ---------- */
 
-/** Vietnamese label of a run's `status` + `errorCode`, shared with the "Việc đã làm" tab. */
-export function runStatusKey(status: SkillRunStatus, errorCode: string | null): MessageKey {
+/**
+ * Vietnamese label of a run's `status` + `errorCode`, shared with the "Việc đã làm" tab.
+ * `hasLog: false` (the task log shows no log) drops "(xem log)" from the tool-error label.
+ */
+export function runStatusKey(
+  status: SkillRunStatus,
+  errorCode: string | null,
+  { hasLog = true }: { readonly hasLog?: boolean } = {},
+): MessageKey {
   switch (status) {
     case 'running':
       return 'reviews.run.status.running';
@@ -250,7 +257,11 @@ export function runStatusKey(status: SkillRunStatus, errorCode: string | null): 
       if (errorCode === 'execution_time_exceeded') {
         return 'reviews.run.status.succeededTimeExceeded';
       }
-      if (errorCode === 'tool_error') return 'reviews.run.status.succeededToolError';
+      if (errorCode === 'tool_error') {
+        return hasLog
+          ? 'reviews.run.status.succeededToolError'
+          : 'reviews.run.status.succeededToolErrorNoLog';
+      }
       return 'reviews.run.status.succeeded';
     case 'timed_out':
       return 'reviews.run.status.timedOut';

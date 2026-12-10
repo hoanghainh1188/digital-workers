@@ -75,8 +75,11 @@ export const ALERT_KIND_TEXTS: Readonly<Record<WorkerAlertKind, string>> = {
   stranger_messages: 'Người lạ nhắn bot',
 };
 
-/** Short names of a Task's stop reason in an alert; an unknown code shows as is. */
-const STOP_REASON_LABELS: Readonly<Record<string, string>> = {
+/**
+ * Short names of a Task's stop reason, shared by the alert card and the task log (0.2 #305);
+ * an unknown code shows as is.
+ */
+export const STOP_REASON_LABELS: Readonly<Record<string, string>> = {
   error: 'lỗi',
   runner_lost: 'mất tiến trình chạy',
   max_steps: 'quá số bước',
@@ -88,7 +91,17 @@ const STOP_REASON_LABELS: Readonly<Record<string, string>> = {
   script_timeout: 'script chạy quá thời gian',
   no_access: 'không có quyền dùng worker',
   worker_unavailable: 'worker không sẵn sàng',
+  worker_suspended: 'worker tạm nghỉ',
+  worker_offboarded: 'worker đã nghỉ việc',
+  approval_rejected: 'bị từ chối duyệt',
+  approval_expired: 'quá hạn duyệt',
 };
+
+/** The stop reason as a sentence on its own (task log): first letter upper case. */
+export function stopReasonText(code: string): string {
+  const label = STOP_REASON_LABELS[code] ?? code;
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
 
 const num = (value: unknown) => (typeof value === 'number' ? value : 0);
 const vnd = (value: unknown) => formatVnd(num(value));
