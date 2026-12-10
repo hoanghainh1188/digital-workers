@@ -248,7 +248,7 @@ export function createChatSocket(deps: ChatSocketDeps): ChatSocketController {
 }
 
 /** A browser WebSocket behind the controller's small interface. */
-function browserSocket(url: string): SocketLike {
+export function browserSocket(url: string): SocketLike {
   const ws = new WebSocket(url);
   const adapter: SocketLike = {
     onopen: null,
@@ -263,7 +263,8 @@ function browserSocket(url: string): SocketLike {
   return adapter;
 }
 
-function socketUrl(): string {
+/** The web chat socket, also used by the skill builder (`builder:<id>`). */
+export function socketUrl(): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}/api/chat/ws`;
 }

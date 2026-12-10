@@ -104,12 +104,9 @@ export function SkillsPage({ me: _me, search }: { me: SignedInMe; search: Skills
         >
           {t('skills.tab.templates')}
         </Link>
-        <span aria-disabled="true" className={cn(tabClass(false), 'cursor-not-allowed')}>
+        <Link to="/skills/builder" className={tabClass(false)}>
           {t('skills.tab.story')}
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-semibold">
-            {t('skills.tab.storySoon')}
-          </span>
-        </span>
+        </Link>
       </nav>
       {tab === 'templates' ? (
         <Templates onUse={(template) => create.mutate({ template })} pending={create.isPending} />

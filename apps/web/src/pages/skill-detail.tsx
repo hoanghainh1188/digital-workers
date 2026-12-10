@@ -134,6 +134,13 @@ export function SkillDetailPage({
               </Link>
             </Button>
           )}
+          {skill.archived ? null : (
+            <Button asChild variant="outline">
+              <Link to="/skills/$id/builder" params={{ id: skill.id }}>
+                {t('skill.editByChat')}
+              </Link>
+            </Button>
+          )}
           {approves && pending && !skill.archived ? (
             <>
               <Button

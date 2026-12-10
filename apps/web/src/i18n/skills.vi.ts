@@ -15,7 +15,6 @@ export const skillsVi = {
   'skills.tab.company': 'Của công ty',
   'skills.tab.templates': 'Mẫu có sẵn',
   'skills.tab.story': 'Kể quy trình bằng tiếng Việt',
-  'skills.tab.storySoon': 'CHANGE 14',
   'skills.tabs.label': 'Nguồn kỹ năng',
   'skills.search': 'Tìm kỹ năng',
   'skills.search.placeholder': 'Tên hoặc mô tả…',
@@ -35,6 +34,7 @@ export const skillsVi = {
   'skills.starterBody':
     '---\nname: ky-nang-moi-{suffix}\ndescription: Mô tả kỹ năng làm gì và khi nào dùng.\n---\n# Kỹ năng mới\n\n## Khi nào dùng\n- …\n\n## Các bước\n1. …\n\n## Không làm\n- Không tự gửi ra ngoài, chỉ soạn nháp cho người giao việc.\n\n## Đầu ra\n- …\n',
 
+  'skill.editByChat': 'Sửa bằng trò chuyện',
   'skill.status.draft': 'Nháp',
   'skill.status.pending': 'Chờ duyệt',
   'skill.status.active': 'Đang dùng',

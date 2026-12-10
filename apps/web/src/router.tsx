@@ -41,6 +41,7 @@ import { PlatformSetup2faPage } from '@/pages/platform-setup-2fa';
 import { ResetPasswordPage } from '@/pages/reset-password';
 import { ReviewsPage } from '@/pages/reviews';
 import { SignupPage } from '@/pages/signup';
+import { SkillBuilderPage } from '@/pages/skill-builder';
 import { SkillDetailPage } from '@/pages/skill-detail';
 import { SkillEditorPage } from '@/pages/skill-editor';
 import { SkillsPage } from '@/pages/skills';
@@ -338,6 +339,25 @@ const skillEditRoute = createRoute({
   },
 });
 
+const skillBuilderRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/skills/builder',
+  beforeLoad: requireCompany,
+  component: () => <InApp render={(me) => <SkillBuilderPage role={me.member.role} />} />,
+});
+
+const skillEditBuilderRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/skills/$id/builder',
+  beforeLoad: requireCompany,
+  component: function SkillEditBuilderRoute() {
+    const { id } = skillEditBuilderRoute.useParams();
+    return (
+      <InApp render={(me) => <SkillBuilderPage key={id} role={me.member.role} skillId={id} />} />
+    );
+  },
+});
+
 /** Filters live in the URL so a filtered list can be shared (spec member-management). */
 const usersSearch = z.object({
   q: z.string().max(100).optional().catch(undefined),
@@ -558,6 +578,8 @@ const routeTree = rootRoute.addChildren([
   skillsRoute,
   skillRoute,
   skillEditRoute,
+  skillBuilderRoute,
+  skillEditBuilderRoute,
   usersRoute,
   creditRoute,
   payrollRoute,
