@@ -142,7 +142,8 @@
     <fieldset>
       <legend>Hộp thoại</legend>
       <label><input type="radio" name="dlg" value="none" checked><span>Không</span></label>
-      <label><input type="radio" name="dlg" value="unbind"><span>Gỡ bot</span></label>
+      <label><input type="radio" name="dlg" value="unbind"><span>Gỡ bot Telegram</span></label>
+      <label><input type="radio" name="dlg" value="unbind-zl"><span>Gỡ bot Zalo</span></label>
       <label><input type="radio" name="dlg" value="unreg"><span>Huỷ đăng ký nhóm</span></label>
       <label><input type="radio" name="dlg" value="unlink"><span>Gỡ tài khoản</span></label>
     </fieldset>
@@ -213,10 +214,10 @@
         </div>
         <div class="callout callout-danger" style="margin-bottom: 1rem" data-show="ws:off" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-          <span><b>An đã nghỉ việc từ 02/12.</b> Bot đã rời mọi nhóm; ai nhắn riêng sẽ nhận "An đã nghỉ việc." Gỡ bot để xoá token và ngừng nhận tin.</span>
+          <span><b>An đã nghỉ việc từ 02/12.</b> Bot đã rời mọi nhóm; ai nhắn riêng sẽ nhận "An đã nghỉ việc."<span data-show="role:owner"> Gỡ bot để xoá token và ngừng nhận tin.</span></span>
         </div>
 
-        <div class="callout callout-info" style="margin-bottom: 1rem" data-show="role:manager" hidden>
+        <div class="callout callout-info" style="margin-bottom: 1rem" data-show="role:manager ws:probation,active" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
           <span>Chỉ Owner / Admin gắn bot và đăng ký nhóm. Muốn giao việc cho An trên app chat, hãy <a href="?view=me&role=manager">ghép tài khoản chat của bạn</a> một lần.</span>
         </div>
@@ -254,16 +255,16 @@
                 </li>
               </ol>
             </div>
-            <div class="empty" data-show="tg:none,bad role:manager" hidden><b>Chưa có bot Telegram</b>Owner / Admin sẽ gắn khi An cần làm việc trên Telegram.</div>
-            <div class="empty" data-show="tg:none,bad ws:off role:owner" hidden><b>Không có bot Telegram</b>An đã nghỉ việc nên không gắn bot mới được.</div>
+            <div class="empty" data-show="tg:none,bad role:manager ws:probation,active" hidden><b>Chưa có bot Telegram</b>Owner / Admin sẽ gắn khi An cần làm việc trên Telegram.</div>
+            <div class="empty" data-show="tg:none,bad ws:off" hidden><b>Không có bot Telegram</b>An đã nghỉ việc nên không gắn bot mới được.</div>
 
             <!-- Connected (active / privacy / error). -->
             <div class="bot" data-show="tg:active,privacy,error">
               <div><b>An – Gốm An Phú</b><div class="handle">@an_gomanphu_bot</div></div>
               <a class="btn btn-outline" href="#" data-show="tg:active,privacy ws:probation,active">Mở bot</a>
               <dl>
-                <dt>Gắn từ</dt><dd>28/11/2026</dd>
-                <dt>Token</dt><dd>Đã cấu hình</dd>
+                <dt data-show="role:owner">Gắn từ</dt><dd data-show="role:owner">28/11/2026</dd>
+                <dt data-show="role:owner">Token</dt><dd data-show="role:owner">Đã cấu hình</dd>
                 <dt data-show="role:owner">Nhóm</dt><dd data-show="role:owner">2 nhóm đã đăng ký · 1 nhóm chờ</dd>
               </dl>
             </div>
@@ -310,15 +311,15 @@
                 </li>
               </ol>
             </div>
-            <div class="empty" data-show="zl:none role:manager" hidden><b>Chưa có bot Zalo</b>Owner / Admin sẽ gắn khi An cần làm việc trên Zalo.</div>
-            <div class="empty" data-show="zl:none ws:off role:owner" hidden><b>Không có bot Zalo</b></div>
+            <div class="empty" data-show="zl:none role:manager ws:probation,active" hidden><b>Chưa có bot Zalo</b>Owner / Admin sẽ gắn khi An cần làm việc trên Zalo.</div>
+            <div class="empty" data-show="zl:none ws:off" hidden><b>Không có bot Zalo</b>An đã nghỉ việc nên không gắn bot mới được.</div>
 
             <div class="bot" data-show="zl:active,unverified" hidden>
               <div><b>An – Gốm An Phú</b><div class="handle">Bot Zalo · id 4417…</div></div>
               <span></span>
               <dl>
-                <dt>Gắn từ</dt><dd>01/12/2026</dd>
-                <dt>Token</dt><dd>Đã cấu hình</dd>
+                <dt data-show="role:owner">Gắn từ</dt><dd data-show="role:owner">01/12/2026</dd>
+                <dt data-show="role:owner">Token</dt><dd data-show="role:owner">Đã cấu hình</dd>
               </dl>
             </div>
             <div class="callout callout-warning" data-show="zl:unverified ws:probation,active" hidden>
@@ -402,7 +403,7 @@
                   </span>
                   <span class="error-text" id="code-err" data-show="link:invalid" hidden>Mã không đúng hoặc đã hết hạn. Nhắn bot lại để lấy mã mới.</span>
                   <span class="error-text" data-show="link:taken" hidden>Tài khoản chat này đã ghép với người khác trong công ty. Nhờ Owner / Admin gỡ ở trang Người dùng nếu đó là tài khoản của bạn.</span>
-                  <span class="error-text" data-show="link:limit" hidden>Bạn nhập sai quá nhiều lần. Thử lại sau 1 giờ.</span>
+                  <span class="error-text" data-show="link:limit" hidden>Bạn nhập sai quá nhiều lần. Thử lại sau ít phút (tối đa 1 giờ).</span>
                 </span>
               </li>
             </ol>
@@ -507,8 +508,29 @@
       <div class="dialog-body">
         <ul class="steps" style="list-style: none">
           <li><span>Token bị xoá khỏi hệ thống, Telegram không gửi tin tới nữa.</span></li>
-          <li><span>Bot rời 2 nhóm đã đăng ký. Gắn lại sau thì phải đăng ký nhóm lại.</span></li>
+          <li><span>Bot rời mọi nhóm (2 đã đăng ký, 1 đang chờ). Gắn lại sau thì phải thêm bot vào nhóm và đăng ký lại.</span></li>
           <li><span>Tài khoản Telegram mọi người đã ghép vẫn giữ (dùng chung cho mọi bot).</span></li>
+        </ul>
+      </div>
+      <footer class="dialog-foot">
+        <button class="btn btn-ghost" type="button">Huỷ</button>
+        <button class="btn btn-danger" type="button">Gỡ bot</button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Dialog: remove Zalo bot (no groups; Zalo links are per bot and survive reconnecting the same bot) -->
+  <div class="scrim" data-show="dlg:unbind-zl view:tab role:owner" hidden>
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="uz-title" aria-describedby="uz-desc">
+      <header class="dialog-head">
+        <h2 id="uz-title">Gỡ bot Zalo của An?</h2>
+        <p id="uz-desc">Bot Zalo "An – Gốm An Phú" sẽ ngừng nhận tin ngay.</p>
+      </header>
+      <div class="dialog-body">
+        <ul class="steps" style="list-style: none">
+          <li><span>Token bị xoá khỏi hệ thống, Zalo không gửi tin tới nữa.</span></li>
+          <li><span>Tài khoản Zalo mọi người đã ghép với bot này vẫn giữ. Gắn lại <b>đúng bot này</b> thì dùng tiếp, không phải ghép lại.</span></li>
+          <li><span>Gắn một bot Zalo khác thì mọi người phải ghép lại với bot mới.</span></li>
         </ul>
       </div>
       <footer class="dialog-foot">
@@ -533,11 +555,23 @@
   </div>
 
   <!-- Dialog: unlink my account -->
-  <div class="scrim" data-show="dlg:unlink view:me,member" hidden>
+  <div class="scrim" data-show="dlg:unlink view:me" hidden>
     <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ul-title" aria-describedby="ul-desc">
       <header class="dialog-head">
         <h2 id="ul-title">Gỡ tài khoản Telegram @ducgomanphu?</h2>
         <p id="ul-desc">Tin từ tài khoản này sẽ không còn được tính là của bạn. Nhắn bot lại để lấy mã và ghép lại khi cần.</p>
+      </header>
+      <footer class="dialog-foot">
+        <button class="btn btn-ghost" type="button">Huỷ</button>
+        <button class="btn btn-danger" type="button">Gỡ</button>
+      </footer>
+    </section>
+  </div>
+  <div class="scrim" data-show="dlg:unlink view:member role:owner" hidden>
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ulm-title" aria-describedby="ulm-desc">
+      <header class="dialog-head">
+        <h2 id="ulm-title">Gỡ tài khoản Telegram @viethv của Hoàng Văn Việt?</h2>
+        <p id="ulm-desc">Tin từ tài khoản này sẽ không còn được tính là của Hoàng Văn Việt. Việt nhắn bot lại để lấy mã và ghép lại khi cần.</p>
       </header>
       <footer class="dialog-foot">
         <button class="btn btn-ghost" type="button">Huỷ</button>
