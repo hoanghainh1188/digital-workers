@@ -48,6 +48,9 @@ import {
   type CoalesceWindow,
   createLogger,
   DEFAULT_TASK_LIMITS,
+  deriveLinkKey,
+  formatLinkCode,
+  linkCodeFor,
   loadConfigOrExit,
   onShutdown,
 } from '@dw/core';
@@ -313,6 +316,9 @@ const skillBuilderQueue: SkillBuilderQueue = {
 // valid bots through POST /__e2e/bots, so no test reaches the real services.
 const fakeTelegram = await startFakeTelegram();
 const fakeZalo = await startFakeZalo();
+const channelQueue = createRecordingChannelQueue();
+const linkKey = deriveLinkKey(config.ENCRYPTION_KEY);
+let nextTelegramUpdate = 1;
 
 const platform = createPlatform({
   config,
@@ -330,7 +336,7 @@ const platform = createPlatform({
   invitationLimit: { max: 1_000, windowMs: 60_000 },
   chatQueue,
   chatWindow: WINDOW,
-  channelQueue: createRecordingChannelQueue(),
+  channelQueue,
   skillBuilderQueue,
   skillScriptQueue,
   workerModel: WORKER_MODEL,
@@ -652,6 +658,54 @@ app.post('/__e2e/telegram-group-pending', async (request, reply) => {
   } finally {
     client.release();
   }
+});
+
+/**
+ * A stranger messages the Telegram bot of `token`; returns the link code the bot shows
+ * (change 6b task 5.1), read from the recorded `link_instructions` job like the runner would.
+ */
+app.post('/__e2e/link-code', async (request, reply) => {
+  const body = (request.body ?? {}) as {
+    token?: string;
+    telegramId?: number;
+    firstName?: string;
+    username?: string;
+  };
+  const hook = fakeTelegram
+    .callsOf('setWebhook')
+    .filter((call) => call.token === body.token)
+    .at(-1);
+  if (!hook || !body.telegramId) {
+    return reply.status(400).send({ error: 'a connected token and telegramId are required' });
+  }
+  channelQueue.jobs.length = 0;
+  nextTelegramUpdate += 1;
+  const from = {
+    id: body.telegramId,
+    is_bot: false,
+    first_name: body.firstName ?? 'Lan',
+    ...(body.username ? { username: body.username } : {}),
+  };
+  const res = await app.inject({
+    method: 'POST',
+    url: new URL(String(hook.payload.url)).pathname,
+    headers: { 'x-telegram-bot-api-secret-token': String(hook.payload.secret_token) },
+    payload: {
+      update_id: nextTelegramUpdate,
+      message: {
+        message_id: nextTelegramUpdate,
+        from,
+        chat: { id: body.telegramId, type: 'private' },
+        date: Math.floor(Date.now() / 1000),
+        text: 'xin chào',
+      },
+    },
+  });
+  const job = channelQueue.jobs.find((j) => j.kind === 'link_instructions');
+  if (job?.kind !== 'link_instructions' || !job.codeId) {
+    return reply.status(409).send({ error: `no code made (webhook ${res.statusCode})` });
+  }
+  return { code: formatLinkCode(linkCodeFor(linkKey, job.codeId)) };
 });
 
 /** The runner's minute tick at a test-chosen time (task 7.1). */

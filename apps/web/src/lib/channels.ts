@@ -180,3 +180,73 @@ export function channelErrorKey(code: string, kind?: ChannelKind): MessageKey {
   }
   return CHANNEL_ERROR_KEYS[code] ?? 'channels.error.generic';
 }
+
+/* ---------- linked chat accounts (design D5, D6) ---------- */
+
+export interface LinkPreview {
+  readonly kind: ChannelKind;
+  readonly displayName: string;
+  readonly username: string | null;
+  readonly expiresAt: string;
+  /** Zalo links are per bot: whose bot sent the code. */
+  readonly workerName?: string;
+}
+
+export interface LinkedAccount {
+  readonly id: string;
+  readonly kind: ChannelKind;
+  readonly displayName: string;
+  readonly username: string | null;
+  readonly linkedAt: string;
+  /** Zalo: the worker using the bot now, or null when the bot is not connected. */
+  readonly workerName?: string | null;
+}
+
+export const LINK_CODE_LENGTH = 8;
+
+/** What the person types or pastes → upper case, no spaces or hyphens, at most 8 characters. */
+export function normalizeCodeInput(input: string): string {
+  return input.toUpperCase().replace(/[\s-]/g, '').slice(0, LINK_CODE_LENGTH);
+}
+
+export const linkKeys = {
+  mine: ['channel-links', 'me'] as const,
+  member: (memberId: string) => ['channel-links', 'member', memberId] as const,
+};
+
+export const myLinksQuery = queryOptions({
+  queryKey: linkKeys.mine,
+  queryFn: async () => (await api<{ links: LinkedAccount[] }>('/api/me/channel-links')).links,
+});
+
+export const memberLinksQuery = (memberId: string) =>
+  queryOptions({
+    queryKey: linkKeys.member(memberId),
+    queryFn: async () =>
+      (
+        await api<{ links: LinkedAccount[] }>(
+          `/api/members/${encodeURIComponent(memberId)}/channel-links`,
+        )
+      ).links,
+  });
+
+export const previewLink = (code: string) =>
+  api<LinkPreview>('/api/me/channel-links/preview', { method: 'POST', body: { code } });
+
+export const linkAccount = (code: string) =>
+  api<LinkedAccount>('/api/me/channel-links', { method: 'POST', body: { code } });
+
+export const unlinkMine = (linkId: string) =>
+  api<null>(`/api/me/channel-links/${encodeURIComponent(linkId)}`, { method: 'DELETE' });
+
+export const unlinkMember = (memberId: string, linkId: string) =>
+  api<null>(
+    `/api/members/${encodeURIComponent(memberId)}/channel-links/${encodeURIComponent(linkId)}`,
+    { method: 'DELETE' },
+  );
+
+/** "@lan_nguyen" on Telegram; Zalo has no public username, so its name alone. */
+export function accountHandle(account: Pick<LinkedAccount, 'kind' | 'username'>): string | null {
+  if (!account.username) return null;
+  return account.kind === 'telegram' ? `@${account.username}` : account.username;
+}

@@ -73,11 +73,17 @@ async function ownerCompany(page: Page, companyName: string): Promise<string> {
   return id;
 }
 
-async function join(owner: Page, browser: Browser, departmentId: string, name: string) {
+async function join(
+  owner: Page,
+  browser: Browser,
+  departmentId: string,
+  name: string,
+  role: 'member' | 'manager' = 'member',
+) {
   const email = uniqueEmail('member');
   await apiCall(owner, 'POST', '/api/invitations', {
     emails: [email],
-    role: 'member',
+    role,
     departmentId,
   });
   const invite = await linkTo(owner, email, /\/invite#token=/);
@@ -234,8 +240,10 @@ test('tab Kênh chat: connect Telegram, groups, Zalo; read-only Member; company 
   const panel = member.page.getByRole('tabpanel');
   await expect(panel.getByText(`@${username}`)).toBeVisible();
   await expect(panel.getByText(vi['channels.note.viewer.link'])).toBeVisible();
-  // No link until /chat-accounts exists (half 2, task 4.1).
-  await expect(panel.getByRole('link', { name: vi['channels.note.viewer.link'] })).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: vi['channels.note.viewer.link'] })).toHaveAttribute(
+    'href',
+    '/chat-accounts',
+  );
   await expect(panel.getByRole('button')).toHaveCount(0);
   await expect(panel.getByText(vi['channels.bot.token'])).toHaveCount(0);
   await expect(panel.getByText(vi['channels.groups.title'])).toHaveCount(0);
@@ -254,5 +262,132 @@ test('tab Kênh chat: connect Telegram, groups, Zalo; read-only Member; company 
   });
   expect(brief.status()).toBe(404);
   expect(await brief.text()).not.toContain(username);
+  await other.close();
+});
+
+/** Connects a Telegram bot for `workerId` through the API; returns its token and username. */
+async function telegramBot(owner: Page, workerId: string) {
+  const token = telegramToken();
+  const username = `AnLink${Date.now() % 100_000}Bot`;
+  await e2e(owner, '/__e2e/bots', { kind: 'telegram', token, username, name: 'An' });
+  await apiCall(owner, 'POST', `/api/workers/${workerId}/channels/telegram`, { token });
+  return { token, username };
+}
+
+/** What a stranger gets from the bot after "xin chào", e.g. "K7Q2-MZ4X". */
+async function codeFrom(page: Page, token: string, telegramId: number, username: string) {
+  const res = await page.request.post(`${API}/__e2e/link-code`, {
+    data: { token, telegramId, firstName: 'Thu Hà', username },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  return ((await res.json()) as { code: string }).code;
+}
+
+test('Tài khoản chat: link with a pasted code, not me, wrong code, remove; Admin removes for another; Manager and company B', async ({
+  page,
+  browser,
+}) => {
+  const departmentId = await ownerCompany(page, 'Gốm An Phú');
+  const workerId = await probationWorker(page, departmentId);
+  const bot = await telegramBot(page, workerId);
+  const member = await join(page, browser, departmentId, 'Lê Thu Hà');
+  const m = member.page;
+  const telegramId = 700_000_000 + Math.floor(Math.random() * 1_000_000);
+  const handle = `thuha${telegramId % 10_000}`;
+
+  // Sidebar "Của tôi" → Tài khoản chat, empty list.
+  await m.getByRole('link', { name: vi['shell.nav.chatAccounts'] }).click();
+  await expect(m).toHaveURL('/chat-accounts');
+  await expect(m.getByText(vi['links.empty.title'])).toBeVisible();
+  const codeField = m.getByLabel(vi['links.code']);
+  const next = m.getByRole('button', { name: vi['links.continue'] });
+
+  // A wrong code → the sentence, never the API code.
+  await codeField.fill('abcd efgh');
+  await expect(codeField).toHaveValue('ABCDEFGH');
+  await next.click();
+  await expect(m.getByText(vi['channels.error.CODE_INVALID'])).toBeVisible();
+  await expect(m.getByText('CODE_INVALID')).toHaveCount(0);
+
+  // "Không phải tôi" links nothing and empties the field.
+  const first = await codeFrom(m, bot.token, telegramId, handle);
+  await codeField.fill(` ${first.toLowerCase().replace('-', ' ')} `);
+  await next.click();
+  await expect(m.getByText(`Telegram · @${handle}`)).toBeVisible();
+  await m.getByRole('button', { name: vi['links.notMe'] }).click();
+  await expect(codeField).toHaveValue('');
+  await expect(m.getByText(vi['links.empty.title'])).toBeVisible();
+
+  // The same code again (still valid), lower case with spaces → preview → link.
+  await codeField.fill(` ${first.toLowerCase().replace('-', ' ')} `);
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(m.getByText('Thu Hà', { exact: true })).toBeVisible();
+  await shoot(m, 'link-preview');
+  await m.getByRole('button', { name: vi['links.link'] }).click();
+  const linked = m.getByRole('region', { name: vi['links.list.title'] });
+  await expect(linked.getByText(`@${handle}`)).toBeVisible();
+  await shoot(m, 'link-list');
+
+  // Remove my own link through the confirm.
+  await linked.getByRole('button', { name: new RegExp(`^${vi['links.remove']} Telegram`) }).click();
+  const confirm = m.getByRole('alertdialog');
+  await expect(confirm).toContainText(vi['links.remove.desc']);
+  await confirm.getByRole('button', { name: vi['links.remove'], exact: true }).click();
+  await expect(m.getByText(vi['links.empty.title'])).toBeVisible();
+
+  // Link again, then the Owner removes it from the Người dùng page.
+  const second = await codeFrom(m, bot.token, telegramId, handle);
+  await codeField.fill(second);
+  await next.click();
+  await m.getByRole('button', { name: vi['links.link'] }).click();
+  await expect(linked.getByText(`@${handle}`)).toBeVisible();
+  await shoot(m, 'link-enter');
+
+  await page.goto('/users');
+  await page.getByRole('button', { name: `${vi['users.actionsFor']} Lê Thu Hà` }).click();
+  await page.getByRole('menuitem', { name: vi['links.member.action'] }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(fill(vi['links.member.title'], { name: 'Lê Thu Hà' }));
+  await dialog.getByRole('button', { name: new RegExp(`^${vi['links.remove']} Telegram`) }).click();
+  const confirmOther = page.getByRole('alertdialog');
+  await expect(confirmOther).toContainText(
+    fill(vi['links.member.remove.title'], {
+      app: 'Telegram',
+      account: `@${handle}`,
+      name: 'Lê Thu Hà',
+    }),
+  );
+  await confirmOther.getByRole('button', { name: vi['links.remove'], exact: true }).click();
+  await expect(page.getByText(fill(vi['links.member.empty'], { name: 'Lê Thu Hà' }))).toBeVisible();
+  await m.reload();
+  await expect(m.getByText(vi['links.empty.title'])).toBeVisible();
+  const { member: memberRow } = await apiCall<{ member: { id: string } }>(m, 'GET', '/api/me');
+  await member.close();
+
+  // A Trưởng phòng has no "Tài khoản chat" item on member rows.
+  const manager = await join(page, browser, departmentId, 'Phạm Quốc Bảo', 'manager');
+  await manager.page.goto('/users');
+  await expect(manager.page.getByRole('row', { name: /Lê Thu Hà/ })).toBeVisible();
+  const menus = manager.page.getByRole('button', {
+    name: new RegExp(`^${vi['users.actionsFor']}`),
+  });
+  for (const button of await menus.all()) {
+    await button.click();
+    await expect(
+      manager.page.getByRole('menuitem', { name: vi['links.member.action'] }),
+    ).toHaveCount(0);
+    await manager.page.keyboard.press('Escape');
+  }
+  await manager.close();
+
+  // Company B's Owner cannot read company A's member links.
+  const other = await browser.newContext();
+  const b = await other.newPage();
+  await ownerCompany(b, 'Công ty Bình Minh');
+  const res = await b.request.get(`/api/members/${memberRow.id}/channel-links`, {
+    headers: { origin: ORIGIN },
+  });
+  expect(res.status()).toBe(404);
   await other.close();
 });

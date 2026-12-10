@@ -4,9 +4,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { t } from '@/i18n/t';
 import { type BotView, channelErrorKey, type GroupView } from '@/lib/channels';
+import { formatShortDate } from '@/lib/workers';
 import { BotDetails, BotWarnings, removeLines, StateBadge } from './bot-card.tsx';
 import { BriefCard, LifecycleNote, managesChannels } from './channels-tab.tsx';
 import { splitGroups } from './groups-list.tsx';
+import { previewLine } from './link-box.tsx';
+import { accountLine } from './linked-accounts.tsx';
 
 function render(node: ReactElement): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -130,5 +133,39 @@ describe('lifecycle (2.7)', () => {
   it('an offboarded worker without a bot cannot get one', () => {
     const html = render(<BriefCard kind="zalo" brief={null} workerName="An" offboarded />);
     expect(html).toContain('không gắn bot mới được');
+  });
+});
+
+describe('chat accounts (4.2, 4.3)', () => {
+  const preview = {
+    kind: 'zalo' as const,
+    displayName: 'Đức Trần',
+    username: null,
+    expiresAt: '2026-12-10T03:42:00.000Z',
+    workerName: 'An',
+  };
+
+  it('a Zalo preview names the worker whose bot sent the code', () => {
+    expect(previewLine(preview)).toBe('Zalo · bot của An');
+    expect(
+      previewLine({ ...preview, kind: 'telegram', username: 'duc', workerName: undefined }),
+    ).toBe('Telegram · @duc');
+  });
+
+  it('a linked account says which bots it works with', () => {
+    const base = {
+      id: 'l1',
+      displayName: 'Đức Trần',
+      linkedAt: '2026-11-28T03:00:00.000Z',
+    };
+    expect(accountLine({ ...base, kind: 'telegram', username: 'duc' })).toBe(
+      `Telegram · @duc · dùng cho mọi bot · ghép ${formatShortDate(base.linkedAt)}`,
+    );
+    expect(accountLine({ ...base, kind: 'zalo', username: null, workerName: 'An' })).toContain(
+      'bot của An',
+    );
+    expect(accountLine({ ...base, kind: 'zalo', username: null, workerName: null })).toContain(
+      'bot đã gỡ',
+    );
   });
 });

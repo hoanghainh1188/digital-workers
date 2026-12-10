@@ -25,6 +25,7 @@ import { safeReturnPath } from '@/lib/return-to';
 import { REVIEW_TABS } from '@/lib/reviews';
 import { ApprovalsPage } from '@/pages/approvals';
 import { ChatPage } from '@/pages/chat';
+import { ChatAccountsPage } from '@/pages/chat-accounts';
 import { ConnectorsPage } from '@/pages/connectors';
 import { CreditPage } from '@/pages/credit';
 import { DepartmentsPage } from '@/pages/departments';
@@ -440,6 +441,14 @@ const creditRoute = createRoute({
   },
 });
 
+/** Tài khoản chat: every role links its own Telegram / Zalo account (change 6b D5). */
+const chatAccountsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/chat-accounts',
+  beforeLoad: requireCompany,
+  component: () => <InApp render={(me) => <ChatAccountsPage me={me} />} />,
+});
+
 /**
  * Connector page (change add-connector-google-sheets D11). Owner / Admin only; anyone else who
  * opens the link sees a "no permission" page (task 7.2), not a redirect.
@@ -584,6 +593,7 @@ const routeTree = rootRoute.addChildren([
   creditRoute,
   payrollRoute,
   connectorsRoute,
+  chatAccountsRoute,
   runFileRoute,
   twoFactorRoute,
   platformSetupRoute,

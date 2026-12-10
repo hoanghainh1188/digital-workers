@@ -111,6 +111,48 @@ export const channelsVi = {
     'Bot sẽ rời nhóm ngay. Muốn dùng lại, phải thêm bot vào nhóm trên Telegram rồi đăng ký lại ở đây.',
   'channels.unregister.confirm': 'Huỷ đăng ký',
 
+  /* Tài khoản chat (design D5, D6) */
+  'shell.nav.mine': 'Của tôi',
+  'shell.nav.chatAccounts': 'Tài khoản chat',
+  'links.eyebrow': 'Của tôi',
+  'links.title': 'Tài khoản chat',
+  'links.lead':
+    'Ghép tài khoản Telegram / Zalo của bạn một lần để giao việc cho nhân viên số trên app chat. Worker chỉ làm việc bạn được phép giao.',
+  'links.new.title': 'Ghép tài khoản mới',
+  'links.step1': 'Trên điện thoại, nhắn riêng một câu bất kỳ cho bot của một nhân viên số.',
+  'links.step1.hint':
+    'Telegram: ghép một lần dùng cho mọi bot của công ty. Zalo: ghép riêng với từng bot.',
+  'links.step2': 'Bot trả lại mã 8 ký tự, dùng được trong 10 phút.',
+  'links.code': 'Nhập mã',
+  'links.continue': 'Tiếp tục',
+  'links.preview.question':
+    'Đây có đúng là tài khoản {app} của bạn không? Sau khi ghép, ai dùng tài khoản này giao việc sẽ được tính là {name}.',
+  'links.preview.zaloBot': 'bot của {worker}',
+  'links.preview.expires': 'Mã hết hạn lúc {time}. Ghép xong, bot sẽ nhắn xác nhận về {app}.',
+  'links.notMe': 'Không phải tôi',
+  'links.link': 'Ghép tài khoản',
+  'links.linked': 'Đã ghép {app} · {name}.',
+  'links.list.title': 'Đã ghép',
+  'links.list.allBots': 'dùng cho mọi bot',
+  'links.list.botOf': 'bot của {worker}',
+  'links.list.botGone': 'bot đã gỡ',
+  'links.list.linkedAt': 'ghép {date}',
+  'links.empty.title': 'Chưa ghép tài khoản nào',
+  'links.empty.body': 'Bạn vẫn giao việc được qua web chat.',
+  'links.remove': 'Gỡ',
+  'links.remove.title': 'Gỡ tài khoản {app} {account}?',
+  'links.remove.desc':
+    'Tin từ tài khoản này sẽ không còn được tính là của bạn. Nhắn bot lại để lấy mã và ghép lại khi cần.',
+  'links.member.action': 'Tài khoản chat',
+  'links.member.title': 'Tài khoản chat của {name}',
+  'links.member.hint':
+    'Gỡ khi người này đổi số điện thoại, mất máy, hoặc nghỉ làm. Họ ghép lại được bằng mã mới.',
+  'links.member.empty': '{name} chưa ghép tài khoản chat nào.',
+  'links.member.remove.title': 'Gỡ tài khoản {app} {account} của {name}?',
+  'links.member.remove.desc':
+    'Tin từ tài khoản này sẽ không còn được tính là của {name}. {name} nhắn bot lại để lấy mã và ghép lại khi cần.',
+  'links.close': 'Đóng',
+
   /* errors (design D4) */
   'channels.error.TOKEN_INVALID':
     'Telegram không nhận token này. Sao chép lại nguyên dòng token từ BotFather.',
