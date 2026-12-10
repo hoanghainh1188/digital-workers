@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n/t.ts';
 import {
+  accountHandle,
   botState,
   CHANNEL_ERROR_KEYS,
   channelErrorKey,
   countGroups,
   type GroupView,
   leftReasonKey,
+  normalizeCodeInput,
 } from './channels.ts';
 
 const bot = { status: 'active' as const, privacyWarning: false };
@@ -101,5 +103,21 @@ describe('channel error messages (design D4)', () => {
     expect(t(channelErrorKey('TOO_MANY_ATTEMPTS'))).toBe(
       'Bạn nhập sai quá nhiều lần. Thử lại sau ít phút (tối đa 1 giờ).',
     );
+  });
+});
+
+describe('link code input (task 4.2)', () => {
+  it('upper-cases and drops spaces and hyphens', () => {
+    expect(normalizeCodeInput(' k7q2 mz4x ')).toBe('K7Q2MZ4X');
+    expect(normalizeCodeInput('k7q2-mz4x')).toBe('K7Q2MZ4X');
+  });
+
+  it('keeps at most 8 characters', () => {
+    expect(normalizeCodeInput('K7Q2MZ4XYZ')).toBe('K7Q2MZ4X');
+  });
+
+  it('Telegram usernames get an @, Zalo ones do not', () => {
+    expect(accountHandle({ kind: 'telegram', username: 'lan' })).toBe('@lan');
+    expect(accountHandle({ kind: 'zalo', username: null })).toBeNull();
   });
 });

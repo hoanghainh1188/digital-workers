@@ -8,6 +8,7 @@ import {
   CircleDollarSign,
   House,
   Inbox,
+  Link2,
   LogOut,
   MessageSquare,
   Plug,
@@ -163,6 +164,16 @@ export function AppShell({
               <span className="max-[560px]:sr-only">{t('shell.nav.connectors')}</span>
             </Link>
           )}
+          {/* Của tôi: every role links its own chat accounts (change add-channel-telegram-ui D5). */}
+          <h2 className={navGroupClass}>{t('shell.nav.mine')}</h2>
+          <Link
+            to="/chat-accounts"
+            className={navLinkClass}
+            activeProps={{ className: navActiveClass }}
+          >
+            <Link2 aria-hidden="true" className="size-4.25 shrink-0" />
+            <span className="max-[560px]:sr-only">{t('shell.nav.chatAccounts')}</span>
+          </Link>
         </nav>
         <div className="ml-auto flex items-center gap-2.5 text-sm min-[901px]:mt-auto min-[901px]:ml-0 min-[901px]:p-2">
           <span className="hidden size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-xs font-semibold text-primary-ink min-[901px]:grid">

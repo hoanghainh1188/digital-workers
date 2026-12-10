@@ -2,6 +2,7 @@ import type { Role } from '@dw/core/permissions';
 import { can } from '@dw/core/permissions';
 import type { WorkerStatus } from '@dw/core/workers';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { StatusBadge } from '@/components/ui/badge';
 import { Callout } from '@/components/ui/callout';
 import { t, tf } from '@/i18n/t';
@@ -37,12 +38,6 @@ export interface TabWorker {
 }
 
 const KINDS: readonly ChannelKind[] = ['telegram', 'zalo'];
-
-/**
- * The page "Tài khoản chat" comes in half 2 (task 4.1); until then the sentence names it
- * without a link that would lead nowhere (review of PR #131).
- */
-const CHAT_ACCOUNTS_ROUTE: string | null = null;
 
 /** Owner / Admin connect bots; `channel.connect` is the code name of 0.2 #147. */
 export function managesChannels(role: Role): boolean {
@@ -127,13 +122,9 @@ function ReadOnlyView({ worker }: { worker: TabWorker }) {
       {offboarded ? null : (
         <Callout tone="info">
           {tf('channels.note.viewer', { worker: worker.name })}{' '}
-          {CHAT_ACCOUNTS_ROUTE ? (
-            <a href={CHAT_ACCOUNTS_ROUTE} className="font-medium underline">
-              {t('channels.note.viewer.link')}
-            </a>
-          ) : (
-            t('channels.note.viewer.link')
-          )}{' '}
+          <Link to="/chat-accounts" className="font-medium underline">
+            {t('channels.note.viewer.link')}
+          </Link>{' '}
           {t('channels.note.viewer.end')}
         </Callout>
       )}

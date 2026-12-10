@@ -6,6 +6,7 @@ import { Search, UserPlus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { SignedInMe } from '@/components/app/app-shell';
 import { PageHeader } from '@/components/app/page-header';
+import { MemberLinksDialog } from '@/components/channels/member-links-dialog';
 import { Avatar } from '@/components/ui/avatar';
 import { RoleBadge, StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -43,6 +44,7 @@ type Open =
   | { kind: 'invite' }
   | { kind: 'role' | 'move' | 'lock'; member: MemberRow }
   | { kind: 'lastOwner' }
+  | { kind: 'links'; member: MemberRow }
   | null;
 
 const cell = 'px-4 py-3 align-middle';
@@ -113,7 +115,20 @@ export function UsersPage({ me, search }: { me: SignedInMe; search: UsersSearch 
     setNotice([tf('invites.sent', { n: result.invited.length }), ...skipped].join(' · '));
   }
 
+  /** "Tài khoản chat" of a member: Owner / Admin only (org.manage, change 6b D6). */
   function memberMenu(row: MemberRow): MenuItem[] {
+    const links: MenuItem[] = manages
+      ? [
+          {
+            label: t('links.member.action'),
+            onSelect: () => setOpen({ kind: 'links', member: row }),
+          },
+        ]
+      : [];
+    return [...manageMenu(row), ...links];
+  }
+
+  function manageMenu(row: MemberRow): MenuItem[] {
     if (!canManageMember(me.member.role, row.role) || row.status === 'locked') return [];
     const isSelf = row.id === me.member.id;
     // The only active Owner cannot change their own role (0.2 #039): explain instead.
@@ -339,6 +354,9 @@ export function UsersPage({ me, search }: { me: SignedInMe; search: UsersSearch 
         <LockDialog member={open.member} onClose={() => setOpen(null)} />
       ) : null}
       {open?.kind === 'lastOwner' ? <LastOwnerDialog onClose={() => setOpen(null)} /> : null}
+      {open?.kind === 'links' ? (
+        <MemberLinksDialog member={open.member} onClose={() => setOpen(null)} />
+      ) : null}
     </>
   );
 }

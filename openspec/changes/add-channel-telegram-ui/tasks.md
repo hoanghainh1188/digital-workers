@@ -44,24 +44,24 @@ Phần web của change 6 và 12. Không đổi schema, không thêm thư viện
 
 ## 4. Nửa 2: Tài khoản chat
 
-- [ ] 4.1 Route `/chat-accounts`, nhóm thanh bên "Của tôi" với mục Tài khoản chat cho mọi vai trò (D5); bật link "ghép tài khoản chat của bạn" ở tab Kênh chat (`CHAT_ACCOUNTS_ROUTE`).
-- [ ] 4.2 Khối ghép (spec "Ghép tài khoản trên web"):
+- [x] 4.1 Route `/chat-accounts`, nhóm thanh bên "Của tôi" với mục Tài khoản chat cho mọi vai trò (D5); bật link "ghép tài khoản chat của bạn" ở tab Kênh chat (`CHAT_ACCOUNTS_ROUTE`).
+- [x] 4.2 Khối ghép (spec "Ghép tài khoản trên web"):
   - ô mã chuẩn hoá (in hoa, bỏ dấu cách / gạch ngang), đủ 8 ký tự mới bật nút;
   - bước xem trước có tên, username, `workerName` (Zalo) và giờ hết hạn;
   - "Không phải tôi" quay lại; Ghép tài khoản.
 
   Xong khi unit test chuẩn hoá `" k7q2 mz4x "` → `K7Q2MZ4X`.
-- [ ] 4.3 Danh sách đã ghép + Gỡ qua hộp xác nhận, trạng thái trống (spec "Tài khoản đã ghép của tôi").
-- [ ] 4.4 Lỗi `CODE_INVALID`, `ACCOUNT_TAKEN`, `TOO_MANY_ATTEMPTS` (khoá nút) theo D4 (spec "Câu báo lỗi kênh chat").
-- [ ] 4.5 Mục "Tài khoản chat" trong menu hàng thành viên ở trang Người dùng, chỉ khi có `org.manage`; hộp thoại liệt kê và gỡ, xác nhận ghi tên thành viên (D6, spec "Tài khoản chat của người khác").
+- [x] 4.3 Danh sách đã ghép + Gỡ qua hộp xác nhận, trạng thái trống (spec "Tài khoản đã ghép của tôi").
+- [x] 4.4 Lỗi `CODE_INVALID`, `ACCOUNT_TAKEN`, `TOO_MANY_ATTEMPTS` (khoá nút) theo D4 (spec "Câu báo lỗi kênh chat").
+- [x] 4.5 Mục "Tài khoản chat" trong menu hàng thành viên ở trang Người dùng, chỉ khi có `org.manage`; hộp thoại liệt kê và gỡ, xác nhận ghi tên thành viên (D6, spec "Tài khoản chat của người khác").
 
 ## 5. Nửa 2: e2e
 
-- [ ] 5.1 `e2e-server.ts`: route `__e2e/link-code` sinh mã ghép như người lạ nhắn bot (D7).
-- [ ] 5.2 e2e ghép: Nhân viên dán mã có dấu cách → thấy tên + @username → Ghép → dòng mới trong Đã ghép → Gỡ qua hộp xác nhận; "Không phải tôi" không ghép gì; mã sai → câu lỗi.
-- [ ] 5.3 e2e người khác: Admin mở Tài khoản chat của một Nhân viên từ trang Người dùng và gỡ; Trưởng phòng không có mục này; Admin công ty B gọi API tài khoản chat thành viên công ty A → 404.
-- [ ] 5.4 Ảnh chụp trang Tài khoản chat (nhập mã / xác nhận / danh sách) ở 320, 768, 1024, 1440; axe không lỗi nghiêm trọng.
-- [ ] 5.5 Kết thúc nửa 2: kiểm tra như 3.5; PR "half 2 (change 6b)".
+- [x] 5.1 `e2e-server.ts`: route `__e2e/link-code` sinh mã ghép như người lạ nhắn bot (D7).
+- [x] 5.2 e2e ghép: Nhân viên dán mã có dấu cách → thấy tên + @username → Ghép → dòng mới trong Đã ghép → Gỡ qua hộp xác nhận; "Không phải tôi" không ghép gì; mã sai → câu lỗi.
+- [x] 5.3 e2e người khác: Admin mở Tài khoản chat của một Nhân viên từ trang Người dùng và gỡ; Trưởng phòng không có mục này; Admin công ty B gọi API tài khoản chat thành viên công ty A → 404.
+- [x] 5.4 Ảnh chụp trang Tài khoản chat (nhập mã / xác nhận / danh sách) ở 320, 768, 1024, 1440; axe không lỗi nghiêm trọng.
+- [x] 5.5 Kết thúc nửa 2: kiểm tra như 3.5; PR "half 2 (change 6b)".
 
 ## Workflow follow-up
 
