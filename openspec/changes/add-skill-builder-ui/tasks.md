@@ -25,7 +25,7 @@ Phần web của change 14. Không đổi schema, không thêm thư viện; API 
 - [x] 3.2 Route test-only `POST /__e2e/skill-builder/spend {sessionId, vnd}` và `POST /__e2e/skill-builder/expire {sessionId}` (xoá phiên như job dọn) (D11). Xong khi dùng được trong 3.4, không có trong `main.ts`.
 - [x] 3.3 Kiểm tra `findMarker` / đếm dấu khớp `findMissingMarkers` của API: unit test chạy cả hai trên cùng 10 `SKILL.md` mẫu có dấu ở mọi mục và "Đầu file".
 - [x] 3.4 e2e nửa 1 (`e2e/skill-builder.spec.ts`): Nhân viên mở tab "Kể quy trình" → kể (có file) → trả lời lượt 1 → bản nháp đủ 5 mục → tên trùng với kỹ năng đã có → đổi tên → lưu → kỹ năng Nháp trong thư viện; chạm trần (route 3.2) → ô nhắn tắt, Lưu bật; rời trang (2.5); hết hạn (2.6); Owner công ty B không thấy gì của công ty A trong kiểm tra tên. Xong khi spec xanh.
-- [ ] 3.5 Kết thúc nửa 1: `pnpm ci:runner` xanh; PR "half 1 (change 14b)" (Refs #109).
+- [x] 3.5 Kết thúc nửa 1: `pnpm ci:runner` xanh; PR "half 1 (change 14b)" (Refs #109).
 
 ## 4. Nửa 2: Chạy thử, Đã lưu, phiên sửa
 
