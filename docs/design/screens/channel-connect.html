@@ -143,6 +143,7 @@
       <legend>Hộp thoại</legend>
       <label><input type="radio" name="dlg" value="none" checked><span>Không</span></label>
       <label><input type="radio" name="dlg" value="unbind"><span>Gỡ bot</span></label>
+      <label><input type="radio" name="dlg" value="unreg"><span>Huỷ đăng ký nhóm</span></label>
       <label><input type="radio" name="dlg" value="unlink"><span>Gỡ tài khoản</span></label>
     </fieldset>
     <a href="worker-profile.html">← Hồ sơ worker</a>
@@ -263,7 +264,7 @@
               <dl>
                 <dt>Gắn từ</dt><dd>28/11/2026</dd>
                 <dt>Token</dt><dd>Đã cấu hình</dd>
-                <dt>Nhóm</dt><dd>2 nhóm đã đăng ký · <span data-show="role:owner">1 nhóm chờ</span><span data-show="role:manager" hidden>chỉ Owner / Admin xem danh sách</span></dd>
+                <dt data-show="role:owner">Nhóm</dt><dd data-show="role:owner">2 nhóm đã đăng ký · 1 nhóm chờ</dd>
               </dl>
             </div>
 
@@ -318,7 +319,6 @@
               <dl>
                 <dt>Gắn từ</dt><dd>01/12/2026</dd>
                 <dt>Token</dt><dd>Đã cấu hình</dd>
-                <dt>Người đã ghép</dt><dd>3 người</dd>
               </dl>
             </div>
             <div class="callout callout-warning" data-show="zl:unverified ws:probation,active" hidden>
@@ -481,14 +481,13 @@
           <li><code>POST /api/me/channel-links/preview</code>, <code>POST /api/me/channel-links</code>, <code>GET</code>, <code>DELETE /api/me/channel-links/:id</code>; <code>GET/DELETE /api/members/:id/channel-links[/:linkId]</code>.</li>
           <li>Mã lỗi cần câu tiếng Việt: <code>TOKEN_INVALID</code>, <code>NOT_A_BOT</code>, <code>BOT_IN_USE</code>, <code>CHANNEL_EXISTS</code>, <code>WORKER_OFFBOARDED</code>, <code>TELEGRAM_UNAVAILABLE</code>, <code>ZALO_UNAVAILABLE</code>, <code>PUBLIC_URL_NOT_CONFIGURED</code>; <code>CODE_INVALID</code>, <code>ACCOUNT_TAKEN</code>, <code>TOO_MANY_ATTEMPTS</code>; nhóm <code>GROUP_STATE</code>.</li>
         </ul>
-        <h3>Câu hỏi cho propose 6b</h3>
+        <h3>Đã chốt (Harry, 10/12/2026) — ghi vào design.md và 0.2 khi propose</h3>
         <ul>
-          <li><b>1. Trưởng phòng / Nhân viên thấy tab Kênh chat không?</b> Bản vẽ: thấy trạng thái bot và tên bot (để biết nhắn ai), không thấy danh sách nhóm, không có nút. API <code>GET …/channels/telegram</code> hiện chỉ cho <code>channel.connect</code> → cần route đọc nhẹ hoặc thêm quyền xem.</li>
-          <li><b>2. Số nhóm và số người đã ghép</b> trong thẻ bot: API chưa trả. Bỏ đi, hay thêm vào <code>BotView</code>?</li>
-          <li><b>3. Token bị thu hồi</b>: API không có "thay token" (<code>CHANNEL_EXISTS</code>) → bản vẽ bảo gỡ rồi gắn lại. Gỡ bot làm bot rời mọi nhóm (nhóm sang "đã rời", spec channel-telegram "Gỡ bot"), nên gắn lại phải thêm bot vào nhóm và đăng ký lại. Có thêm route <b>thay token</b> giữ nguyên nhóm không?</li>
-          <li><b>4. Hộp thoại Gỡ bot</b> (bản vẽ có ở "Hộp thoại → Gỡ bot"): nói rõ xoá token, bỏ webhook, bot rời nhóm, người đã ghép Zalo với bot này phải ghép lại.</li>
-          <li><b>5. Huỷ đăng ký nhóm</b> có cần hộp xác nhận không (bot rời nhóm ngay)? Bản vẽ: có, giống Gỡ bot.</li>
-          <li><b>6. Mã ghép trên màn hẹp</b>: ô mã to, chữ in hoa, cách chữ; dán từ Telegram tự bỏ dấu cách.</li>
+          <li><b>1. Trưởng phòng / Nhân viên thấy tab Kênh chat, chỉ xem:</b> tên bot, @username, trạng thái — để biết nhắn bot nào khi ghép tài khoản. Không nút, không danh sách nhóm, không số nhóm. Cần một route đọc gọn (không lộ token), có test công ty A không đọc được bot công ty B.</li>
+          <li><b>2. Thẻ bot hiện số nhóm</b> (Owner / Admin, đếm từ danh sách nhóm đã tải, không đổi API). <b>Không hiện số người đã ghép.</b></li>
+          <li><b>3. Không có route "thay token" trong 6b.</b> Token bị thu hồi → gỡ bot rồi gắn lại; bot rời mọi nhóm, phải đăng ký lại. Thay token giữ nhóm ghi vào ROADMAP, làm change sau.</li>
+          <li><b>4. Huỷ đăng ký nhóm có hộp xác nhận</b> như Gỡ bot (bot rời nhóm ngay).</li>
+          <li>Hộp thoại Gỡ bot nói rõ: xoá token, bot rời nhóm, tài khoản Telegram đã ghép vẫn giữ. Ô mã ghép to, chữ in hoa, bỏ dấu cách khi dán.</li>
         </ul>
         <h3>Đã có trong quyết định</h3>
         <ul>
@@ -515,6 +514,20 @@
       <footer class="dialog-foot">
         <button class="btn btn-ghost" type="button">Huỷ</button>
         <button class="btn btn-danger" type="button">Gỡ bot</button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Dialog: unregister a group (0.2 decision 4) -->
+  <div class="scrim" data-show="dlg:unreg view:tab role:owner" hidden>
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ur-title" aria-describedby="ur-desc">
+      <header class="dialog-head">
+        <h2 id="ur-title">Huỷ đăng ký nhóm "Kho – Giao hàng"?</h2>
+        <p id="ur-desc">Bot sẽ rời nhóm ngay. Muốn dùng lại, phải thêm bot vào nhóm trên Telegram rồi đăng ký lại ở đây.</p>
+      </header>
+      <footer class="dialog-foot">
+        <button class="btn btn-ghost" type="button">Huỷ</button>
+        <button class="btn btn-danger" type="button">Huỷ đăng ký</button>
       </footer>
     </section>
   </div>
