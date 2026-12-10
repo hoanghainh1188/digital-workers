@@ -591,7 +591,7 @@
       </div>
 
       <!-- TASK LOG (change 15b add-skill-scripts-ui D6, spec task-log) -->
-      <div class="cols" data-show="tab:tasks role:owner,manager" hidden>
+      <div data-show="tab:tasks role:owner,manager" hidden>
         <section class="card panel" aria-labelledby="tl">
           <div class="tasks-head">
             <h2 id="tl">Việc đã làm</h2>
@@ -702,25 +702,9 @@
           </ul>
           <div class="more"><button class="btn btn-outline" type="button">Xem thêm</button></div>
         </section>
-
-        <aside style="display:grid; gap:1.25rem">
-          <section class="card panel" aria-labelledby="tl-how">
-            <h2 id="tl-how">Đọc log việc</h2>
-            <ol class="timeline">
-              <li><i></i><div><b>Mỗi dòng là một việc</b><small>Nguồn, người giao (việc theo lịch ghi "Theo lịch"), trạng thái, thời gian chạy và tiền đã dùng.</small></div></li>
-              <li><i></i><div><b>Mở dòng để xem script</b><small>Mỗi lần chạy: script, kỹ năng, trạng thái, thời gian, tiền, file vào / ra.</small></div></li>
-              <li><i></i><div><b>Tải file ra trong 90 ngày</b><small>Sau đó file bị xoá, chỉ còn tên.</small></div></li>
-              <li class="muted"><i></i><div><b>Không có nội dung</b><small>Không hiện tin nhắn, yêu cầu gửi vào script hay nhật ký của script. Đọc hội thoại trong web chat.</small></div></li>
-            </ol>
-          </section>
-          <section class="card panel" aria-labelledby="tl-who">
-            <h2 id="tl-who">Ai xem được</h2>
-            <p class="hint">Owner, Admin và Trưởng phòng của phòng Kinh doanh. Nhân viên không có tab này.</p>
-          </section>
-        </aside>
       </div>
 
-      <div class="cols" data-show="tab:tasks-empty role:owner,manager" hidden>
+      <div data-show="tab:tasks-empty role:owner,manager" hidden>
         <section class="card panel" aria-labelledby="tl-e" style="text-align:center; padding-block:3rem">
           <h2 id="tl-e" style="justify-content:center">Chưa có việc nào</h2>
           <p class="hint" style="max-width:32rem; margin:0.5rem auto 0">Khi An nhận việc qua web chat, Telegram, Zalo hoặc lịch, mỗi việc hiện ở đây kèm trạng thái, thời gian và tiền đã dùng.</p>
