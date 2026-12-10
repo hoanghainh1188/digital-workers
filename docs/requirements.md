@@ -346,6 +346,11 @@ Nền tảng để SME Việt **tuyển, đào tạo, giao việc và quản lý
 | 321 | 2026-12-10 | **Tiền về sai mã, thiếu mã hoặc sau khi lần nạp đã huỷ: platform admin tạo lần nạp hộ công ty và xác nhận luôn**, không dùng điều chỉnh tay. Lần nạp hộ chụp thông tin xuất hoá đơn hiện tại (chưa có → 409 `BILLING_PROFILE_REQUIRED`), có mã mới, ngày nhận tiền, ghi chú; số tiền 1đ – 100.000.000đ (mức tối thiểu / bội 1.000đ chỉ cho lần Owner tạo); vào danh sách "chưa có số hoá đơn"; Owner nhận biên nhận. **Điều chỉnh tay không nhận lý do "Đã nhận chuyển khoản" cho giao dịch mới** (dòng cũ giữ); bỏ lựa chọn này khỏi hộp điều chỉnh hiện có. (`add-credit-topup`, review PR #127 — Harry chốt) |
 | 322 | 2026-12-10 | **Sửa ngày nhận tiền**: platform admin sửa được khi lần nạp đã xác nhận và **chưa có số hoá đơn**, cùng giới hạn ngày như lúc xác nhận, có nhật ký cấp platform; đã có số hoá đơn thì không sửa. (`add-credit-topup`, review PR #127 — Harry chốt) |
 | 323 | 2026-12-10 | **Thứ tự dòng trong sao kê**: xếp theo thời điểm, dòng trừ gộp theo lần trừ cuối của nhóm; trong ngày, nhóm trừ của một worker **tách ra ở mỗi dòng cộng** (trừ 9:00, nạp 10:00, trừ 11:00 → ba dòng), để "Số dư sau" của mỗi dòng đúng sổ. Chỉ áp cho sao kê; lịch sử trên web vẫn gộp nguyên ngày (#072). (`add-credit-topup`, theo review PR #127 — Harry chốt) |
+| 324 | 2026-12-10 | **Tab "Kênh chat" cho người xem được worker**: Owner / Admin thấy bản đầy đủ (gắn, kiểm tra lại, gỡ bot, nhóm). Trưởng phòng và Nhân viên xem được worker (`worker.view`) thấy **bản chỉ xem**: tên bot, @username, trạng thái, link ghép tài khoản; không nút, không nhóm, không số nhóm, không ngày gắn / dòng token. Dùng route đọc gọn mới `GET /api/workers/:id/channels`, không có bí mật. (`add-channel-telegram-ui`, review bản vẽ PR #129 — Harry chốt) |
+| 325 | 2026-12-10 | **Thẻ bot hiện số nhóm** (đã đăng ký · đang chờ) cho Owner / Admin, đếm từ danh sách nhóm đã tải, không thêm trường API. **Không hiện số người đã ghép** với bot. (`add-channel-telegram-ui`, PR #129 — Harry chốt) |
+| 326 | 2026-12-10 | **Không có route "thay token" trong 6b**: token bị thu hồi thì gỡ bot rồi gắn lại; bot Telegram rời mọi nhóm, phải đăng ký lại. Thay token giữ nguyên nhóm để change sau (mục 5). Hộp Gỡ bot nói rõ hậu quả mỗi kênh: Telegram rời mọi nhóm; Zalo giữ bản ghép, gắn lại đúng bot thì dùng tiếp. (`add-channel-telegram-ui`, PR #129 — Harry chốt) |
+| 327 | 2026-12-10 | **Huỷ đăng ký nhóm Telegram phải qua hộp xác nhận** (bot rời nhóm ngay, muốn dùng lại phải thêm bot vào nhóm rồi đăng ký lại). (`add-channel-telegram-ui`, PR #129 — Harry chốt) |
+| 328 | 2026-12-10 | **Tin gửi lỗi (`delivery_status`) không hiện trong 6b**: lỗi gửi gắn với từng việc chứ không với bot, nên để change sau hiện dấu "gửi lỗi" kèm lý do ở từng việc trong tab "Việc đã làm" (thay lời hứa ở change 6 D1a). Tab Kênh chat chỉ hiện trạng thái bot. (`add-channel-telegram-ui`, PR #130 — Harry chốt) |
 
 ### 0.3. Đề xuất chờ chốt
 
@@ -612,5 +617,6 @@ Nháp ──► Thử việc ──► Chính thức ◄──► Tạm nghỉ
 | Đồng bộ skill ra Claude Code / Codex / ChatGPT | Sau v0.3 |
 | Worker nói chuyện với khách hàng bên ngoài (Zalo OA, Facebook Page) | Sau v0.3 |
 | Cổng thanh toán tự động (PayOS / VNPay / MoMo), xuất hoá đơn tự động | Sau MVP |
+| Thay token bot (Telegram / Zalo) mà giữ nguyên nhóm đã đăng ký (#326) | Sau 6b, khi khách cần |
 | Khách dùng API key của mình (BYOK) | Chưa quyết (#016) |
 | Chợ worker / skill công khai | Chưa quyết |
