@@ -46,11 +46,11 @@ Bảng nghiệp vụ, có `company_id NOT NULL` và RLS `ENABLE + FORCE` như c�
   - `id`
   - `company_id`
   - `code` (text, UNIQUE toàn bảng)
-  - `requested_vnd` (bigint, CHECK 100.000–100.000.000 và chia hết cho 1.000)
+  - `requested_vnd` (bigint). CHECK 100.000–100.000.000 và chia hết cho 1.000 **chỉ khi Owner tạo**; lần nạp platform admin tạo hộ có `requested_vnd = received_vnd`, CHECK 1–100.000.000 (D14).
   - `received_vnd` (bigint, NULL cho tới khi xác nhận, CHECK 1–100.000.000)
 - **Trạng thái:**
   - `status`: enum `pending | confirmed | cancelled`.
-  - `created_by_member_id`, `created_at`. Chỉ lưu id, không chép email (D13).
+  - `created_by_member_id` hoặc `created_by_admin_id` (đúng một trong hai, CHECK; D14), `created_at`. Chỉ lưu id, không chép email (D13).
   - `idempotency_key`, UNIQUE theo công ty.
 - **Xác nhận:**
   - `received_on` (date, ngày tiền về theo sao kê ngân hàng, giờ Việt Nam; D12).
@@ -198,6 +198,8 @@ CHECK `credit_transactions_adjustment_shape` đã đòi `reason` và `note` khá
 | `POST /api/platform/top-ups/:id/confirm` | `{receivedVnd, receivedOn, note?}` |
 | `POST /api/platform/top-ups/:id/cancel` | `{reason}` |
 | `PUT /api/platform/top-ups/:id/invoice` | `{invoiceNumber}` |
+| `PUT /api/platform/top-ups/:id/received-on` | `{receivedOn}`; chỉ khi `confirmed` và chưa có số hoá đơn, không thì 409 `TOPUP_STATE` |
+| `POST /api/platform/companies/:id/top-ups` | Tạo hộ và xác nhận luôn (D14): `{receivedVnd, receivedOn, note}` + header `Idempotency-Key` |
 
 Route platform tìm `company_id` của lần nạp qua hàm `app.platform_top_up_company(id)`, rồi làm mọi việc trong `withCompany` của công ty đó (RLS vẫn chặn). Id không có → 404.
 
@@ -217,6 +219,7 @@ Route platform tìm `company_id` của lần nạp qua hàm `app.platform_top_up
    - Dòng "Số dư đầu kỳ" lấy `balance_after_vnd` của giao dịch cuối trước tháng, không có thì 0.
    - Dòng cộng (nạp tiền, dùng thử, điều chỉnh) liệt kê từng giao dịch.
    - Dòng trừ gộp mỗi worker mỗi ngày như lịch sử (#072). Lần gọi không gắn worker gộp thành "Chi phí chung" (#263, #280). "Số dư sau" của dòng gộp là số dư sau giao dịch cuối của nhóm.
+   - **Thứ tự**: mọi dòng xếp theo thời điểm; dòng gộp xếp theo lần trừ cuối của nhóm. Trong một ngày, nhóm của một worker **tách ra ở mỗi dòng cộng** (nạp tiền, điều chỉnh), nên không dòng cộng nào nằm giữa các lần trừ của một nhóm. Ví dụ trừ 9:00, nạp 10:00, trừ 11:00 thành ba dòng: trừ (9:00), nạp, trừ (11:00). Khác lịch sử trên web (#072, gộp nguyên ngày), vì sao kê có cột "Số dư sau" (0.2 #323).
    - Dòng "Số dư cuối kỳ".
 3. Ba dòng tổng: tổng cộng, tổng trừ, số dư cuối = đầu kỳ + tổng cộng + tổng trừ. Đây là bất biến được test.
 
@@ -285,9 +288,29 @@ Luật để không thu thêm:
 
 Cơ chế giám sát của Điều 19.2, hồ sơ đánh giá tác động và quy trình sự cố 72 giờ là việc của cả platform, đã chốt ở 0.2 #319, #320. Change này góp phần của nó: quyền theo vai trò (Owner / platform admin), nhật ký mọi thao tác, và dữ liệu tối thiểu. Hồ sơ đánh giá tác động liệt kê bảng trên.
 
+### D14. Lần nạp platform admin tạo hộ (0.2 #321)
+
+Tiền về sai mã, thiếu mã hoặc vào lần nạp đã huỷ vẫn phải có hoá đơn đúng người mua và đúng ngày. Vì vậy nó đi qua lần nạp, không qua điều chỉnh tay.
+
+- `createAdminTopUp(database, {companyId, receivedVnd, receivedOn, note, idempotencyKey, actorAdminId})` chạy trong **một** transaction `withCompany`:
+  1. Khoá tài khoản credit.
+  2. Đọc thông tin xuất hoá đơn; không có → `BILLING_PROFILE_REQUIRED` (409).
+  3. Chèn lần nạp `pending` với `created_by_admin_id`, `requested_vnd = receivedVnd`, mã mới, `buyer_*` chụp lại.
+  4. Gọi phần thân của `confirmTopUp` (đã giữ khoá tài khoản) để cộng credit, rồi `onWritten` ghi một dòng nhật ký "tạo hộ và xác nhận".
+- Không tính vào giới hạn 3 lần chờ (không bao giờ ở `pending` sau commit). Khoá chống lặp UNIQUE theo công ty như lần nạp Owner tạo.
+- Biên nhận gửi Owner như mọi lần xác nhận. Danh sách platform hiện người tạo là "Platform admin".
+- Công ty không có → 404.
+
+**Điều chỉnh tay không nhận `reason = bank_transfer` cho giao dịch mới** (delta `platform-admin`):
+- Kiểm ở route `POST /api/platform/companies/:id/credit` (schema Zod bỏ `bank_transfer` khỏi đầu vào) và trong `adjustCredit`. Dòng cũ giữ nguyên và vẫn hiện; schema phản hồi lịch sử vẫn nhận `bank_transfer`.
+- Không thêm CHECK ở DB trong change này: bản trước (rollback) vẫn cho chọn lý do này, một CHECK mới sẽ làm nó lỗi 500. CHECK `reason <> 'bank_transfer' OR top_up_id IS NOT NULL` (`NOT VALID`) để change sau.
+- `apps/web`: bỏ lựa chọn "Đã nhận chuyển khoản" khỏi hộp điều chỉnh tay (`adjust-dialog.tsx`) và sửa e2e `credit.spec.ts`, để màn hiện có không gửi giá trị API từ chối. Đây là thay đổi web duy nhất của change 16.
+
+**Sửa ngày nhận tiền** (`PUT /api/platform/top-ups/:id/received-on`): khoá dòng lần nạp; chỉ khi `confirmed` và `invoice_number IS NULL`; cùng giới hạn ngày như lúc xác nhận; ghi nhật ký cấp platform. Đã có số hoá đơn thì không sửa được, vì hoá đơn đã lập theo ngày cũ.
+
 ## Risks / Trade-offs
 
-- [Khách chuyển sai nội dung hoặc chuyển vào lần nạp đã huỷ] → Platform admin tìm theo số tiền và thời gian trên màn 16b. Xác nhận lần nạp khác của công ty, hoặc dùng "Điều chỉnh credit tay" (lý do "Đã nhận chuyển khoản", ghi chú kèm mã). Không mở lại lần nạp đã huỷ, để giữ luật "huỷ là hết".
+- [Khách chuyển sai nội dung hoặc chuyển vào lần nạp đã huỷ] → Platform admin tìm theo số tiền và thời gian trên màn 16b, rồi xác nhận lần nạp đang chờ khớp của công ty, hoặc **tạo lần nạp hộ** (D14). Không dùng điều chỉnh tay (thiếu thông tin người mua và ngày nhận tiền, dễ sót hoá đơn). Không mở lại lần nạp đã huỷ, để giữ luật "huỷ là hết".
 - [Platform admin xác nhận nhầm công ty] → Không có nút "huỷ xác nhận". Sửa bằng điều chỉnh trừ tay có lý do, và cả hai dòng đều nằm trong sổ và nhật ký. Màn 16b nên hiện tên công ty và số tiền trong hộp xác nhận (ghi vào ghi chú cho 16b).
 - [Chưa chốt pháp nhân / điều khoản bán lại (0.4); chưa nộp hồ sơ đánh giá tác động và chưa có runbook sự cố (0.2 #319, #320)] → Không chặn code, vì số hoá đơn ghi tay và tài khoản nhận cấu hình bằng biến môi trường. Không bật trên production (biến môi trường để trống → 503) cho tới khi xong các việc này. Issue #17 giữ nhãn bị chặn cho tới lúc đó.
 - [Một số ngân hàng không đọc trường `62/08` của VietQR] → Mã nạp vẫn hiện thành chữ để khách gõ tay. Đối soát tìm mã không phân biệt hoa thường và bỏ qua dấu cách (D2).

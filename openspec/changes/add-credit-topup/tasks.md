@@ -1,6 +1,6 @@
 # Tasks: add-credit-topup (change 16)
 
-Chỉ làm API và job. Màn hình làm ở change 16b. Không thêm thư viện. Migration chỉ thêm (design: Migration Plan). Test không gọi ngân hàng hay nhà cung cấp mô hình. Mọi API mới có test tích hợp tách công ty. **Chỉ apply khi issue #17 đã gỡ chặn** (pháp nhân và điều khoản bán lại, 0.4).
+Chỉ làm API và job, cộng một sửa nhỏ ở hộp điều chỉnh tay hiện có (3.3d). Màn hình nạp tiền làm ở change 16b. Không thêm thư viện. Migration chỉ thêm (design: Migration Plan). Test không gọi ngân hàng hay nhà cung cấp mô hình. Mọi API mới có test tích hợp tách công ty. **Chỉ apply khi issue #17 đã gỡ chặn** (pháp nhân và điều khoản bán lại, 0.4).
 
 ## 1. Dữ liệu và quyền
 
@@ -19,6 +19,7 @@ Chỉ làm API và job. Màn hình làm ở change 16b. Không thêm thư viện
     - Hai dòng giao dịch cùng `top_up_id` bị UNIQUE chặn.
     - `platform_top_ups` chỉ trả các cột của spec; email người tạo không có khi thành viên đó đã bị gỡ.
     - `organization` thiếu mã số thuế bị CHECK chặn.
+    - Lần nạp có cả hoặc không có người tạo (`created_by_member_id` / `created_by_admin_id`) bị CHECK chặn; lần nạp Owner tạo 50.000đ bị chặn, lần nạp tạo hộ 1.500.500đ được.
     - Công ty B không đọc / sửa được thông tin xuất hoá đơn của A.
 - [ ] 1.2 Quyền `credit.topup` (chỉ Owner) trong `packages/core/src/access/permissions.ts`. Xong khi test ma trận quyền: Owner có, Admin / Trưởng phòng / Nhân viên không.
 - [ ] 1.3 Cấu hình `TOPUP_BANK_BIN`, `TOPUP_ACCOUNT_NUMBER`, `TOPUP_ACCOUNT_NAME` (D4):
@@ -76,6 +77,13 @@ Chỉ làm API và job. Màn hình làm ở change 16b. Không thêm thư viện
     - `last_credit_vnd` = số thực nhận và cờ báo sắp hết được đặt lại.
     - `receivedOn` ngày mai hoặc trước ngày tạo → lỗi, lần nạp vẫn chờ.
     - Tiền về hôm trước, xác nhận hôm sau → `received_on` là ngày tiền về.
+- [ ] 3.3b `createAdminTopUp` (D14, spec "Platform admin tạo lần nạp hộ"). Xong khi test tích hợp:
+  - Tạo hộ 1.500.500đ → một lần nạp `confirmed` do admin tạo, một giao dịch, `buyer_*` chụp, nằm trong `needs_invoice`, Owner nhận biên nhận.
+  - Chưa có thông tin xuất hoá đơn → 409, không có lần nạp, số dư không đổi.
+  - Gửi lại cùng khoá → một lần nạp, một giao dịch.
+  - Không tính vào giới hạn 3 lần chờ.
+- [ ] 3.3c `updateReceivedOn` (D14, spec "Ngày nhận tiền"). Xong khi test tích hợp: sửa khi chưa có số hoá đơn → ngày mới, số dư không đổi, có nhật ký; đã có số hoá đơn → 409; ngày ngoài giới hạn → 400.
+- [ ] 3.3d Điều chỉnh tay bỏ `bank_transfer` (D14, delta `platform-admin`): route và `adjustCredit` từ chối; bỏ lựa chọn khỏi `apps/web/src/components/platform/adjust-dialog.tsx`; sửa `apps/web/e2e/credit.spec.ts`. Xong khi: test tích hợp `bank_transfer` → 400, `system_fix` → 201; lịch sử vẫn hiện dòng `bank_transfer` cũ; e2e hộp điều chỉnh không còn lựa chọn đó.
 - [ ] 3.4 Mẫu email `topUpReceiptTemplate` trong `packages/mail` và hàm gửi biên nhận cho Owner đang hoạt động sau commit (D11, spec "Biên nhận nạp tiền"). Xong khi:
   - Test mẫu email: có mã, số tiền, số dư sau; có câu khác số tiền khi lệch; có câu hoá đơn gửi riêng.
   - Test tích hợp với mailer giả:
@@ -105,7 +113,7 @@ Chỉ làm API và job. Màn hình làm ở change 16b. Không thêm thư viện
     - Danh sách chỉ có lần nạp của công ty mình.
 - [ ] 4.2 Route platform (D8):
   - `GET /api/platform/top-ups` (lọc trạng thái hoặc `needs_invoice`, tìm mã chuẩn hoá).
-  - `POST …/:id/confirm` (`receivedVnd`, `receivedOn`, `note`), `POST …/:id/cancel`, `PUT …/:id/invoice`.
+  - `POST …/:id/confirm` (`receivedVnd`, `receivedOn`, `note`), `PUT …/:id/received-on`, `POST /api/platform/companies/:id/top-ups`, `POST …/:id/cancel`, `PUT …/:id/invoice`.
   - Mỗi thay đổi ghi `platform_audit_events` trong cùng transaction, không có ghi chú hay số tài khoản.
   - Xong khi test tích hợp:
     - Owner gọi → 404 + `AuditEvent` không tìm thấy.
@@ -123,6 +131,7 @@ Chỉ làm API và job. Màn hình làm ở change 16b. Không thêm thư viện
   - Ghi CSV UTF-8 có BOM, có chống chèn công thức.
   - Xong khi:
     - Unit test CSV: escape dấu phẩy / ngoặc kép / xuống dòng; ô `=1+1` thành `'=1+1`.
+    - Test tích hợp: trừ 9:00, nạp 10:00, trừ 11:00 cùng worker cùng ngày → ba dòng theo thứ tự đó, "Số dư sau" mỗi dòng đúng sổ (spec "Thứ tự dòng trong sao kê").
     - Test tích hợp: đầu kỳ + tổng = cuối kỳ = "số dư sau" của giao dịch cuối tháng; tháng trống → đầu = cuối, tổng 0; worker đã xoá → "Nhân viên số đã xoá"; công ty B không lẫn vào.
 - [ ] 5.2 `GET /api/credit/statements/:month`. Xong khi test tích hợp:
   - Owner và Admin → 200 `text/csv` kèm tên file `sao-ke-credit-YYYY-MM.csv`.

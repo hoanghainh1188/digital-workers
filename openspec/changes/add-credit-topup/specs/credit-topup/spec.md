@@ -124,11 +124,19 @@ Platform admin SHALL xác nhận một lần nạp đang chờ với số tiền
 - **THEN** API trả 400 và lần nạp vẫn đang chờ
 
 ### Requirement: Ngày nhận tiền
-Ngày nhận tiền SHALL là ngày tiền về theo sao kê ngân hàng, tính theo giờ Việt Nam, và là ngày dùng để lập hoá đơn điện tử. Ngày nhận tiền MUST NOT trước ngày tạo lần nạp hay sau hôm nay. Owner và Admin SHALL thấy ngày nhận tiền trong lịch sử lần nạp.
+Ngày nhận tiền SHALL là ngày tiền về theo sao kê ngân hàng, tính theo giờ Việt Nam, và là ngày dùng để lập hoá đơn điện tử. Ngày nhận tiền MUST NOT trước ngày tạo lần nạp hay sau hôm nay. Platform admin SHALL sửa được ngày nhận tiền của lần nạp đã xác nhận khi lần nạp chưa có số hoá đơn; mỗi lần sửa ghi một sự kiện nhật ký cấp platform. Owner và Admin SHALL thấy ngày nhận tiền trong lịch sử lần nạp.
 
 #### Scenario: Ngày nhận tiền không hợp lệ
 - **WHEN** platform admin xác nhận với ngày nhận tiền là ngày mai, hoặc trước ngày tạo lần nạp
 - **THEN** API trả 400 và lần nạp vẫn đang chờ
+
+#### Scenario: Sửa ngày nhận tiền nhập nhầm
+- **WHEN** lần nạp đã xác nhận với ngày nhận tiền 4/12/2026, chưa có số hoá đơn, và platform admin sửa thành 3/12/2026
+- **THEN** lần nạp có ngày nhận tiền 3/12/2026, số dư và giao dịch không đổi, và nhật ký cấp platform có một dòng sửa ngày nhận tiền
+
+#### Scenario: Sửa ngày khi đã có số hoá đơn
+- **WHEN** platform admin sửa ngày nhận tiền của lần nạp đã có số hoá đơn
+- **THEN** API trả 409 và ngày nhận tiền không đổi
 
 #### Scenario: Tiền về hôm trước, xác nhận hôm sau
 - **WHEN** tiền về ngày 3/12/2026 và platform admin xác nhận ngày 4/12/2026 với ngày nhận tiền 3/12/2026
@@ -152,6 +160,25 @@ Một lần nạp MUST cộng credit nhiều nhất một lần. Xác nhận l�
 #### Scenario: Xác nhận lần nạp đã huỷ
 - **WHEN** platform admin xác nhận một lần nạp Owner đã huỷ
 - **THEN** API trả 409, lần nạp vẫn đã huỷ, và số dư không đổi
+
+### Requirement: Platform admin tạo lần nạp hộ
+Khi tiền về mà không khớp lần nạp nào đang chờ (sai mã, thiếu mã, hoặc chuyển vào lần nạp đã huỷ), platform admin SHALL tạo hộ công ty một lần nạp và xác nhận luôn, với số tiền thực nhận, ngày nhận tiền và ghi chú đối soát. Lần nạp này MUST chụp thông tin xuất hoá đơn của công ty (chưa khai thì bị từ chối), có mã mới, ghi người tạo là platform admin, và cộng credit qua cùng đường xác nhận. Mức tối thiểu và bội số 1.000đ chỉ áp cho lần nạp Owner tạo.
+
+#### Scenario: Tiền về sai mã
+- **WHEN** công ty chuyển 1.500.500đ với nội dung không có mã, và platform admin tạo lần nạp hộ công ty đó với số tiền thực nhận 1.500.500đ và ngày nhận tiền
+- **THEN** công ty có một lần nạp đã xác nhận do platform admin tạo, kèm thông tin xuất hoá đơn đã chụp, credit cộng 1.500.500đ một lần, Owner nhận biên nhận, và lần nạp nằm trong danh sách "chưa có số hoá đơn"
+
+#### Scenario: Công ty chưa khai thông tin xuất hoá đơn
+- **WHEN** platform admin tạo lần nạp hộ cho công ty chưa có thông tin xuất hoá đơn
+- **THEN** API trả 409 với mã cần khai thông tin xuất hoá đơn, không có lần nạp và số dư không đổi
+
+#### Scenario: Gửi lại yêu cầu tạo hộ
+- **WHEN** cùng một yêu cầu tạo lần nạp hộ (cùng khoá chống lặp) được gửi hai lần
+- **THEN** chỉ có một lần nạp, một giao dịch credit, và lần gửi thứ hai trả lại lần nạp đó
+
+#### Scenario: Owner gọi API tạo hộ
+- **WHEN** Owner của một công ty gọi API tạo lần nạp hộ
+- **THEN** API trả 404 như các route quản trị platform khác
 
 ### Requirement: Platform admin huỷ lần nạp
 Platform admin SHALL huỷ được lần nạp đang chờ kèm lý do bắt buộc (tối đa 200 ký tự, không có dãy từ 9 chữ số liền nhau). Lần nạp đã xác nhận MUST NOT huỷ được; muốn trả lại credit thì dùng điều chỉnh credit tay.
@@ -191,7 +218,7 @@ Platform admin SHALL ghi số hoá đơn điện tử (1–50 ký tự) vào m�
 - **THEN** API trả 409 và lần nạp không có số hoá đơn
 
 ### Requirement: Nhật ký các thao tác nạp tiền
-Xác nhận, huỷ của platform admin và ghi hoặc sửa số hoá đơn SHALL mỗi việc ghi một sự kiện nhật ký cấp platform (người làm, hành động, lần nạp, công ty, thời điểm). Owner tạo hoặc huỷ lần nạp SHALL ghi một `AuditEvent` của công ty. Nhật ký MUST NOT chứa số tài khoản, ghi chú đối soát hay thông tin xuất hoá đơn.
+Tạo hộ, xác nhận, huỷ của platform admin, sửa ngày nhận tiền và ghi hoặc sửa số hoá đơn SHALL mỗi việc ghi một sự kiện nhật ký cấp platform (người làm, hành động, lần nạp, công ty, thời điểm). Owner tạo hoặc huỷ lần nạp SHALL ghi một `AuditEvent` của công ty. Nhật ký MUST NOT chứa số tài khoản, ghi chú đối soát hay thông tin xuất hoá đơn.
 
 #### Scenario: Xác nhận được ghi nhật ký
 - **WHEN** platform admin xác nhận một lần nạp
