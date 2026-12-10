@@ -351,6 +351,9 @@ Nền tảng để SME Việt **tuyển, đào tạo, giao việc và quản lý
 | 326 | 2026-12-10 | **Không có route "thay token" trong 6b**: token bị thu hồi thì gỡ bot rồi gắn lại; bot Telegram rời mọi nhóm, phải đăng ký lại. Thay token giữ nguyên nhóm để change sau (mục 5). Hộp Gỡ bot nói rõ hậu quả mỗi kênh: Telegram rời mọi nhóm; Zalo giữ bản ghép, gắn lại đúng bot thì dùng tiếp. (`add-channel-telegram-ui`, PR #129 — Harry chốt) |
 | 327 | 2026-12-10 | **Huỷ đăng ký nhóm Telegram phải qua hộp xác nhận** (bot rời nhóm ngay, muốn dùng lại phải thêm bot vào nhóm rồi đăng ký lại). (`add-channel-telegram-ui`, PR #129 — Harry chốt) |
 | 328 | 2026-12-10 | **Tin gửi lỗi (`delivery_status`) không hiện trong 6b**: lỗi gửi gắn với từng việc chứ không với bot, nên để change sau hiện dấu "gửi lỗi" kèm lý do ở từng việc trong tab "Việc đã làm" (thay lời hứa ở change 6 D1a). Tab Kênh chat chỉ hiện trạng thái bot. (`add-channel-telegram-ui`, PR #130 — Harry chốt) |
+| 329 | 2026-12-10 | **Cloud cho staging: VNG Cloud** (chốt #029): vServer + ổ dữ liệu + vStorage (S3-compatible) ở vùng HCM, máy 2 vCPU / 4 GB / 40 GB + ổ dữ liệu 50 GB như design `deploy-staging` D1; Viettel Cloud dự phòng. Kích thước chỉnh được theo bảng giá khi thuê, không cần quyết định mới. (`deploy-staging` Q1 — Harry chốt) |
+| 330 | 2026-12-10 | **SMTP staging: dịch vụ email của nhà cung cấp cloud Việt Nam** (chốt #042), kèm SPF / DKIM / DMARC (`p=none` lúc đầu). Nếu VNG Cloud không có SMTP dùng được khi dựng máy thì hỏi lại Harry trước khi chọn dịch vụ email giao dịch khác. (`deploy-staging` Q3 — Harry chốt) |
+| 331 | 2026-12-10 | **Người giữ `ENCRYPTION_KEY` và khoá riêng `age`: chỉ Harry**: trình quản lý mật khẩu + một bản in / USB cất riêng, không bao giờ cùng bucket sao lưu (design `deploy-staging` D4). Rủi ro một người giữ ghi trong runbook; thêm người thứ hai khi có nhân sự vận hành. (`deploy-staging` Q4 — Harry chốt) |
 
 ### 0.3. Đề xuất chờ chốt
 
@@ -366,7 +369,7 @@ Hiện không có đề xuất chờ chốt.
 - Mô hình thu tiền và mức giá? (Credit đã chốt ở #016; còn phí theo số worker và hệ số giá.)
 - Pháp nhân để nhận tiền và xuất hoá đơn: công ty hay hộ kinh doanh? (Ngưỡng hoá đơn điện tử của hộ kinh doanh: #318. Khi chốt, nhờ kế toán xem thêm Thông tư 91/2026/TT-BTC đi kèm NĐ 254/2026.) Điều khoản của Anthropic / OpenAI có cho bán lại dưới dạng credit trong sản phẩm không — cần kiểm tra.
 - 3 khách đầu làm ngành gì? Worker đầu tiên họ muốn tuyển? Họ dùng app chat nào?
-- Nhà cung cấp cloud Việt Nam: đề xuất VNG Cloud (#029); chờ báo giá máy ảo + object storage để chốt.
+- Tên miền cho staging / prod: chưa mua (`deploy-staging` Q2).
 - Chuyển dữ liệu ra nước ngoài (gọi mô hình Anthropic / OpenAI, #011): hồ sơ đánh giá tác động chuyển dữ liệu xuyên biên giới (NĐ 356/2025 Điều 17) — cần tư vấn pháp lý. Vai trò bên kiểm soát / bên xử lý và đánh giá tác động đã chốt ở #316, #319, #320.
 
 ### 0.5. Phạm vi MVP
