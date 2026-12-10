@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kênh chat — Digital Workers (thiết kế)</title>
+  <link rel="stylesheet" href="_shared.css">
+  <style>
+    .muted { color: var(--muted-foreground); }
+    code.k { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; padding: 0.05rem 0.35rem; border-radius: 5px; background: var(--muted); }
+
+    /* Worker strip (same identity as the profile hero, condensed). */
+    .w-strip { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: center; padding: 1rem 1.25rem; }
+    .w-strip h1 { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.01em; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    .w-strip p { font-size: var(--text-sm); color: var(--muted-foreground); }
+
+    .tabs { display: flex; gap: 0.25rem; margin: 1.5rem 0 1.25rem; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .tab { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.625rem 0.875rem; border: 0; background: none; font-size: var(--text-sm); font-weight: 500; color: var(--muted-foreground); white-space: nowrap; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .tab[aria-selected='true'] { color: var(--foreground); border-bottom-color: var(--primary); }
+
+    /* Two channel cards side by side; a channel's colour is only on its mark. */
+    .channels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+    .ch { display: grid; gap: 1rem; padding: 1.25rem 1.375rem; }
+    .ch-head { display: flex; gap: 0.75rem; align-items: center; }
+    .ch-head h2 { font-size: var(--text-base); font-weight: 650; margin-right: auto; }
+    .mark { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; flex: none; border-radius: 12px; color: white; box-shadow: var(--shadow-sm); }
+    .mark svg { width: 1.25rem; height: 1.25rem; }
+    .mark.tg { background: linear-gradient(160deg, oklch(70% 0.14 235), oklch(58% 0.16 245)); }
+    .mark.zl { background: linear-gradient(160deg, oklch(62% 0.19 258), oklch(50% 0.2 262)); }
+    .ch-sub { font-size: var(--text-sm); color: var(--muted-foreground); }
+
+    /* Setup steps: numbered, the one action per step in bold. */
+    .steps { counter-reset: s; display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+    .steps li { counter-increment: s; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: 0.625rem; font-size: var(--text-sm); }
+    .steps li::before { content: counter(s); display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--muted); font-size: var(--text-xs); font-weight: 650; color: var(--muted-foreground); }
+    .steps small { display: block; color: var(--muted-foreground); font-size: var(--text-xs); margin-top: 0.125rem; }
+
+    /* Connected bot. */
+    .bot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1rem; padding: 0.875rem 1rem; border-radius: var(--radius); background: var(--canvas); box-shadow: inset 0 0 0 1px var(--border); }
+    .bot b { font-weight: 650; }
+    .bot .handle { font-size: var(--text-sm); color: var(--primary-ink); }
+    .bot dl { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0.5rem 0 0; font-size: var(--text-sm); }
+    .bot dt { color: var(--muted-foreground); }
+    .bot dd { margin: 0; }
+    .ch-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+    /* Groups (Telegram only). */
+    .groups { margin-top: 1rem; }
+    .groups-head { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: baseline; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
+    .groups-head h2 { font-size: var(--text-base); font-weight: 650; margin-right: auto; }
+    .groups-head p { font-size: var(--text-xs); color: var(--muted-foreground); max-width: 46ch; }
+    .g-list { margin: 0; padding: 0; list-style: none; }
+    .g-list li { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; gap: 0.25rem 0.875rem; align-items: center; padding: 0.875rem 1.25rem; border-bottom: 1px solid var(--border); }
+    .g-list li:last-child { border-bottom: 0; }
+    .g-ico { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 10px; background: var(--muted); color: var(--muted-foreground); }
+    .g-ico svg { width: 1.05rem; height: 1.05rem; }
+    .g-list li.wait { background: oklch(98.5% 0.025 85); }
+    .g-list li.wait .g-ico { background: var(--warning-soft); color: var(--warning-ink); }
+    .g-list b { font-weight: 600; }
+    .g-list small { display: block; font-size: var(--text-xs); color: var(--muted-foreground); }
+    .g-list .row-actions { display: flex; gap: 0.375rem; }
+    .g-sec { padding: 0.5rem 1.25rem; font-size: var(--text-xs); font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted-foreground); background: var(--canvas); border-bottom: 1px solid var(--border); }
+
+    /* My chat accounts. */
+    .me-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+    .linkbox { display: grid; gap: 1rem; padding: 1.375rem; }
+    .linkbox h2, .accounts h2 { font-size: var(--text-base); font-weight: 650; }
+    .code-row { display: flex; gap: 0.5rem; }
+    .code-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.25rem; letter-spacing: 0.3em; text-transform: uppercase; height: 3rem; }
+    .preview { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.875rem; align-items: center; padding: 1rem; border-radius: var(--radius); background: var(--primary-soft, oklch(96.5% 0.03 255)); box-shadow: inset 0 0 0 1px oklch(85% 0.06 255); }
+    .preview .avatar { width: 2.75rem; height: 2.75rem; }
+    .preview b { display: block; font-size: var(--text-base); }
+    .preview small { color: var(--muted-foreground); font-size: var(--text-sm); }
+    .preview .q { grid-column: 1 / -1; font-size: var(--text-sm); }
+    .accounts { padding: 0; }
+    .accounts h2 { padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
+    .acc { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; gap: 0.25rem 0.875rem; align-items: center; padding: 0.875rem 1.25rem; border-bottom: 1px solid var(--border); }
+    .acc:last-child { border-bottom: 0; }
+    .acc .mark { width: 2.25rem; height: 2.25rem; border-radius: 10px; }
+    .acc .mark svg { width: 1rem; height: 1rem; }
+    .acc b { font-weight: 600; }
+    .acc small { display: block; font-size: var(--text-xs); color: var(--muted-foreground); }
+
+    .empty { display: grid; justify-items: center; gap: 0.5rem; padding: 2.25rem 1.5rem; text-align: center; color: var(--muted-foreground); font-size: var(--text-sm); }
+    .empty b { color: var(--foreground); font-size: var(--text-base); }
+
+    .readonly { display: grid; gap: 0.75rem; }
+
+    @media (max-width: 960px) {
+      .channels, .me-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 520px) {
+      .g-list li { grid-template-columns: 2.25rem minmax(0, 1fr); }
+      .g-list .row-actions { grid-column: 1 / -1; }
+      .code-row { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="proto-bar" role="region" aria-label="Điều khiển bản thiết kế">
+    <strong>Thiết kế · Kênh chat</strong>
+    <fieldset>
+      <legend>Màn</legend>
+      <label><input type="radio" name="view" value="tab" checked><span>Tab Kênh chat của worker</span></label>
+      <label><input type="radio" name="view" value="me"><span>Tài khoản chat của tôi</span></label>
+      <label><input type="radio" name="view" value="member"><span>Tài khoản chat của người khác</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Vai trò</legend>
+      <label><input type="radio" name="role" value="owner" checked><span>Owner / Admin</span></label>
+      <label><input type="radio" name="role" value="manager"><span>Trưởng phòng / Nhân viên</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Worker</legend>
+      <label><input type="radio" name="ws" value="probation"><span>Thử việc</span></label>
+      <label><input type="radio" name="ws" value="active" checked><span>Chính thức</span></label>
+      <label><input type="radio" name="ws" value="off"><span>Đã nghỉ việc</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Telegram</legend>
+      <label><input type="radio" name="tg" value="none"><span>Chưa gắn</span></label>
+      <label><input type="radio" name="tg" value="bad"><span>Token sai</span></label>
+      <label><input type="radio" name="tg" value="privacy"><span>Privacy mode bật</span></label>
+      <label><input type="radio" name="tg" value="active" checked><span>Đang chạy</span></label>
+      <label><input type="radio" name="tg" value="error"><span>Token bị thu hồi</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Zalo</legend>
+      <label><input type="radio" name="zl" value="none" checked><span>Chưa gắn</span></label>
+      <label><input type="radio" name="zl" value="active"><span>Đang chạy</span></label>
+      <label><input type="radio" name="zl" value="unverified"><span>Webhook chưa kiểm được</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Ghép tài khoản</legend>
+      <label><input type="radio" name="link" value="list" checked><span>Đã ghép</span></label>
+      <label><input type="radio" name="link" value="empty"><span>Chưa ghép</span></label>
+      <label><input type="radio" name="link" value="preview"><span>Xác nhận</span></label>
+      <label><input type="radio" name="link" value="invalid"><span>Mã sai</span></label>
+      <label><input type="radio" name="link" value="taken"><span>Của người khác</span></label>
+      <label><input type="radio" name="link" value="limit"><span>Sai quá nhiều</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Hộp thoại</legend>
+      <label><input type="radio" name="dlg" value="none" checked><span>Không</span></label>
+      <label><input type="radio" name="dlg" value="unbind"><span>Gỡ bot</span></label>
+      <label><input type="radio" name="dlg" value="unlink"><span>Gỡ tài khoản</span></label>
+    </fieldset>
+    <a href="worker-profile.html">← Hồ sơ worker</a>
+  </div>
+
+  <div class="app">
+    <nav class="sidebar" aria-label="Điều hướng chính">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">DW</span> Digital Workers</div>
+      <div class="company-switch"><span class="avatar" aria-hidden="true">AP</span><div>Gốm An Phú<small>23 người · 7 nhân viên số</small></div></div>
+      <div class="nav-group">
+        <h2>Làm việc</h2>
+        <a class="nav-link" href="org-chart.html" data-show="view:tab" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-3h14v3"/></svg>Sơ đồ nhân sự số</a>
+        <a class="nav-link" href="org-chart.html" data-show="view:me,member" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-3h14v3"/></svg>Sơ đồ nhân sự số</a>
+        <a class="nav-link" href="approval-inbox.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg>Hộp duyệt việc</a>
+      </div>
+      <div class="nav-group">
+        <h2>Công ty</h2>
+        <a class="nav-link" href="departments.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1M9 17h1M14 17h1"/></svg>Phòng ban</a>
+        <a class="nav-link" href="users.html" data-show="view:tab,me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Người dùng</a>
+        <a class="nav-link" href="users.html" data-show="view:member" aria-current="page" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Người dùng</a>
+      </div>
+      <div class="nav-group">
+        <h2>Của tôi</h2>
+        <!-- New in 6b: reachable from the sidebar footer menu as well (see notes). -->
+        <a class="nav-link" href="?view=me" data-show="view:tab,member"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Tài khoản chat</a>
+        <a class="nav-link" href="?view=me" data-show="view:me" aria-current="page" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Tài khoản chat</a>
+      </div>
+      <div class="sidebar-footer">
+        <span class="avatar" aria-hidden="true" data-show="role:owner">MĐ</span><span data-show="role:owner">Trần Minh Đức<small>Owner</small></span>
+        <span class="avatar a2" aria-hidden="true" data-show="role:manager" hidden>NL</span><span data-show="role:manager" hidden>Nguyễn Thị Lan<small>Trưởng phòng · Kinh doanh</small></span>
+      </div>
+    </nav>
+
+    <main class="main" style="max-width: 76rem">
+
+      <!-- =============================== VIEW 1: worker tab =============================== -->
+      <div data-show="view:tab">
+        <nav class="crumbs" aria-label="Vị trí"><a href="org-chart.html">Sơ đồ nhân sự số</a><span aria-hidden="true">/</span><a href="org-chart.html">Kinh doanh</a><span aria-hidden="true">/</span><a href="worker-profile.html">An · Chăm sóc đại lý</a><span aria-hidden="true">/</span><span aria-current="page">Kênh chat</span></nav>
+
+        <section class="card w-strip" aria-labelledby="wname">
+          <span class="worker-avatar w2" aria-hidden="true" data-show="ws:probation,active">AĐ</span>
+          <span class="worker-avatar off" aria-hidden="true" data-show="ws:off" hidden>AĐ</span>
+          <div style="flex: 1; min-width: 14rem">
+            <h1 id="wname">An · Chăm sóc đại lý
+              <span class="st st-probation" data-show="ws:probation" hidden>Thử việc · ngày 4/14</span>
+              <span class="st st-active" data-show="ws:active">Chính thức</span>
+              <span class="st st-off" data-show="ws:off" hidden>Nghỉ việc</span>
+            </h1>
+            <p>Phòng Kinh doanh · Quản lý: Nguyễn Thị Lan</p>
+          </div>
+        </section>
+
+        <div class="tabs" role="tablist" aria-label="Hồ sơ nhân viên số">
+          <a class="tab" role="tab" aria-selected="false" href="worker-profile.html">Hồ sơ</a>
+          <button class="tab" role="tab" aria-selected="false" type="button">Kỹ năng</button>
+          <button class="tab" role="tab" aria-selected="true" type="button">Kênh chat</button>
+          <button class="tab" role="tab" aria-selected="false" type="button">Quyền dữ liệu</button>
+          <button class="tab" role="tab" aria-selected="false" type="button">Lịch</button>
+          <button class="tab" role="tab" aria-selected="false" type="button">Quy tắc duyệt</button>
+          <button class="tab" role="tab" aria-selected="false" type="button" data-show="role:owner">Việc đã làm</button>
+        </div>
+
+        <!-- Lifecycle callouts (0.2 #146, #154). -->
+        <div class="callout callout-info" style="margin-bottom: 1rem" data-show="ws:probation" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <span><b>An đang thử việc nên chưa nhận việc trên Telegram / Zalo.</b> Bạn vẫn gắn bot trước được; ai nhắn tới sẽ nhận câu "An chỉ nhận việc qua web chat" cho tới khi An lên chính thức.</span>
+        </div>
+        <div class="callout callout-danger" style="margin-bottom: 1rem" data-show="ws:off" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          <span><b>An đã nghỉ việc từ 02/12.</b> Bot đã rời mọi nhóm; ai nhắn riêng sẽ nhận "An đã nghỉ việc." Gỡ bot để xoá token và ngừng nhận tin.</span>
+        </div>
+
+        <div class="callout callout-info" style="margin-bottom: 1rem" data-show="role:manager" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <span>Chỉ Owner / Admin gắn bot và đăng ký nhóm. Muốn giao việc cho An trên app chat, hãy <a href="?view=me&role=manager">ghép tài khoản chat của bạn</a> một lần.</span>
+        </div>
+
+        <div class="channels">
+          <!-- ---------- Telegram ---------- -->
+          <section class="card ch" aria-labelledby="tg-h">
+            <div class="ch-head">
+              <span class="mark tg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></span>
+              <h2 id="tg-h">Telegram</h2>
+              <span class="badge badge-muted" data-show="tg:none,bad" hidden>Chưa gắn</span>
+              <span class="badge badge-success badge-dot" data-show="tg:active ws:probation,active">Đang chạy</span>
+              <span class="badge badge-warning badge-dot" data-show="tg:privacy ws:probation,active" hidden>Cần chỉnh</span>
+              <span class="badge badge-danger badge-dot" data-show="tg:error" hidden>Mất kết nối</span>
+              <span class="badge badge-muted" data-show="tg:active,privacy ws:off" hidden>Chỉ báo nghỉ việc</span>
+            </div>
+
+            <!-- Not connected: Owner / Admin get the setup; others only see that there is no bot. -->
+            <div data-show="tg:none,bad role:owner ws:probation,active" hidden>
+              <p class="ch-sub" style="margin-bottom: 1rem">Mỗi worker một bot riêng. Tạo bot trên <b>tài khoản Telegram của công ty</b> rồi dán token vào đây.</p>
+              <ol class="steps">
+                <li><span>Mở <b>@BotFather</b> trên Telegram, gửi <code class="k">/newbot</code>, đặt tên như <b>An – Gốm An Phú</b>.<small>Mỗi tài khoản Telegram tạo được tối đa 20 bot.</small></span></li>
+                <li><span>Gửi <code class="k">/setprivacy</code>, chọn bot vừa tạo, chọn <b>Disable</b>.<small>Để bot thấy khi ai đó gọi @tên bot trong nhóm.</small></span></li>
+                <li>
+                  <span class="field" style="gap: 0.5rem">
+                    <label for="tg-token">Dán token BotFather gửi</label>
+                    <span class="code-row">
+                      <input class="input" id="tg-token" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA…" aria-describedby="tg-token-hint tg-token-err" data-show="tg:none">
+                      <input class="input" id="tg-token-bad" type="password" autocomplete="off" value="123456789:AAfake" aria-invalid="true" aria-describedby="tg-token-err" data-show="tg:bad" hidden>
+                      <button class="btn btn-primary" type="button">Kiểm tra và gắn</button>
+                    </span>
+                    <span class="hint" id="tg-token-hint">Token được mã hoá khi lưu và không hiện lại.</span>
+                    <span class="error-text" id="tg-token-err" data-show="tg:bad" hidden><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>Telegram không nhận token này. Sao chép lại nguyên dòng token từ BotFather.</span>
+                  </span>
+                </li>
+              </ol>
+            </div>
+            <div class="empty" data-show="tg:none,bad role:manager" hidden><b>Chưa có bot Telegram</b>Owner / Admin sẽ gắn khi An cần làm việc trên Telegram.</div>
+            <div class="empty" data-show="tg:none,bad ws:off role:owner" hidden><b>Không có bot Telegram</b>An đã nghỉ việc nên không gắn bot mới được.</div>
+
+            <!-- Connected (active / privacy / error). -->
+            <div class="bot" data-show="tg:active,privacy,error">
+              <div><b>An – Gốm An Phú</b><div class="handle">@an_gomanphu_bot</div></div>
+              <a class="btn btn-outline" href="#" data-show="tg:active,privacy ws:probation,active">Mở bot</a>
+              <dl>
+                <dt>Gắn từ</dt><dd>28/11/2026</dd>
+                <dt>Token</dt><dd>Đã cấu hình</dd>
+                <dt>Nhóm</dt><dd>2 nhóm đã đăng ký · <span data-show="role:owner">1 nhóm chờ</span><span data-show="role:manager" hidden>chỉ Owner / Admin xem danh sách</span></dd>
+              </dl>
+            </div>
+
+            <div class="callout callout-warning" data-show="tg:privacy ws:probation,active" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+              <span><b>Privacy mode của bot còn bật.</b> Trong nhóm, An sẽ không thấy khi ai gọi @an_gomanphu_bot. Trong @BotFather: <code class="k">/setprivacy</code> → chọn bot → <b>Disable</b>, rồi bấm Kiểm tra lại. Chat riêng vẫn chạy bình thường.</span>
+            </div>
+            <div class="callout callout-danger" data-show="tg:error" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              <span><b>Telegram từ chối token của bot</b> (có thể token đã bị đổi trong @BotFather). An không nhận và không gửi được tin. Gỡ bot rồi gắn lại bằng token mới.</span>
+            </div>
+
+            <div class="ch-actions" data-show="tg:active,privacy,error role:owner">
+              <button class="btn btn-outline" type="button" data-show="tg:active,privacy,error ws:probation,active">Kiểm tra lại</button>
+              <button class="btn btn-ghost" type="button" style="color: var(--destructive-ink)">Gỡ bot</button>
+            </div>
+          </section>
+
+          <!-- ---------- Zalo ---------- -->
+          <section class="card ch" aria-labelledby="zl-h">
+            <div class="ch-head">
+              <span class="mark zl" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+              <h2 id="zl-h">Zalo</h2>
+              <span class="badge badge-muted" data-show="zl:none">Chưa gắn</span>
+              <span class="badge badge-success badge-dot" data-show="zl:active ws:probation,active" hidden>Đang chạy</span>
+              <span class="badge badge-warning badge-dot" data-show="zl:unverified ws:probation,active" hidden>Chưa nhận tin thử</span>
+              <span class="badge badge-muted" data-show="zl:active,unverified ws:off" hidden>Chỉ báo nghỉ việc</span>
+            </div>
+            <p class="ch-sub">Chỉ chat 1:1 (Zalo Bot không vào nhóm). Mỗi người ghép tài khoản Zalo riêng với từng bot.</p>
+
+            <div data-show="zl:none role:owner ws:probation,active">
+              <ol class="steps">
+                <li><span>Tạo bot ở <b>Zalo Bot Platform</b> (bot.zaloplatforms.com) bằng tài khoản Zalo của công ty, đặt tên <b>An – Gốm An Phú</b>.</span></li>
+                <li>
+                  <span class="field" style="gap: 0.5rem">
+                    <label for="zl-token">Dán token của bot</label>
+                    <span class="code-row">
+                      <input class="input" id="zl-token" type="password" autocomplete="off" spellcheck="false" placeholder="Token bot Zalo" aria-describedby="zl-token-hint">
+                      <button class="btn btn-primary" type="button">Kiểm tra và gắn</button>
+                    </span>
+                    <span class="hint" id="zl-token-hint">Token được mã hoá khi lưu và không hiện lại.</span>
+                  </span>
+                </li>
+              </ol>
+            </div>
+            <div class="empty" data-show="zl:none role:manager" hidden><b>Chưa có bot Zalo</b>Owner / Admin sẽ gắn khi An cần làm việc trên Zalo.</div>
+            <div class="empty" data-show="zl:none ws:off role:owner" hidden><b>Không có bot Zalo</b></div>
+
+            <div class="bot" data-show="zl:active,unverified" hidden>
+              <div><b>An – Gốm An Phú</b><div class="handle">Bot Zalo · id 4417…</div></div>
+              <span></span>
+              <dl>
+                <dt>Gắn từ</dt><dd>01/12/2026</dd>
+                <dt>Token</dt><dd>Đã cấu hình</dd>
+                <dt>Người đã ghép</dt><dd>3 người</dd>
+              </dl>
+            </div>
+            <div class="callout callout-warning" data-show="zl:unverified ws:probation,active" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+              <span><b>Zalo đã lưu địa chỉ nhận tin nhưng chưa gửi thử tới được.</b> Nhắn thử bot một câu từ điện thoại. Nếu bot không trả lời trong 1 phút, bấm Kiểm tra lại.</span>
+            </div>
+            <div class="ch-actions" data-show="zl:active,unverified role:owner" hidden>
+              <button class="btn btn-outline" type="button" data-show="ws:probation,active">Kiểm tra lại</button>
+              <button class="btn btn-ghost" type="button" style="color: var(--destructive-ink)">Gỡ bot</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- ---------- Telegram groups (Owner / Admin, bot connected) ---------- -->
+        <section class="card groups" aria-labelledby="g-h" data-show="role:owner tg:active,privacy ws:probation,active">
+          <div class="groups-head">
+            <h2 id="g-h">Nhóm Telegram</h2>
+            <p>Thêm bot vào nhóm trên Telegram, rồi đăng ký ở đây. Người trong nhóm vẫn phải ghép tài khoản mới giao việc được.</p>
+          </div>
+          <div class="g-sec">Chờ đăng ký · 1</div>
+          <ul class="g-list">
+            <li class="wait">
+              <span class="g-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+              <div><b>Đại lý miền Trung</b><small>Bot được thêm hôm qua 16:40 · tự rời sau 7 ngày nếu chưa đăng ký</small></div>
+              <div class="row-actions">
+                <button class="btn btn-ghost" type="button">Từ chối</button>
+                <button class="btn btn-primary" type="button">Đăng ký</button>
+              </div>
+            </li>
+          </ul>
+          <div class="g-sec">Đã đăng ký · 2</div>
+          <ul class="g-list">
+            <li>
+              <span class="g-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+              <div><b>Kinh doanh – Đại lý</b><small>Đăng ký 28/11</small></div>
+              <div class="row-actions"><button class="btn btn-ghost" type="button">Huỷ đăng ký</button></div>
+            </li>
+            <li>
+              <span class="g-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+              <div><b>Kho – Giao hàng</b><small>Đăng ký 30/11</small></div>
+              <div class="row-actions"><button class="btn btn-ghost" type="button">Huỷ đăng ký</button></div>
+            </li>
+          </ul>
+          <details>
+            <summary class="g-sec" style="cursor: pointer; list-style: revert">Đã rời · 1</summary>
+            <ul class="g-list">
+              <li>
+                <span class="g-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></span>
+                <div><b>Hội chợ gốm 2026</b><small>Đã từ chối 25/11 · bot đã rời nhóm. Thêm lại bot vào nhóm này, bot sẽ rời ngay.</small></div>
+                <span></span>
+              </li>
+            </ul>
+          </details>
+        </section>
+      </div>
+
+      <!-- =============================== VIEW 2: my chat accounts =============================== -->
+      <div data-show="view:me" hidden>
+        <header class="page-head">
+          <div>
+            <p class="eyebrow">Của tôi</p>
+            <h1>Tài khoản chat</h1>
+            <p class="muted">Ghép tài khoản Telegram / Zalo của bạn một lần để giao việc cho nhân viên số trên app chat. Worker chỉ làm việc bạn được phép giao.</p>
+          </div>
+        </header>
+
+        <div class="me-grid">
+          <section class="card linkbox" aria-labelledby="lk-h">
+            <h2 id="lk-h">Ghép tài khoản mới</h2>
+            <ol class="steps" data-show="link:list,empty,invalid,taken,limit">
+              <li><span>Trên điện thoại, <b>nhắn riêng một câu bất kỳ</b> cho bot của một nhân viên số (ví dụ @an_gomanphu_bot).<small>Telegram: ghép một lần dùng cho mọi bot của công ty. Zalo: ghép riêng với từng bot.</small></span></li>
+              <li><span>Bot trả lại <b>mã 8 ký tự</b>, dùng được trong 10 phút.</span></li>
+              <li>
+                <span class="field" style="gap: 0.5rem">
+                  <label for="code">Nhập mã</label>
+                  <span class="code-row">
+                    <input class="input code-input" id="code" inputmode="text" autocomplete="one-time-code" maxlength="8" placeholder="K7Q2MZ4X" data-show="link:list,empty" aria-describedby="code-err">
+                    <input class="input code-input" id="code-bad" maxlength="8" value="K7Q2MZ4X" aria-invalid="true" aria-describedby="code-err" data-show="link:invalid,taken,limit" hidden>
+                    <button class="btn btn-primary" type="button" data-show="link:list,empty,invalid,taken">Tiếp tục</button>
+                    <button class="btn btn-primary" type="button" aria-disabled="true" data-show="link:limit" hidden>Tiếp tục</button>
+                  </span>
+                  <span class="error-text" id="code-err" data-show="link:invalid" hidden>Mã không đúng hoặc đã hết hạn. Nhắn bot lại để lấy mã mới.</span>
+                  <span class="error-text" data-show="link:taken" hidden>Tài khoản chat này đã ghép với người khác trong công ty. Nhờ Owner / Admin gỡ ở trang Người dùng nếu đó là tài khoản của bạn.</span>
+                  <span class="error-text" data-show="link:limit" hidden>Bạn nhập sai quá nhiều lần. Thử lại sau 1 giờ.</span>
+                </span>
+              </li>
+            </ol>
+
+            <!-- Preview before linking (0.2 #148): name + username from the chat app. -->
+            <div data-show="link:preview" hidden style="display: grid; gap: 1rem">
+              <div class="preview">
+                <span class="avatar" aria-hidden="true">MĐ</span>
+                <div><b>Minh Đức Trần</b><small>Telegram · @ducgomanphu</small></div>
+                <p class="q">Đây có đúng là tài khoản Telegram của bạn không? Sau khi ghép, ai dùng tài khoản này giao việc sẽ được tính là <b>Trần Minh Đức</b>.</p>
+              </div>
+              <div class="ch-actions" style="justify-content: flex-end">
+                <button class="btn btn-ghost" type="button">Không phải tôi</button>
+                <button class="btn btn-primary" type="button">Ghép tài khoản</button>
+              </div>
+              <p class="hint muted" style="font-size: var(--text-xs)">Mã hết hạn lúc 10:42. Ghép xong, bot sẽ nhắn xác nhận về Telegram.</p>
+            </div>
+          </section>
+
+          <section class="card accounts" aria-labelledby="acc-h">
+            <h2 id="acc-h">Đã ghép</h2>
+            <div data-show="link:list,preview,invalid,taken,limit">
+              <div class="acc">
+                <span class="mark tg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></span>
+                <div><b>Minh Đức Trần</b><small>Telegram · @ducgomanphu · dùng cho mọi bot · ghép 28/11</small></div>
+                <button class="btn btn-ghost" type="button">Gỡ</button>
+              </div>
+              <div class="acc">
+                <span class="mark zl" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+                <div><b>Đức Trần</b><small>Zalo · bot của An · ghép 01/12</small></div>
+                <button class="btn btn-ghost" type="button">Gỡ</button>
+              </div>
+              <div class="acc">
+                <span class="mark zl" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+                <div><b>Đức Trần</b><small>Zalo · bot đã gỡ · ghép 20/11</small></div>
+                <button class="btn btn-ghost" type="button">Gỡ</button>
+              </div>
+            </div>
+            <div class="empty" data-show="link:empty" hidden><b>Chưa ghép tài khoản nào</b>Bạn vẫn giao việc được qua web chat.</div>
+          </section>
+        </div>
+      </div>
+
+      <!-- =============================== VIEW 3: another member's accounts (Owner / Admin) =============================== -->
+      <div data-show="view:member" hidden>
+        <nav class="crumbs" aria-label="Vị trí"><a href="users.html">Người dùng</a><span aria-hidden="true">/</span><span aria-current="page">Hoàng Văn Việt</span></nav>
+        <div data-show="role:owner">
+          <section class="card accounts" aria-labelledby="macc-h" style="max-width: 40rem">
+            <h2 id="macc-h">Tài khoản chat của Hoàng Văn Việt</h2>
+            <div class="acc">
+              <span class="mark tg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></span>
+              <div><b>Viet Hoang</b><small>Telegram · @viethv · ghép 29/11</small></div>
+              <button class="btn btn-ghost" type="button" style="color: var(--destructive-ink)">Gỡ</button>
+            </div>
+            <p class="muted" style="padding: 0.75rem 1.25rem; font-size: var(--text-xs)">Gỡ khi người này đổi số điện thoại, mất máy, hoặc nghỉ làm. Họ ghép lại được bằng mã mới.</p>
+          </section>
+        </div>
+        <div class="callout callout-info" data-show="role:manager" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <span>Chỉ Owner / Admin xem tài khoản chat của người khác.</span>
+        </div>
+      </div>
+
+      <details class="notes" open>
+        <summary>Ghi chú thiết kế cho change 6b · add-channel-telegram-ui</summary>
+        <h3>Đặt ở đâu</h3>
+        <ul>
+          <li><b>Tab "Kênh chat"</b> trong hồ sơ worker (thay tab "sắp có" số 6). Owner / Admin gắn / kiểm tra lại / gỡ bot Telegram và Zalo, đăng ký / từ chối / huỷ đăng ký nhóm (<code>channel.connect</code>, #147).</li>
+          <li><b>"Tài khoản chat"</b> của tôi: mục mới trong nhóm "Của tôi" ở thanh bên (mọi vai trò). Nhập mã, xem tên + username trước khi ghép (#148), danh sách đã ghép, tự gỡ (#149).</li>
+          <li><b>Tài khoản chat của người khác</b>: một khối trong chi tiết người dùng ở trang Người dùng (Owner / Admin, #149).</li>
+        </ul>
+        <h3>API đã có (change 6, 12)</h3>
+        <ul>
+          <li><code>GET/POST/DELETE /api/workers/:id/channels/telegram</code>, <code>POST …/telegram/check</code>; tương tự <code>…/zalo</code>. <code>BotView</code>: <code>status</code>, <code>botName</code>, <code>botUsername</code>, <code>privacyWarning</code>, <code>connectedAt</code>, <code>warning: webhook_unverified</code> (Zalo).</li>
+          <li><code>GET /api/workers/:id/channels/telegram/groups</code>, <code>POST …/groups/:groupId/register|reject|unregister</code>.</li>
+          <li><code>POST /api/me/channel-links/preview</code>, <code>POST /api/me/channel-links</code>, <code>GET</code>, <code>DELETE /api/me/channel-links/:id</code>; <code>GET/DELETE /api/members/:id/channel-links[/:linkId]</code>.</li>
+          <li>Mã lỗi cần câu tiếng Việt: <code>TOKEN_INVALID</code>, <code>NOT_A_BOT</code>, <code>BOT_IN_USE</code>, <code>CHANNEL_EXISTS</code>, <code>WORKER_OFFBOARDED</code>, <code>TELEGRAM_UNAVAILABLE</code>, <code>ZALO_UNAVAILABLE</code>, <code>PUBLIC_URL_NOT_CONFIGURED</code>; <code>CODE_INVALID</code>, <code>ACCOUNT_TAKEN</code>, <code>TOO_MANY_ATTEMPTS</code>; nhóm <code>GROUP_STATE</code>.</li>
+        </ul>
+        <h3>Câu hỏi cho propose 6b</h3>
+        <ul>
+          <li><b>1. Trưởng phòng / Nhân viên thấy tab Kênh chat không?</b> Bản vẽ: thấy trạng thái bot và tên bot (để biết nhắn ai), không thấy danh sách nhóm, không có nút. API <code>GET …/channels/telegram</code> hiện chỉ cho <code>channel.connect</code> → cần route đọc nhẹ hoặc thêm quyền xem.</li>
+          <li><b>2. Số nhóm và số người đã ghép</b> trong thẻ bot: API chưa trả. Bỏ đi, hay thêm vào <code>BotView</code>?</li>
+          <li><b>3. Token bị thu hồi</b>: API không có "thay token" (<code>CHANNEL_EXISTS</code>) → bản vẽ bảo gỡ rồi gắn lại. Gỡ bot làm bot rời mọi nhóm (nhóm sang "đã rời", spec channel-telegram "Gỡ bot"), nên gắn lại phải thêm bot vào nhóm và đăng ký lại. Có thêm route <b>thay token</b> giữ nguyên nhóm không?</li>
+          <li><b>4. Hộp thoại Gỡ bot</b> (bản vẽ có ở "Hộp thoại → Gỡ bot"): nói rõ xoá token, bỏ webhook, bot rời nhóm, người đã ghép Zalo với bot này phải ghép lại.</li>
+          <li><b>5. Huỷ đăng ký nhóm</b> có cần hộp xác nhận không (bot rời nhóm ngay)? Bản vẽ: có, giống Gỡ bot.</li>
+          <li><b>6. Mã ghép trên màn hẹp</b>: ô mã to, chữ in hoa, cách chữ; dán từ Telegram tự bỏ dấu cách.</li>
+        </ul>
+        <h3>Đã có trong quyết định</h3>
+        <ul>
+          <li>#146 chỉ worker Chính thức nhận việc trên kênh thật; #150 / #157 nhóm chờ, tự rời sau 7 ngày, nhóm đã từ chối thêm lại → rời ngay; #151 cảnh báo privacy mode, không chặn; #153 bot tạo trên tài khoản Telegram của khách; #154 nghỉ việc → bot rời nhóm, chat 1:1 báo nghỉ việc.</li>
+        </ul>
+      </details>
+    </main>
+  </div>
+
+  <!-- Dialog: remove bot -->
+  <div class="scrim" data-show="dlg:unbind view:tab role:owner" hidden>
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ub-title" aria-describedby="ub-desc">
+      <header class="dialog-head">
+        <h2 id="ub-title">Gỡ bot Telegram của An?</h2>
+        <p id="ub-desc">@an_gomanphu_bot sẽ ngừng nhận tin ngay.</p>
+      </header>
+      <div class="dialog-body">
+        <ul class="steps" style="list-style: none">
+          <li><span>Token bị xoá khỏi hệ thống, Telegram không gửi tin tới nữa.</span></li>
+          <li><span>Bot rời 2 nhóm đã đăng ký. Gắn lại sau thì phải đăng ký nhóm lại.</span></li>
+          <li><span>Tài khoản Telegram mọi người đã ghép vẫn giữ (dùng chung cho mọi bot).</span></li>
+        </ul>
+      </div>
+      <footer class="dialog-foot">
+        <button class="btn btn-ghost" type="button">Huỷ</button>
+        <button class="btn btn-danger" type="button">Gỡ bot</button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Dialog: unlink my account -->
+  <div class="scrim" data-show="dlg:unlink view:me,member" hidden>
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ul-title" aria-describedby="ul-desc">
+      <header class="dialog-head">
+        <h2 id="ul-title">Gỡ tài khoản Telegram @ducgomanphu?</h2>
+        <p id="ul-desc">Tin từ tài khoản này sẽ không còn được tính là của bạn. Nhắn bot lại để lấy mã và ghép lại khi cần.</p>
+      </header>
+      <footer class="dialog-foot">
+        <button class="btn btn-ghost" type="button">Huỷ</button>
+        <button class="btn btn-danger" type="button">Gỡ</button>
+      </footer>
+    </section>
+  </div>
+
+  <script src="_proto.js"></script>
+</body>
+</html>
