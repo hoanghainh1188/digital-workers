@@ -13,7 +13,7 @@ Change 6 (`add-channel-telegram`) và change 12 (`add-channel-zalo-dm`) đã là
 - **Tài khoản chat của người khác** (Owner / Admin): hộp "Tài khoản chat" mở từ hàng thành viên ở trang Người dùng; gỡ có xác nhận nêu tên người đó.
 - **API đọc mới** `GET /api/workers/:id/channels` (quyền `worker.view`): mỗi kênh chỉ có `status`, `botName`, `botUsername`. Không token, không `connectedAt`, không nhóm. Owner / Admin vẫn dùng các route sẵn có.
 - e2e server trỏ Telegram / Zalo vào bản giả có sẵn (`startFakeTelegram`, `startFakeZalo`), không gọi API thật.
-- **Không làm** (để sau): route "thay token" giữ nguyên nhóm (ghi `docs/requirements.md` mục 5); hiện tin gửi lỗi (`delivery_status`) cho người quản lý (câu hỏi mở trong design); số người đã ghép mỗi bot.
+- **Không làm** (để sau): route "thay token" giữ nguyên nhóm (ghi `docs/requirements.md` mục 5); hiện tin gửi lỗi (`delivery_status`) cho người quản lý (#328: làm sau ở tab "Việc đã làm"); số người đã ghép mỗi bot.
 
 ## Capabilities
 
@@ -35,4 +35,4 @@ Change 6 (`add-channel-telegram`) và change 12 (`add-channel-zalo-dm`) đã là
   - `TELEGRAM_API_ROOT` / `ZALO_API_BASE` trỏ vào bản giả chạy trong tiến trình, `PUBLIC_BASE_URL` là một địa chỉ `https` giả.
   - Thêm route chỉ dùng cho test để giả "bot được thêm vào nhóm".
 - Không thêm thư viện. Không đổi schema.
-- Quyết định ghi vào `docs/requirements.md` 0.2 #324 – #327. Việc "thay token" ghi vào mục 5 "Ngoài phạm vi MVP".
+- Quyết định ghi vào `docs/requirements.md` 0.2 #324 – #328. Việc "thay token" ghi vào mục 5 "Ngoài phạm vi MVP".

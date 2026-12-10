@@ -350,6 +350,7 @@ Nền tảng để SME Việt **tuyển, đào tạo, giao việc và quản lý
 | 325 | 2026-12-10 | **Thẻ bot hiện số nhóm** (đã đăng ký · đang chờ) cho Owner / Admin, đếm từ danh sách nhóm đã tải, không thêm trường API. **Không hiện số người đã ghép** với bot. (`add-channel-telegram-ui`, PR #129 — Harry chốt) |
 | 326 | 2026-12-10 | **Không có route "thay token" trong 6b**: token bị thu hồi thì gỡ bot rồi gắn lại; bot Telegram rời mọi nhóm, phải đăng ký lại. Thay token giữ nguyên nhóm để change sau (mục 5). Hộp Gỡ bot nói rõ hậu quả mỗi kênh: Telegram rời mọi nhóm; Zalo giữ bản ghép, gắn lại đúng bot thì dùng tiếp. (`add-channel-telegram-ui`, PR #129 — Harry chốt) |
 | 327 | 2026-12-10 | **Huỷ đăng ký nhóm Telegram phải qua hộp xác nhận** (bot rời nhóm ngay, muốn dùng lại phải thêm bot vào nhóm rồi đăng ký lại). (`add-channel-telegram-ui`, PR #129 — Harry chốt) |
+| 328 | 2026-12-10 | **Tin gửi lỗi (`delivery_status`) không hiện trong 6b**: lỗi gửi gắn với từng việc chứ không với bot, nên để change sau hiện dấu "gửi lỗi" kèm lý do ở từng việc trong tab "Việc đã làm" (thay lời hứa ở change 6 D1a). Tab Kênh chat chỉ hiện trạng thái bot. (`add-channel-telegram-ui`, PR #130 — Harry chốt) |
 
 ### 0.3. Đề xuất chờ chốt
 

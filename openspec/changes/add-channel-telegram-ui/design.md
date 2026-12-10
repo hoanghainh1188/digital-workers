@@ -23,7 +23,7 @@ Xem proposal.md (Why). Hiện trạng liên quan:
 
 **Non-Goals:**
 - Route thay token giữ nguyên nhóm (#326, ghi mục 5 của `requirements.md`).
-- Hiện tin gửi lỗi (`delivery_status`) cho người quản lý (xem Open Questions).
+- Hiện tin gửi lỗi (`delivery_status`) cho người quản lý (0.2 #328).
 - Số người đã ghép mỗi bot (#325).
 - Gắn bot cho Trưởng phòng (vẫn theo #147).
 
@@ -113,4 +113,4 @@ Không có migration. Triển khai như bình thường; tab giữ chỗ "sắp 
 
 ## Open Questions
 
-- **Hiện tin gửi lỗi cho người quản lý** (`delivery_status`, change 6 D1a hứa "màn 6b hiện trạng thái này"). Bản vẽ chưa có. Đề xuất: **không làm trong 6b**; làm sau trong tab "Việc đã làm" (mỗi việc có dấu "gửi lỗi" kèm lý do), vì lỗi gửi gắn với từng việc chứ không với bot. Cần Harry chốt trên PR propose.
+Không còn. Tin gửi lỗi (`delivery_status`, change 6 D1a) đã chốt không làm trong 6b: để change sau hiện dấu "gửi lỗi" ở từng việc trong tab "Việc đã làm" (0.2 #328).
