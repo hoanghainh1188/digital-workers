@@ -45,6 +45,20 @@ export function apiErrorMessage(error: unknown): string {
   return isMessageKey(key) ? t(key) : t('app.error.generic');
 }
 
+/**
+ * Sections of a 422 `missing_sections` (change add-skill-builder-ui D7), in the api's order,
+ * for the editor's "go to" buttons; null for any other error.
+ */
+export function missingSectionsOf(error: unknown): string[] | null {
+  if (!(error instanceof ApiError) || error.code !== 'missing_sections') return null;
+  const info = error.info;
+  if (typeof info !== 'object' || info === null) return null;
+  const { sections } = info as { sections?: unknown };
+  if (!Array.isArray(sections)) return null;
+  const names = sections.filter((item): item is string => typeof item === 'string');
+  return names.length ? names : null;
+}
+
 /** `details` of a 422 `missing_sections`: how many `[CẦN BỔ SUNG` remain and where. */
 function missingSections(info: unknown): { count: number; sections: string } | null {
   if (typeof info !== 'object' || info === null) return null;

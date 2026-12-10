@@ -403,3 +403,39 @@ export function sessionFilePath(filename: string): string | null {
   if (!ALLOWED_EXTENSIONS.has(ext)) return null;
   return `${FILES_FOLDER}/${filename}`;
 }
+
+// ── Trials (D9) ─────────────────────────────────────────────────────────────
+
+/** Seconds of a step or a run from its cumulative `ms` (D9): whole seconds, at least 0. */
+export const secondsOf = (ms: number) => Math.max(0, Math.round(ms / 1_000));
+
+/** "n bước · s giây · tiền" of a trial: the run lasts until its last step or its answer. */
+export function trialSummary(result: TrialResult): string {
+  const lastMs = result.steps.reduce((max, step) => Math.max(max, step.ms), 0);
+  return tf('builder.test.summary', {
+    steps: result.steps.length,
+    seconds: secondsOf(lastMs),
+    amount: formatVnd(result.chargeVnd),
+  });
+}
+
+/** The set the trial runs on: the chosen one while it exists, else the first. */
+export function chosenTestData(view: SessionView, chosen: string | null): TestData | null {
+  return view.testData.find((set) => set.id === chosen) ?? view.testData[0] ?? null;
+}
+
+/** Caps the session view shows by itself (`capReason`); credit has no such field. */
+const VIEW_CAP_CODES = new Set(['SESSION_CAP', 'DAILY_CAP']);
+
+/**
+ * What a failed command does to the screen (D5, D6): a 404 ends the session; a cap the page
+ * already shows is silent; anything else (409 `SKILL_CHANGED`, `BUSY`, …) keeps the session
+ * and shows its sentence.
+ */
+export function commandFailure(
+  error: unknown,
+): { kind: 'ended' } | { kind: 'silent' } | { kind: 'notice'; text: string } {
+  if (isSessionGone(error)) return { kind: 'ended' };
+  if (error instanceof ApiError && VIEW_CAP_CODES.has(error.code)) return { kind: 'silent' };
+  return { kind: 'notice', text: builderErrorText(error) };
+}

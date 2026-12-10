@@ -3,13 +3,20 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { t, tf } from '@/i18n/t';
-import { assistantErrorText, type SessionView, type TranscriptEntry } from '@/lib/skill-builder';
+import {
+  assistantErrorText,
+  type SessionView,
+  type TestData,
+  type TranscriptEntry,
+  type TrialResult,
+} from '@/lib/skill-builder';
 import { Conversation, replyRounds } from './conversation.tsx';
 import { CostBox } from './cost-box.tsx';
 import { DraftChecks } from './draft-checks.tsx';
 import { markedParts } from './skill-md-view.tsx';
 import { pickFiles } from './start-form.tsx';
 import { StepsStrip } from './steps-strip.tsx';
+import { TestPane, type TestPaneActions, TrialView } from './test-pane.tsx';
 
 /** Builder components (change add-skill-builder-ui half 1): pure parts and static markup. */
 
@@ -20,6 +27,24 @@ function render(node: ReactElement): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
+
+const FULL_DRAFT = [
+  '---',
+  'name: xac-nhan-don',
+  'description: Soạn tin xác nhận đơn.',
+  '---',
+  '# Xác nhận đơn',
+  '## Khi nào dùng',
+  '- Đại lý nhắn đặt hàng.',
+  '## Cần có',
+  '- Tồn kho.',
+  '## Các bước',
+  '1. Đọc đơn.',
+  '## Không được làm',
+  '- Không tự gửi.',
+  '## Kết quả trả về',
+  '- Tin nháp.',
+].join('\n');
 
 const SKILL_MD = [
   '---',
@@ -197,5 +222,130 @@ describe('static markup', () => {
       <DraftChecks view={taken} disabled={false} onRename={async () => undefined} />,
     );
     expect(markup).toContain('value="xac-nhan-don-2"');
+  });
+});
+
+const set = (over: Partial<TestData> = {}): TestData => ({
+  id: 'd1',
+  label: 'Đại lý Hồng Phát · hạng Vàng',
+  input: 'Em đặt 40 bình hoa men lam BH-12.',
+  toolData: 'Tồn kho giả: BH-12 còn 25',
+  author: 'assistant',
+  ...over,
+});
+
+const trial = (over: Partial<TrialResult> = {}): TrialResult => ({
+  steps: [
+    { tool: 'load_skill', simulated: false, ms: 400 },
+    { tool: 'sheets_read_range', simulated: true, ms: 2_600 },
+  ],
+  answer: 'Dạ, BH-12 còn 25 bình.\n<b>Giao Cầu Giấy</b>',
+  stopReason: 'answer',
+  chargeVnd: 1_260,
+  notes: [],
+  at: '2026-12-10T02:00:00.000Z',
+  ...over,
+});
+
+const noActions: TestPaneActions = {
+  onAdd: async () => null,
+  onUpdate: async () => null,
+  onRemove: async () => undefined,
+  onGenerate: async () => undefined,
+  onTrial: async () => undefined,
+  onNotRight: () => undefined,
+};
+
+describe('chạy thử (half 2)', () => {
+  it('trial: steps with tool labels and "giả lập", plain-text answer, stop, summary', () => {
+    const markup = render(
+      <TrialView result={trial()} readOnly={false} onNotRight={() => undefined} />,
+    );
+    expect(markup).toContain(t('builder.tool.load_skill'));
+    expect(markup).toContain(t('builder.tool.sheets_read_range'));
+    expect(markup.match(new RegExp(t('builder.trial.simulated'), 'g'))).toHaveLength(1);
+    expect(markup).toContain('&lt;b&gt;Giao Cầu Giấy&lt;/b&gt;');
+    expect(markup).not.toContain('<b>Giao');
+    expect(markup).toContain(t('builder.stop.answer'));
+    expect(markup).toContain(
+      tf('builder.test.summary', { steps: 2, seconds: 3, amount: '1.260đ' }),
+    );
+    expect(markup).toContain(t('builder.test.ask'));
+  });
+
+  it('"Chưa đúng" is hidden while capped: the answer box is off', () => {
+    const shown = render(
+      <TrialView result={trial()} readOnly={false} onNotRight={() => undefined} />,
+    );
+    expect(shown).toContain(t('builder.test.wrong'));
+    const capped = render(
+      <TrialView result={trial()} readOnly={false} canAsk={false} onNotRight={() => undefined} />,
+    );
+    expect(capped).not.toContain(t('builder.test.wrong'));
+    expect(capped).toContain(t('builder.test.right'));
+  });
+
+  it('every stop reason of the runner and the scripts note have a sentence', () => {
+    for (const reason of [
+      'answer',
+      'max_steps',
+      'max_seconds',
+      'max_charge',
+      'session_cap',
+      'daily_cap',
+      'credit_exhausted',
+      'script_timeout',
+      'error',
+    ]) {
+      const markup = render(
+        <TrialView result={trial({ stopReason: reason })} readOnly onNotRight={() => undefined} />,
+      );
+      expect(markup).toContain(html(t(`builder.stop.${reason}` as Parameters<typeof t>[0])));
+    }
+    const notes = render(
+      <TrialView
+        result={trial({ notes: ['scripts_not_run'] })}
+        readOnly
+        onNotRight={() => undefined}
+      />,
+    );
+    expect(notes).toContain(t('builder.note.scripts_not_run'));
+  });
+
+  it('test pane: sets as a radiogroup with GIẢ and source, run button, trials left', () => {
+    const markup = render(
+      <TestPane
+        view={view({ skillMd: FULL_DRAFT, testData: [set(), set({ id: 'd2', author: 'user' })] })}
+        readOnly={false}
+        actions={noActions}
+      />,
+    );
+    expect(markup).toContain('role="radiogroup"');
+    expect(markup).toContain(t('builder.test.fake'));
+    expect(markup).toContain(t('builder.test.byAssistant'));
+    expect(markup).toContain(t('builder.test.byUser'));
+    expect(markup).toContain(t('builder.test.run'));
+    expect(markup).toContain(tf('builder.test.trialsLeft', { n: 10 }));
+    expect(markup).toContain(t('builder.test.noResult'));
+  });
+
+  it('test pane: no sets → generate and write your own; no trials left → said', () => {
+    const empty = render(
+      <TestPane view={view({ skillMd: FULL_DRAFT })} readOnly={false} actions={noActions} />,
+    );
+    expect(empty).toContain(t('builder.test.generate'));
+    expect(empty).toContain(t('builder.test.writeOwn'));
+    const spent = render(
+      <TestPane
+        view={view({
+          skillMd: FULL_DRAFT,
+          testData: [set()],
+          cost: { ...view().cost, trialCount: 10 },
+        })}
+        readOnly={false}
+        actions={noActions}
+      />,
+    );
+    expect(spent).toContain(t('builder.test.noTrials'));
   });
 });

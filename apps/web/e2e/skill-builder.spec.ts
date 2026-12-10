@@ -306,3 +306,161 @@ async function expectExpiry(browser: Browser) {
   await expect(page.getByLabel(vi['builder.start.story'])).toBeVisible();
   await context.close();
 }
+
+// ── Half 2 (task 5.2): trials, the Saved screen, edit sessions ──────────────
+
+const TRIAL_ANSWER =
+  'Dạ, em xác nhận đơn: BH-12 còn 25 bình, giao trước 25 bình, 15 bình giao sau.';
+
+async function addSet(page: Page, label: string) {
+  await page.getByRole('button', { name: vi['builder.test.add'] }).click();
+  const dialog = page.getByRole('dialog', { name: vi['builder.test.dialogAdd'] });
+  await dialog.getByLabel(vi['builder.test.label']).fill(label);
+  await dialog.getByLabel(vi['builder.test.input']).fill(`Lấy 5 đĩa cho ${label}.`);
+  await dialog.getByRole('button', { name: vi['builder.test.save'] }).click();
+  return dialog;
+}
+
+test('Nhân viên: chạy thử bộ "Đại lý Hồng Phát", tối đa 5 bộ, lưu → Đã lưu', async ({
+  page,
+  browser,
+}) => {
+  await ownerCompany(page, 'Gốm Chu Đậu');
+  const staff = await member(page, browser);
+  const mine = staff.page;
+  await startSession(mine);
+  await answer(mine, ANSWER);
+  await expect(mine.getByText('Xong bản nháp, đủ 5 mục.')).toBeVisible();
+
+  // The Chạy thử tab: the assistant's two sets, the first chosen.
+  await mine.getByRole('tab', { name: vi['builder.draft.tabTest'] }).click();
+  await expect(mine.getByRole('tab', { name: vi['builder.draft.tabTest'] })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const sets = mine.getByRole('radiogroup');
+  await expect(sets.getByRole('radio')).toHaveCount(2);
+  await expect(sets.getByRole('radio', { name: /Đại lý Hồng Phát/ })).toBeChecked();
+  await expect(mine.getByText(vi['builder.test.note'])).toBeVisible();
+
+  // Run it: the sheet read is simulated, the worker answers.
+  await mine.getByRole('button', { name: vi['builder.test.run'] }).click();
+  const result = mine.getByRole('region', { name: vi['builder.test.result'] });
+  await expect(result).toBeVisible({ timeout: 15_000 });
+  await expect(result).toContainText(vi['builder.tool.sheets_read_range']);
+  await expect(result).toContainText(vi['builder.trial.simulated']);
+  await expect(result).toContainText(TRIAL_ANSWER);
+  await expect(result).toContainText(vi['builder.stop.answer']);
+  await expect(result).toContainText(/\d+ bước · \d+ giây · [\d.]+đ/);
+  await expect(mine.getByText(fill(vi['builder.test.trialsLeft'], { n: 9 }))).toBeVisible();
+  await shoot(mine, 'trial');
+
+  // The chosen set survives a trip to the SKILL.md tab.
+  await sets.getByRole('radio', { name: /Đại lý Minh Châu/ }).check();
+  await mine.getByRole('tab', { name: vi['builder.draft.tabSkill'] }).click();
+  await mine.getByRole('tab', { name: vi['builder.draft.tabTest'] }).click();
+  await expect(sets.getByRole('radio', { name: /Đại lý Minh Châu/ })).toBeChecked();
+
+  // Five sets at most: the sixth is refused and the list stays at five.
+  for (const label of ['Đại lý Thu Hà', 'Đại lý Phúc An', 'Đại lý Kim Liên']) {
+    const dialog = await addSet(mine, label);
+    await expect(dialog).toHaveCount(0);
+  }
+  await expect(sets.getByRole('radio')).toHaveCount(5);
+  const sixth = await addSet(mine, 'Đại lý Bảo Ngọc');
+  await expect(sixth.getByText(fill(vi['error.TEST_DATA_LIMIT'], { max: 5 }))).toBeVisible();
+  await sixth.getByRole('button', { name: vi['builder.test.cancel'] }).click();
+  await expect(sets.getByRole('radio')).toHaveCount(5);
+
+  // Save: the Saved screen with the next steps and the submit link, no assign button.
+  await mine.getByRole('button', { name: vi['builder.save'], exact: true }).click();
+  await expect(
+    mine.getByRole('heading', { name: fill(vi['builder.saved.title'], { title: TITLE }) }),
+  ).toBeVisible();
+  await expect(mine.getByText(vi['builder.saved.isDraftMember'])).toBeVisible();
+  await expect(mine.getByRole('link', { name: vi['builder.saved.submit'] })).toBeVisible();
+  await expect(mine.getByRole('button', { name: /Giao/ })).toHaveCount(0);
+  await mine.goto('/skills');
+  await expect(mine.getByText('xac-nhan-don-dai-ly')).toBeVisible();
+  await staff.close();
+});
+
+test('Owner sửa bằng trò chuyện: v1 → v2 nháp, 422 chỉ đúng dấu; công ty B không thấy', async ({
+  page,
+  browser,
+}) => {
+  const companyId = await ownerCompany(page, 'Gốm Phù Lãng');
+  const me = (await (
+    await page.request.get('/api/me', { headers: { origin: ORIGIN } })
+  ).json()) as { member: { id: string } };
+  const res = await page.request.post(`${API}/__e2e/skills-approved`, {
+    data: { companyId, memberId: me.member.id, name: 'lap-bao-gia' },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const { skillId } = (await res.json()) as { skillId: string };
+
+  // From the skill: what the edit starts from, and no session until "Bắt đầu sửa".
+  await page.goto(`/skills/${skillId}`);
+  await page.getByRole('link', { name: vi['skill.editByChat'] }).click();
+  await expect(page).toHaveURL(`/skills/${skillId}/builder`);
+  await expect(
+    page.getByText(fill(vi['builder.edit.next'], { n: 2, name: 'lap-bao-gia' })),
+  ).toBeVisible();
+  await page.getByRole('link', { name: vi['builder.crumb'] }).first().click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await page.goto(`/skills/${skillId}/builder`);
+  await page.getByRole('button', { name: vi['builder.edit.start'] }).click();
+  await expect(page.getByText('Xong bản nháp, đủ 5 mục.')).toBeVisible();
+  await expect(page.getByText(fill(vi['builder.draft.diff'], { n: 1 }))).toBeVisible();
+  await expect(page.getByRole('button', { name: vi['builder.draft.addFile'] })).toHaveCount(0);
+  await expect(page.getByText(vi['builder.edit.filesLocked'])).toBeVisible();
+  await shoot(page, 'edit');
+
+  // By hand: two sections become [CẦN BỔ SUNG], then save as v2 draft.
+  await page.getByRole('button', { name: vi['builder.draft.edit'] }).click();
+  const box = page.locator('#builder-skill-md');
+  const text = await box.inputValue();
+  await box.fill(
+    text
+      .replace('1. Đọc đơn.', '[CẦN BỔ SUNG: Bước đầu tiên là gì?]')
+      .replace(
+        '- Bản nháp tin nhắn xác nhận gửi cho người giao việc.',
+        '[CẦN BỔ SUNG: Trả về gì?]',
+      ),
+  );
+  await page.getByRole('button', { name: vi['builder.draft.saveEdit'] }).click();
+  await expect(page.locator('mark[data-section]')).toHaveCount(2);
+  await page.getByRole('button', { name: fill(vi['builder.saveEdit'], { n: 2 }) }).click();
+  await expect(
+    page.getByRole('heading', {
+      name: fill(vi['builder.saved.editTitle'], { title: TITLE, n: 2 }),
+    }),
+  ).toBeVisible();
+
+  // Submit from the editor: 422, the sections as buttons, the marker selected.
+  await page.getByRole('link', { name: vi['builder.saved.submit'] }).click();
+  await expect(page).toHaveURL(`/skills/${skillId}/edit`);
+  await page.getByLabel(vi['editor.changeNote']).fill('Thêm bước kiểm tồn kho.');
+  await page.getByRole('button', { name: vi['editor.submit'] }).click();
+  const alert = page.getByRole('alert').filter({ hasText: vi['editor.missing.goto'] });
+  await expect(alert).toContainText('Còn 2 chỗ cần bổ sung');
+  await expect(alert.getByRole('button', { name: 'Kết quả trả về' })).toBeVisible();
+  await alert.getByRole('button', { name: 'Các bước' }).click();
+  const selected = await page.locator('#skill-md').evaluate((element) => {
+    const area = element as HTMLTextAreaElement;
+    return {
+      focused: document.activeElement === area,
+      text: area.value.slice(area.selectionStart, area.selectionEnd),
+    };
+  });
+  expect(selected).toEqual({ focused: true, text: '[CẦN BỔ SUNG: Bước đầu tiên là gì?]' });
+
+  // Company B: the id of A's skill is "not found", with no button and no session.
+  const other = await browser.newContext();
+  const otherPage = await other.newPage();
+  await ownerCompany(otherPage, 'Gốm Thổ Hà');
+  await otherPage.goto(`/skills/${skillId}/builder`);
+  await expect(otherPage.getByText(vi['builder.edit.notFound'])).toBeVisible();
+  await expect(otherPage.getByRole('button', { name: vi['builder.edit.start'] })).toHaveCount(0);
+  await other.close();
+});

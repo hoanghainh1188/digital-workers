@@ -124,6 +124,7 @@ export const skillsVi = {
   'editor.saveFirst': 'Lưu nháp trước khi gửi duyệt.',
   'editor.back': 'Về kỹ năng',
   'editor.reload': 'Tải lại bản nháp mới',
+  'editor.missing.goto': 'Đi tới chỗ cần bổ sung',
 
   'import.title': 'Nhập kỹ năng từ .zip',
   'import.lead':

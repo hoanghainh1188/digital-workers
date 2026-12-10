@@ -1,7 +1,13 @@
 import { signupInput } from '@dw/core/schemas';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api.ts';
-import { apiErrorMessage, fieldErrorMessage, fromZodIssues, toFieldErrors } from './form-errors.ts';
+import {
+  apiErrorMessage,
+  fieldErrorMessage,
+  fromZodIssues,
+  missingSectionsOf,
+  toFieldErrors,
+} from './form-errors.ts';
 
 const valid = {
   companyName: 'Gốm An Phú',
@@ -81,5 +87,21 @@ describe('Zod error → Vietnamese field message', () => {
         apiErrorMessage(new ApiError(429, 'INVITATION_RESEND_LIMITED', { retryAfter: null })),
       ).toBe('Lời mời này đã gửi lại đủ 3 lần. Huỷ lời mời rồi mời lại nếu cần.');
     });
+  });
+});
+
+describe('missingSectionsOf (change add-skill-builder-ui D7)', () => {
+  it('reads the sections of a 422 missing_sections, in order', () => {
+    const error = new ApiError(422, 'missing_sections', {
+      count: 2,
+      sections: ['Các bước', 'Kết quả trả về'],
+    });
+    expect(missingSectionsOf(error)).toEqual(['Các bước', 'Kết quả trả về']);
+  });
+
+  it('null for other errors and for details without sections', () => {
+    expect(missingSectionsOf(new ApiError(409, 'DRAFT_CHANGED'))).toBeNull();
+    expect(missingSectionsOf(new ApiError(422, 'missing_sections', { count: 1 }))).toBeNull();
+    expect(missingSectionsOf(new Error('x'))).toBeNull();
   });
 });
