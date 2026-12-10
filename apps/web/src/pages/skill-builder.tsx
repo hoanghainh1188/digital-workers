@@ -11,10 +11,12 @@ import { LeaveDialog } from '@/components/skill-builder/leave-dialog';
 import { SavedPanel } from '@/components/skill-builder/saved-panel';
 import { StartForm } from '@/components/skill-builder/start-form';
 import { StepsStrip } from '@/components/skill-builder/steps-strip';
+import { TestPane } from '@/components/skill-builder/test-pane';
 import { useBuilder } from '@/components/skill-builder/use-builder';
 import { Button, Spinner } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { t, tf } from '@/i18n/t';
+import type { MessageKey } from '@/i18n/vi';
 import {
   builderErrorText,
   capped,
@@ -55,6 +57,7 @@ export function SkillBuilderPage({ role, skillId }: { role: Role; skillId?: stri
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  const [tab, setTab] = useState<'draft' | 'test'>('draft');
   const now = useNow(builder.dirty);
 
   const blocker = useBlocker({
@@ -94,7 +97,7 @@ export function SkillBuilderPage({ role, skillId }: { role: Role; skillId?: stri
     view: builder.sessionId ? view : null,
     saved: Boolean(builder.saved),
     ended: Boolean(builder.ended),
-    tab: 'draft',
+    tab,
   });
 
   return (
@@ -143,6 +146,7 @@ export function SkillBuilderPage({ role, skillId }: { role: Role; skillId?: stri
           manager={manager}
           onAnother={() => {
             builder.reset();
+            setTab('draft');
             setStory('');
             setFiles([]);
           }}
@@ -153,7 +157,12 @@ export function SkillBuilderPage({ role, skillId }: { role: Role; skillId?: stri
           builder={builder}
           manager={manager}
           now={now}
-          onNewSession={() => builder.reset()}
+          tab={tab}
+          onTab={setTab}
+          onNewSession={() => {
+            setTab('draft');
+            builder.reset();
+          }}
         />
       ) : (
         <p className="flex items-center gap-2 text-muted-foreground">
@@ -184,12 +193,16 @@ function Workspace({
   builder,
   manager,
   now,
+  tab,
+  onTab,
   onNewSession,
 }: {
   view: SessionView;
   builder: ReturnType<typeof useBuilder>;
   manager: boolean;
   now: number;
+  tab: 'draft' | 'test';
+  onTab: (tab: 'draft' | 'test') => void;
   onNewSession: () => void;
 }) {
   const ended = builder.ended;
@@ -227,6 +240,14 @@ function Workspace({
           {t('builder.cost.capTitle')}
         </Callout>
       ) : null}
+      {view.mode === 'edit' && view.base ? (
+        <p className="text-sm text-muted-foreground">
+          {tf('builder.edit.onBase', {
+            n: view.base.number,
+            status: t(`skill.version.${view.base.status}` as MessageKey),
+          })}
+        </p>
+      ) : null}
       {builder.actionError ? (
         <Callout tone="danger" role="alert">
           {builder.actionError}
@@ -249,6 +270,22 @@ function Workspace({
           onRename={builder.rename}
           onAddFiles={builder.addFiles}
           onRemoveFile={builder.removeFile}
+          tab={tab}
+          onTab={onTab}
+          testPane={
+            <TestPane
+              view={view}
+              readOnly={Boolean(ended)}
+              actions={{
+                onAdd: builder.addTestData,
+                onUpdate: builder.updateTestData,
+                onRemove: builder.removeTestData,
+                onGenerate: builder.generateTestData,
+                onTrial: builder.trial,
+                onNotRight: () => document.getElementById('builder-answer')?.focus(),
+              }}
+            />
+          }
           footer={
             <div className="grid gap-3 border-t pt-4">
               <CostBox cost={view.cost} manager={manager} />

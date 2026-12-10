@@ -1,4 +1,4 @@
-import { FileText, Paperclip, Pencil, Trash2 } from 'lucide-react';
+import { FileText, FlaskConical, Paperclip, Pencil, Trash2 } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { CheckList } from '@/components/skills/check-list';
 import { Button, Spinner } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import {
   draftHeader,
   findMarker,
   frameSections,
+  hasFullFrame,
   MAX_SESSION_FILES,
   type SessionView,
   sessionFilePath,
@@ -35,7 +36,7 @@ function headLine(view: SessionView, name: string | null): string {
 /**
  * Khung bản nháp (spec "Khung bản nháp", "Sửa tay trên web", "Kiểm tra gói trên màn"): the
  * 5 sections with markers, `SKILL.md` (read or edit by hand), diff of an edit session,
- * files, checks. `testTab` is the Chạy thử tab of half 2.
+ * files, checks; and the Chạy thử tab (`testPane`), off until the draft has its 5 sections (D9).
  */
 export function DraftPane({
   view,
@@ -44,6 +45,9 @@ export function DraftPane({
   onRename,
   onAddFiles,
   onRemoveFile,
+  tab,
+  onTab,
+  testPane,
   footer,
 }: {
   view: SessionView;
@@ -52,6 +56,9 @@ export function DraftPane({
   onRename: (name: string) => Promise<void>;
   onAddFiles: (files: File[]) => Promise<string | null>;
   onRemoveFile: (path: string) => Promise<void>;
+  tab: 'draft' | 'test';
+  onTab: (tab: 'draft' | 'test') => void;
+  testPane: ReactNode;
   footer?: ReactNode;
 }) {
   const header = draftHeader(view.skillMd);
@@ -62,6 +69,8 @@ export function DraftPane({
   const [saving, setSaving] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const started = view.skillMd.trim() !== '' && (view.started || view.mode === 'edit');
+  const frameReady = hasFullFrame(view.skillMd);
+  const testing = tab === 'test' && frameReady;
 
   function jump(section: string) {
     if (editing && editor.current) {
@@ -96,22 +105,38 @@ export function DraftPane({
         <p className="text-xs text-muted-foreground">{headLine(view, header.name)}</p>
       </header>
       <div role="tablist" aria-label={t('builder.draft.tabs')} className="flex gap-1 border-b">
-        <button
-          id="builder-tab-skill"
-          type="button"
-          role="tab"
-          aria-selected="true"
-          aria-controls="builder-tab-skill-panel"
-          className="-mb-px border-b-2 border-primary px-3 py-2 text-sm font-medium text-primary-ink"
-        >
+        <TabButton id="skill" selected={!testing} onSelect={() => onTab('draft')}>
           <FileText aria-hidden="true" className="mr-1.5 inline size-4" />
           {t('builder.draft.tabSkill')}
-        </button>
+        </TabButton>
+        <TabButton
+          id="test"
+          selected={testing}
+          disabled={!frameReady}
+          title={frameReady ? undefined : t('builder.draft.tabTestDisabled')}
+          onSelect={() => onTab('test')}
+        >
+          <FlaskConical aria-hidden="true" className="mr-1.5 inline size-4" />
+          {t('builder.draft.tabTest')}
+        </TabButton>
+      </div>
+      {frameReady ? null : (
+        <p className="-mt-2 text-xs text-muted-foreground">{t('builder.draft.tabTestDisabled')}</p>
+      )}
+      <div
+        id="builder-tab-test-panel"
+        role="tabpanel"
+        aria-labelledby="builder-tab-test"
+        hidden={!testing}
+        className="grid gap-4"
+      >
+        {testing ? testPane : null}
       </div>
       <div
         id="builder-tab-skill-panel"
         role="tabpanel"
         aria-labelledby="builder-tab-skill"
+        hidden={testing}
         className="grid gap-4"
       >
         <SectionList sections={sections} writing={view.busy} onJump={jump} />
@@ -203,6 +228,43 @@ export function DraftPane({
   );
 }
 
+function TabButton({
+  id,
+  selected,
+  disabled,
+  title,
+  onSelect,
+  children,
+}: {
+  id: 'skill' | 'test';
+  selected: boolean;
+  disabled?: boolean;
+  title?: string;
+  onSelect: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      id={`builder-tab-${id}`}
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      aria-controls={`builder-tab-${id}-panel`}
+      disabled={disabled}
+      title={title}
+      onClick={onSelect}
+      className={cn(
+        '-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        selected
+          ? 'border-primary text-primary-ink'
+          : 'border-transparent text-muted-foreground hover:text-foreground',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 function SectionList({
   sections,
   writing,
@@ -279,7 +341,11 @@ function DiffView({
         </span>
       </h3>
       {changed ? (
-        <pre className="max-h-64 overflow-auto rounded-lg bg-canvas p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
+        <pre
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable block must be reachable by keyboard
+          tabIndex={0}
+          className="max-h-64 overflow-auto rounded-lg bg-canvas p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words"
+        >
           {diff.lines.map((line, index) =>
             keep.has(index) ? (
               <span

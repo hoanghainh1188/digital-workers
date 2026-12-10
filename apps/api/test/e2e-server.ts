@@ -178,6 +178,7 @@ const fake = createFakeModels({
 });
 fake.route = (request) =>
   builderRoute(request) ??
+  trialRoute(request) ??
   demoSendRoute(request) ??
   sheetsWriteRoute(request) ??
   emailSendRoute(request);
@@ -335,6 +336,61 @@ const app = buildApp({
   checkDatabase: async () => listener.healthy(),
   platform,
 });
+/** SKILL.md of the approved v1 that /__e2e/skills-approved writes (task 5.2). */
+const APPROVED_SKILL_MD = (name: string) =>
+  [
+    '---',
+    `name: "${name}"`,
+    'description: "Lập báo giá cho đại lý theo bảng giá. Dùng khi đại lý hỏi giá."',
+    '---',
+    '# Lập báo giá',
+    '',
+    '## Khi nào dùng',
+    '',
+    '- Đại lý hỏi giá một hay nhiều mã hàng.',
+    '',
+    '## Cần có',
+    '',
+    '- Bảng giá đại lý.',
+    '',
+    '## Các bước',
+    '',
+    '1. Đọc tin hỏi giá.',
+    '2. Tra bảng giá.',
+    '3. Soạn báo giá.',
+    '',
+    '## Không được làm',
+    '',
+    '- Không tự giảm giá.',
+    '',
+    '## Kết quả trả về',
+    '',
+    '- Bản nháp báo giá gửi cho người giao việc.',
+    '',
+  ].join('\n');
+
+/** A skill with v1 approved and current, for the edit session e2e (task 5.2). */
+app.post('/__e2e/skills-approved', async (request, reply) => {
+  const body = (request.body ?? {}) as { companyId?: string; memberId?: string; name?: string };
+  if (!body.companyId || !body.memberId || !body.name) {
+    return reply.status(400).send({ error: 'companyId, memberId and name are required' });
+  }
+  const tenant = {
+    companyId: body.companyId,
+    companyName: 'e2e',
+    departmentId: '',
+    ownerMemberId: body.memberId,
+  };
+  const skillId = await addSkill(database, tenant, body.name);
+  await addSkillVersion(database, tenant, skillId, {
+    number: 1,
+    description: 'Lập báo giá cho đại lý theo bảng giá. Dùng khi đại lý hỏi giá.',
+    files: { 'SKILL.md': APPROVED_SKILL_MD(body.name) },
+    approve: true,
+  });
+  return { skillId };
+});
+
 /** Adds `vnd` to a builder session's spend, to reach the cap without 20.000đ of turns (D11). */
 app.post('/__e2e/skill-builder/spend', async (request, reply) => {
   const body = (request.body ?? {}) as { companyId?: string; sessionId?: string; vnd?: number };
@@ -600,6 +656,34 @@ function builderRoute(request: FakeRequest): FakeReply | null {
           draft,
           testData,
         },
+      },
+    ],
+  };
+}
+
+/** The trial worker's answer for the "Đại lý Hồng Phát" set (task 5.1). */
+export const E2E_TRIAL_ANSWER =
+  'Dạ, em xác nhận đơn: BH-12 còn 25 bình, giao trước 25 bình, 15 bình giao sau.';
+
+/**
+ * A trial of the builder (change add-skill-builder-ui task 5.1): a set whose input names
+ * `BH-12` reads the stock sheet once (simulated by the trial), then answers.
+ */
+function trialRoute(request: FakeRequest): FakeReply | null {
+  if (!request.toolNames.includes('sheets_read_range')) return null;
+  const prompt = Array.isArray(request.prompt) ? (request.prompt as Array<{ role: string }>) : [];
+  const lastUser = prompt.findLastIndex((message) => message.role === 'user');
+  if (lastUser < 0 || !JSON.stringify(prompt[lastUser]).includes('BH-12')) return null;
+  if (prompt.slice(lastUser).some((message) => message.role === 'tool')) {
+    return { inputTokens: 300, outputTokens: 60, text: E2E_TRIAL_ANSWER };
+  }
+  return {
+    inputTokens: 300,
+    outputTokens: 40,
+    toolCalls: [
+      {
+        toolName: 'sheets_read_range',
+        input: { file: E2E_SHEETS.orders, sheet: 'Tồn kho', range: 'A1:C20' },
       },
     ],
   };

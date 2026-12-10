@@ -13,6 +13,7 @@ import {
   type Saved,
   type SessionView,
   sessionFilePath,
+  type TestDataInput,
   withName,
 } from '@/lib/skill-builder';
 import { checksOf, useRefreshSkills } from '@/lib/skills';
@@ -190,6 +191,42 @@ export function useBuilder() {
     }
   }
 
+  /** Test data (D9): add / update return the error text for the dialog, or null. */
+  async function testDataCall(work: (id: string) => Promise<unknown>): Promise<string | null> {
+    if (!sessionId || ended) return null;
+    try {
+      await work(sessionId);
+      return null;
+    } catch (error) {
+      if (isSessionGone(error)) end();
+      return builderErrorText(error);
+    } finally {
+      await read();
+    }
+  }
+
+  const addTestData = (set: TestDataInput) => testDataCall((id) => builderApi.addTestData(id, set));
+  const updateTestData = (dataId: string, set: TestDataInput) =>
+    testDataCall((id) => builderApi.updateTestData(id, dataId, set));
+  const removeTestData = async (dataId: string) => {
+    await command((id) => builderApi.removeTestData(id, dataId));
+    await read();
+  };
+
+  /** Regenerating test data and running a trial are jobs: busy at once, like a turn (D3). */
+  const generateTestData = () =>
+    command(async (id) => {
+      await builderApi.generateTestData(id);
+      markBusy();
+      await read();
+    }).then(() => undefined);
+  const trial = (testDataId: string) =>
+    command(async (id) => {
+      await builderApi.trial(id, testDataId);
+      markBusy();
+      await read();
+    }).then(() => undefined);
+
   /** Discards on the server (errors ignored: the session expires anyway) and forgets it. */
   async function discard(): Promise<void> {
     if (sessionId && !ended && !saved) await builderApi.discard(sessionId).catch(() => null);
@@ -220,6 +257,11 @@ export function useBuilder() {
     rename,
     addFiles,
     removeFile,
+    addTestData,
+    updateTestData,
+    removeTestData,
+    generateTestData,
+    trial,
     save,
     discard,
     reset,

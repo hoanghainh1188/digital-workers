@@ -9,7 +9,8 @@ import { Callout } from '@/components/ui/callout';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { t, tf } from '@/i18n/t';
 import { ApiError, api } from '@/lib/api';
-import { apiErrorMessage } from '@/lib/form-errors';
+import { apiErrorMessage, missingSectionsOf } from '@/lib/form-errors';
+import { findMarker } from '@/lib/skill-markers';
 import {
   type Check,
   checksOf,
@@ -62,13 +63,20 @@ export function SkillEditorPage({ id }: { id: string }) {
   );
 }
 
-type Problem = { message: string; checks: Check[] | null; conflict: boolean };
+type Problem = {
+  message: string;
+  checks: Check[] | null;
+  conflict: boolean;
+  /** Sections with `[CẦN BỔ SUNG` of a 422 `missing_sections` (D7). */
+  sections: string[] | null;
+};
 
 function toProblem(error: unknown): Problem {
   return {
     message: apiErrorMessage(error),
     checks: checksOf(error),
     conflict: error instanceof ApiError && error.code === 'DRAFT_CHANGED',
+    sections: missingSectionsOf(error),
   };
 }
 
@@ -100,6 +108,19 @@ function Editor({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [newPath, setNewPath] = useState('');
   const picker = useRef<HTMLInputElement>(null);
+  const skillMdBox = useRef<HTMLTextAreaElement>(null);
+
+  /** Selects the first `[CẦN BỔ SUNG` of a section in the SKILL.md box (D7). */
+  function goToMarker(section: string) {
+    const box = skillMdBox.current;
+    const range = findMarker(text, section);
+    if (!box || !range) return;
+    box.focus();
+    box.setSelectionRange(range[0], range[1]);
+    const line = text.slice(0, range[0]).split('\n').length - 1;
+    const lineHeight = Number.parseFloat(getComputedStyle(box).lineHeight) || 20;
+    box.scrollTop = Math.max(0, line * lineHeight - box.clientHeight / 3);
+  }
 
   const typing = quickCheck(text, skill.name);
   const dirty = text !== savedText;
@@ -229,6 +250,22 @@ function Editor({
               <CheckList checks={problem.checks.filter((item) => item.level !== 'ok')} />
             </div>
           ) : null}
+          {problem.sections ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-foreground">
+              <span className="text-xs font-medium">{t('editor.missing.goto')}</span>
+              {problem.sections.map((section) => (
+                <Button
+                  key={section}
+                  type="button"
+                  variant="outline"
+                  className="h-8 px-3 text-xs"
+                  onClick={() => goToMarker(section)}
+                >
+                  {section}
+                </Button>
+              ))}
+            </div>
+          ) : null}
           {problem.conflict ? (
             <Button
               type="button"
@@ -253,6 +290,7 @@ function Editor({
             {(props) => (
               <Textarea
                 {...props}
+                ref={skillMdBox}
                 value={text}
                 spellCheck={false}
                 onChange={(event) => setText(event.target.value)}

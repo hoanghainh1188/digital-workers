@@ -403,3 +403,23 @@ export function sessionFilePath(filename: string): string | null {
   if (!ALLOWED_EXTENSIONS.has(ext)) return null;
   return `${FILES_FOLDER}/${filename}`;
 }
+
+// ── Trials (D9) ─────────────────────────────────────────────────────────────
+
+/** Seconds of a step or a run from its cumulative `ms` (D9): whole seconds, at least 0. */
+export const secondsOf = (ms: number) => Math.max(0, Math.round(ms / 1_000));
+
+/** "n bước · s giây · tiền" of a trial: the run lasts until its last step or its answer. */
+export function trialSummary(result: TrialResult): string {
+  const lastMs = result.steps.reduce((max, step) => Math.max(max, step.ms), 0);
+  return tf('builder.test.summary', {
+    steps: result.steps.length,
+    seconds: secondsOf(lastMs),
+    amount: formatVnd(result.chargeVnd),
+  });
+}
+
+/** The set the trial runs on: the chosen one while it exists, else the first. */
+export function chosenTestData(view: SessionView, chosen: string | null): TestData | null {
+  return view.testData.find((set) => set.id === chosen) ?? view.testData[0] ?? null;
+}
