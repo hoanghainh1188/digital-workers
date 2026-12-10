@@ -105,6 +105,8 @@ Nửa 1 dùng được ngay: Owner gắn bot trên web, ghép tài khoản vẫn
 - [Trưởng phòng thấy tên bot của worker phòng mình] → chỉ tên / username / trạng thái, đúng thứ họ cần để nhắn bot; bot là của công ty, không phải bí mật.
 - [Token bị giữ trong trình duyệt] → D3: không qua mutation cache, xoá ô ở `finally`, test kiểm không còn token trong DOM sau khi gắn.
 - [Gỡ bot Telegram khi token đã chết thì phải đăng ký lại nhóm] → chấp nhận cho 6b (#326); hộp xác nhận nói trước; route thay token ghi ở mục 5 của `requirements.md`.
+- [Cảnh báo "Chưa nhận tin thử" của Zalo chỉ có trong câu trả lời gắn bot / Kiểm tra lại; tải lại trang thì thẻ hiện "Đang chạy"] → chấp nhận cho 6b: thẻ giữ cảnh báo tới khi tải lại, Owner bấm Kiểm tra lại là thấy lại. Để GET trả cảnh báo này cần lưu trạng thái webhook — ghi ở mục 5 của `requirements.md`.
+- [Bot Telegram mất kết nối (token bị thu hồi) mà nhóm vẫn đăng ký / huỷ được] → ẩn danh sách nhóm khi bot ở trạng thái lỗi, đúng bản vẽ; thẻ bảo gỡ bot rồi gắn lại bằng token mới (#326).
 - [Mã ghép sai đếm vào giới hạn 10 lần / giờ cả ở bước xem trước] → đúng ý #148; khoá nút sau 429 để không phí lượt.
 
 ## Migration Plan

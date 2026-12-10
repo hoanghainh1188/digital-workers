@@ -618,5 +618,6 @@ Nháp ──► Thử việc ──► Chính thức ◄──► Tạm nghỉ
 | Worker nói chuyện với khách hàng bên ngoài (Zalo OA, Facebook Page) | Sau v0.3 |
 | Cổng thanh toán tự động (PayOS / VNPay / MoMo), xuất hoá đơn tự động | Sau MVP |
 | Thay token bot (Telegram / Zalo) mà giữ nguyên nhóm đã đăng ký (#326) | Sau 6b, khi khách cần |
+| Đọc bot (GET) trả cảnh báo "Chưa nhận tin thử" của Zalo, không chỉ khi gắn / Kiểm tra lại (review PR #131) | Sau 6b, khi khách cần |
 | Khách dùng API key của mình (BYOK) | Chưa quyết (#016) |
 | Chợ worker / skill công khai | Chưa quyết |

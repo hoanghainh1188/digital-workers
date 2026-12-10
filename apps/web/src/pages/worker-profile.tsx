@@ -6,6 +6,7 @@ import { MessageSquare } from 'lucide-react';
 import { useState } from 'react';
 import type { SignedInMe } from '@/components/app/app-shell';
 import { RulesTab } from '@/components/approvals/rules-tab';
+import { ChannelsTab } from '@/components/channels/channels-tab';
 import { GrantsTab } from '@/components/connectors/grants-tab';
 import { AlertDot, useOpenAlertCount, WorkerReviewsTab } from '@/components/reviews/worker-tab';
 import { SchedulesTab } from '@/components/schedules/schedules-tab';
@@ -47,12 +48,10 @@ const PRIMARY: ReadonlySet<WorkerEvent> = new Set([
   'resume',
 ]);
 
-/** Tabs for later changes ("Sắp có · change N", design D9). */
-const SOON_TABS: ReadonlyArray<readonly [MessageKey, number]> = [['profile.tab.channels', 6]];
-
 export type ProfileTab =
   | 'profile'
   | 'skills'
+  | 'channels'
   | 'rules'
   | 'schedules'
   | 'grants'
@@ -61,6 +60,7 @@ export type ProfileTab =
 const TABS: ReadonlyArray<readonly [ProfileTab, MessageKey]> = [
   ['profile', 'profile.tab.profile'],
   ['skills', 'profile.tab.skills'],
+  ['channels', 'profile.tab.channels'],
   ['rules', 'profile.tab.approvals'],
   ['schedules', 'profile.tab.schedules'],
   ['grants', 'profile.tab.data'],
@@ -247,24 +247,13 @@ export function WorkerProfilePage({
             {value === 'reviews' ? <AlertDot count={openAlerts} /> : null}
           </button>
         ))}
-        {SOON_TABS.map(([label, change]) => (
-          <button
-            key={label}
-            type="button"
-            role="tab"
-            aria-selected="false"
-            aria-disabled="true"
-            title={tf('profile.tab.soon', { n: change })}
-            className="-mb-px inline-flex cursor-not-allowed items-center gap-1.5 border-b-2 border-transparent px-3.5 py-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground"
-          >
-            {t(label)}
-            <span className="rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-semibold">
-              {tf('profile.tab.soon', { n: change })}
-            </span>
-          </button>
-        ))}
       </div>
 
+      {tab === 'channels' ? (
+        <div role="tabpanel" id="panel-channels" aria-labelledby="tab-channels">
+          <ChannelsTab worker={worker} role={role} />
+        </div>
+      ) : null}
       {tab === 'rules' ? (
         <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules">
           <RulesTab worker={worker} me={me} />

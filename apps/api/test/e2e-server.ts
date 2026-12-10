@@ -34,6 +34,8 @@
  */
 import type { AddressInfo } from 'node:net';
 import { createWebChannel } from '@dw/channels';
+import { startFakeTelegram } from '@dw/channels/testing-telegram';
+import { startFakeZalo } from '@dw/channels/testing-zalo';
 import { type AnyConnector, workerActions } from '@dw/connectors';
 import {
   createFakeEmailClient,
@@ -307,8 +309,19 @@ const skillBuilderQueue: SkillBuilderQueue = {
   },
 };
 
+// Chat channels (change add-channel-telegram-ui D7): fake Telegram / Zalo APIs; tokens become
+// valid bots through POST /__e2e/bots, so no test reaches the real services.
+const fakeTelegram = await startFakeTelegram();
+const fakeZalo = await startFakeZalo();
+
 const platform = createPlatform({
   config,
+  channels: {
+    publicBaseUrl: 'https://e2e.invalid',
+    telegramApiRoot: fakeTelegram.apiRoot,
+    zaloApiBase: fakeZalo.apiBase,
+    linkReplyGapMs: 0,
+  },
   database,
   mailer,
   logger,
@@ -583,6 +596,64 @@ app.post('/__e2e/payroll', async (request, reply) => {
   return { ok: true };
 });
 
+/** Makes `token` a valid bot on the fake Telegram or Zalo API (change 6b task 3.1). */
+app.post('/__e2e/bots', async (request, reply) => {
+  const body = (request.body ?? {}) as {
+    kind?: 'telegram' | 'zalo';
+    token?: string;
+    username?: string;
+    name?: string;
+    privacy?: boolean;
+  };
+  if (!body.token || !body.username || !body.name) {
+    return reply.status(400).send({ error: 'kind, token, username and name are required' });
+  }
+  if (body.kind === 'zalo') {
+    fakeZalo.addBot(body.token, {
+      id: `zbot-${body.username}`,
+      accountName: body.username,
+      displayName: body.name,
+    });
+  } else {
+    fakeTelegram.addBot(body.token, {
+      id: Number(body.token.split(':')[0]),
+      username: body.username,
+      firstName: body.name,
+      canReadAllGroupMessages: body.privacy !== true,
+    });
+  }
+  return { ok: true };
+});
+
+/** A Telegram group waiting for registration, as the webhook records it (task 3.1). */
+app.post('/__e2e/telegram-group-pending', async (request, reply) => {
+  const body = (request.body ?? {}) as { companyId?: string; workerId?: string; title?: string };
+  if (!body.companyId || !body.workerId || !body.title) {
+    return reply.status(400).send({ error: 'companyId, workerId and title are required' });
+  }
+  const client = await database.pool.connect();
+  try {
+    await client.query('begin');
+    await client.query("select set_config('app.company_id', $1, true)", [body.companyId]);
+    const { rows } = await client.query(
+      `insert into chat_groups (company_id, worker_channel_id, external_chat_id, title, status)
+       select company_id, id, '-100' || floor(random() * 1e9)::text, $3, 'pending'
+         from worker_channels
+        where company_id = $1 and worker_id = $2 and kind = 'telegram'
+          and status <> 'disconnected'
+       returning id`,
+      [body.companyId, body.workerId, body.title],
+    );
+    await client.query('commit');
+    return rows[0] ? { id: rows[0].id } : reply.status(404).send({ error: 'no telegram bot' });
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  } finally {
+    client.release();
+  }
+});
+
 /** The runner's minute tick at a test-chosen time (task 7.1). */
 app.post('/__e2e/schedules/tick', async (request, reply) => {
   const body = request.body as { at?: unknown } | null | undefined;
@@ -791,6 +862,8 @@ onShutdown(async () => {
   await app.close();
   await listener.close();
   await database.close();
+  await fakeTelegram.close();
+  await fakeZalo.close();
 }, logger);
 
 // Answers reach the page only through LISTEN: be ready before Playwright's first test.
