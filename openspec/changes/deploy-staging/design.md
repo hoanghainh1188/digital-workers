@@ -6,7 +6,7 @@
 - API và runner chạy TypeScript thẳng bằng Node 24 (#027) — ảnh không có bước build riêng.
 - Kiến trúc mục 8: 1 máy ảo 2–4 vCPU / 4–8 GB, ổ đĩa riêng cho PostgreSQL; staging và prod sau này chung máy, khác project compose / khác DB.
 - Lời mời (change 1b): tối đa 50 email mỗi lần, gửi lại làm mới token; chưa có hạn mức theo công ty (#082 dời sang change này).
-- Báo giá cloud (#029) **chưa có** — xem Q1.
+- Cloud: **VNG Cloud** đã chốt (0.2 #329, Q1).
 
 ## Goals / Non-Goals
 
@@ -26,7 +26,7 @@
 ### D1. Nhà cung cấp và máy
 
 - **VNG Cloud** (vServer + vStorage S3-compatible, region HCM), **Viettel Cloud** dự phòng (#029). Mọi thứ dùng giao diện chuẩn (máy ảo Ubuntu, object storage S3-compatible, DNS ở nhà đăng ký tên miền) để đổi nhà cung cấp chỉ là đổi runbook.
-- Kích thước khởi đầu đề xuất: **2 vCPU / 4 GB RAM / 40 GB ổ hệ thống + 50 GB ổ dữ liệu riêng** gắn vào `/var/lib/docker/volumes` (chứa `pgdata`). Đủ cho staging (NFR-10); nâng cấp được không mất dữ liệu vì DB ở ổ riêng. Chốt theo báo giá (Q1).
+- Kích thước khởi đầu đề xuất: **2 vCPU / 4 GB RAM / 40 GB ổ hệ thống + 50 GB ổ dữ liệu riêng** gắn vào `/var/lib/docker/volumes` (chứa `pgdata`). Đủ cho staging (NFR-10); nâng cấp được không mất dữ liệu vì DB ở ổ riêng. Đã chốt VNG Cloud (0.2 #329); kích thước chỉnh theo bảng giá khi thuê.
 - Ubuntu 24.04 LTS, Docker Engine + compose plugin từ repo chính thức của Docker, `unattended-upgrades` bật cho bản vá bảo mật.
 - Đã cân nhắc: dịch vụ PostgreSQL có quản lý của nhà cung cấp — dễ sao lưu hơn nhưng đắt hơn và lệch khỏi `compose.prod.yaml`; để lại khi lên prod.
 
@@ -54,7 +54,7 @@ ROADMAP ghi test "`https://<staging>/health/ready` trả 200", nhưng `Caddyfile
 ### D4. Bí mật
 
 - Thư mục `/opt/dw/staging/` thuộc user `deploy` (không sudo đầy đủ, trong nhóm `docker`). `.env.prod` quyền **600**. Không commit, không vào ảnh (`.dockerignore` đã loại `.env*` — kiểm lại trong task), không nằm trong bản sao lưu (chỉ sao lưu DB).
-- **`ENCRYPTION_KEY`** và **khoá riêng `age`** (D5) giữ trong trình quản lý mật khẩu của Harry (ví dụ Bitwarden / 1Password), thêm một bản in / USB cất riêng. Không bao giờ để cùng bucket sao lưu. Người giữ: Harry; người thứ hai: Q4.
+- **`ENCRYPTION_KEY`** và **khoá riêng `age`** (D5) giữ trong trình quản lý mật khẩu của Harry (ví dụ Bitwarden / 1Password), thêm một bản in / USB cất riêng. Không bao giờ để cùng bucket sao lưu. Người giữ: chỉ Harry (0.2 #331).
 - GHCR: máy chủ dùng một token chỉ có quyền `read:packages`.
 - Xoay khoá: runbook có bước đổi mật khẩu DB, `BETTER_AUTH_SECRET`; xoay `ENCRYPTION_KEY` cần mã hoá lại dữ liệu — ngoài phạm vi, chỉ ghi là việc sau.
 
@@ -82,7 +82,7 @@ ROADMAP ghi test "`https://<staging>/health/ready` trả 200", nhưng `Caddyfile
 ### D8. Tên miền và email
 
 - `staging.<tên miền>` trỏ A record về IP tĩnh của máy; Caddy lấy chứng chỉ Let's Encrypt (HTTP-01). `SITE_ADDRESS` và `PUBLIC_URL` đặt theo đó; `PUBLIC_BASE_URL` cũng đặt luôn để change 6 dùng.
-- SMTP (#042): ưu tiên dịch vụ email của nhà cung cấp cloud Việt Nam nếu có; không thì một dịch vụ email giao dịch có SMTP. Tên miền gửi có SPF, DKIM, DMARC (`p=none` lúc đầu). Chọn ở Q3.
+- SMTP (#042): ưu tiên dịch vụ email của nhà cung cấp cloud Việt Nam nếu có; không thì một dịch vụ email giao dịch có SMTP. Tên miền gửi có SPF, DKIM, DMARC (`p=none` lúc đầu). Đã chốt dịch vụ email của nhà cung cấp cloud Việt Nam (0.2 #330).
 
 ### D9. Hạn mức lời mời (#082)
 
@@ -117,4 +117,4 @@ Quay lại: `scripts/deploy.sh --rollback`. Bỏ cả change: tắt máy, xoá b
 
 ## Open Questions
 
-Không còn câu hỏi hoãn được; các câu còn mở trước khi dựng máy (Q1–Q4: nhà cung cấp, tên miền, SMTP, người giữ khoá) nằm trong mô tả PR.
+Q1, Q3, Q4 đã chốt (0.2 #329–#331). Còn **Q2 — tên miền**: chưa mua; runbook `docs/ops/staging.md` để chỗ trống `staging.<tên miền>`.

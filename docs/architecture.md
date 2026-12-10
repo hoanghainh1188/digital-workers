@@ -244,7 +244,7 @@ interface ChannelAdapter {
 
 ## 8. Triển khai MVP
 
-- **Cloud Việt Nam** (#011): 1 máy ảo (khởi đầu 2–4 vCPU, 4–8 GB RAM) + ổ đĩa riêng cho PostgreSQL. Đề xuất **VNG Cloud**, Viettel Cloud dự phòng (#029); chốt khi có báo giá. Thuê máy, tên miền, sao lưu làm ở change `deploy-staging` (#031).
+- **Cloud Việt Nam** (#011): 1 máy ảo (khởi đầu 2–4 vCPU, 4–8 GB RAM) + ổ đĩa riêng cho PostgreSQL. **VNG Cloud** vùng HCM (vServer + vStorage), Viettel Cloud dự phòng (#029, chốt #329). Thuê máy, tên miền, sao lưu làm ở change `deploy-staging` (#031); các bước ở `docs/ops/staging.md`.
 - Docker Compose: `api`, `runner`, `web` (file tĩnh qua Caddy), `postgres`, `caddy` (HTTPS tự động — bắt buộc cho webhook Telegram / Zalo).
 - Sao lưu PostgreSQL hằng ngày ra object storage **cùng nhà cung cấp, đặt ở Việt Nam**; giữ 14 bản.
 - Môi trường: `dev` (máy Harry), `staging` + `prod` trên cùng máy ảo khác cổng / khác DB ở giai đoạn đầu.
@@ -285,7 +285,7 @@ interface ChannelAdapter {
 
 ## 12. Còn mở
 
-- Nhà cung cấp cloud Việt Nam: đề xuất VNG Cloud (#029), chờ báo giá máy ảo + object storage.
+- Tên miền cho staging / prod: chưa mua.
 - Chạy script bằng công cụ tương đương của OpenAI: để sau MVP (#287).
 - Điều khoản Anthropic / OpenAI về việc tính phí lại cho khách dưới dạng credit — kiểm tra trước change `add-credit-topup`.
 - Zalo Bot Platform: hạn mức tin / tháng và số bot tối đa mỗi tài khoản **chưa rõ** (đã thử: một tài khoản tạo được ít nhất 2 bot, #260) — hỏi Zalo trước khi viết hướng dẫn cho khách. (Telegram: đã chốt ở #153 — BotFather 20 bot / tài khoản, bot tạo trên tài khoản của khách.)
