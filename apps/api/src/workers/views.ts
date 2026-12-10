@@ -188,6 +188,8 @@ export type WorkerDetail = Omit<WorkerCard, 'jobSummary' | 'hasPendingProposal'>
   canEdit: boolean;
   /** May the viewer open the web chat with this worker (`canChatWith`, change 5b D1). */
   canChat: boolean;
+  /** May the viewer open the task log, tab "Việc đã làm" (`task.log.view`, change 15b D6). */
+  canSeeTasks: boolean;
   /** A Manager may not touch a budget above the cap (0.2 #109). */
   budgetLocked: boolean;
 };
@@ -319,6 +321,7 @@ export async function workerDetail(
         worker,
         testerRows.map((row) => row.memberId),
       ) === 'ok',
+    canSeeTasks: actorMay(actor, 'task.log.view', worker.departmentId),
     budgetLocked:
       canEdit && actor.role === 'manager' && worker.monthlyBudgetVnd > MANAGER_BUDGET_CAP_VND,
   });

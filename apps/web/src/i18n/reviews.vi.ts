@@ -263,6 +263,7 @@ export const reviewsVi = {
   'reviews.run.status.succeeded': 'Xong',
   'reviews.run.status.succeededTimeExceeded': 'Xong · script chạy quá giới hạn của sandbox',
   'reviews.run.status.succeededToolError': 'Xong · script báo lỗi (xem log)',
+  'reviews.run.status.succeededToolErrorNoLog': 'Xong · script báo lỗi',
   'reviews.run.status.timedOut': 'Quá thời gian (120 giây)',
   'reviews.run.status.stopped': 'Đã dừng',
   'reviews.run.status.outputTooLarge': 'File ra quá 20 MB nên không lưu',

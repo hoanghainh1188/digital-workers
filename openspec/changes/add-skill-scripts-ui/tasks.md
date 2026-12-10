@@ -31,13 +31,13 @@ Phần web của change 15. Không đổi schema, không thêm thư viện. Mọ
 
 ## 4. Nửa 2: Log việc
 
-- [ ] 4.1 Vẽ trạng thái tab "Việc đã làm" vào `docs/design/screens/worker-profile.html` (một việc mở có 2 lần chạy script, một việc lỗi, trạng thái trống, 320 px) (D6). Xong khi Harry xem bản vẽ trên PR nửa 2 trước khi code tab.
-- [ ] 4.2 API `GET /api/workers/:id/tasks?cursor=` (D6, spec `task-log`): qua helper `app.company_id`, quyền Owner / Admin / Trưởng phòng phòng worker, 20 việc / trang, con trỏ `(created_at, id)`, kèm `scriptRuns` + file, không có `log_tail` hay nội dung, không N+1. Xong khi test tích hợp: Nhân viên → 403 + `AuditEvent`; Trưởng phòng phòng khác → 403 + `AuditEvent`; worker công ty B → 404; `SkillRun` / file công ty B không lẫn vào; 45 việc qua 3 trang không trùng / không sót; file đã dọn có `purged`; JSON không có trường nội dung nào (kiểm danh sách khoá).
-- [ ] 4.3 `lib/tasks.ts` + `tasks.vi.ts`: kiểu, query phân trang, câu nguồn / trạng thái / lý do dừng (dùng lại câu lý do dừng đã có nếu có); trạng thái lần chạy script dùng **chung** hàm dịch của 2.1 (D3), không viết hàm thứ hai. Xong khi unit test: "Đã dừng" và "Xong · script báo lỗi" ra cùng câu như màn kiểm duyệt.
-- [ ] 4.4 Tab Việc đã làm trong hồ sơ worker (spec "Màn log việc", "Lần chạy script trong việc"): bỏ tag "sắp có", chỉ render cho Owner / Admin / Trưởng phòng phòng worker, dòng mở / đóng có `aria-expanded`, Xem thêm, trạng thái trống, link file ra, "Đã xoá sau 90 ngày".
-- [ ] 4.5 `e2e-server.ts`: route test-only `POST /__e2e/tasks-with-script-run` ghi `Task` + `SkillRun` + file ra như runner (D7).
-- [ ] 4.6 e2e tab: Admin mở tab → mở việc có script bằng bàn phím → thấy script, trạng thái, thời gian, tiền, tải được file ra; Nhân viên không có tab; Admin công ty B gọi API log việc của worker công ty A → 404; ảnh chụp 320 / 768 / 1024 / 1440; axe không lỗi nghiêm trọng.
-- [ ] 4.7 Kết thúc nửa 2: kiểm tra như 3.8; PR "half 2 (change 15b)" (Refs #116).
+- [x] 4.1 Vẽ trạng thái tab "Việc đã làm" vào `docs/design/screens/worker-profile.html` (một việc mở có 2 lần chạy script, một việc lỗi, trạng thái trống, 320 px) (D6). Xong khi Harry xem bản vẽ trên PR nửa 2 trước khi code tab.
+- [x] 4.2 API `GET /api/workers/:id/tasks?cursor=` (D6, spec `task-log`): qua helper `app.company_id`, quyền Owner / Admin / Trưởng phòng phòng worker, 20 việc / trang, con trỏ `(created_at, id)`, kèm `scriptRuns` + file, không có `log_tail` hay nội dung, không N+1. Xong khi test tích hợp: Nhân viên → 403 + `AuditEvent`; Trưởng phòng phòng khác → 403 + `AuditEvent`; worker công ty B → 404; `SkillRun` / file công ty B không lẫn vào; 45 việc qua 3 trang không trùng / không sót; file đã dọn có `purged`; JSON không có trường nội dung nào (kiểm danh sách khoá).
+- [x] 4.3 `lib/tasks.ts` + `tasks.vi.ts`: kiểu, query phân trang, câu nguồn / trạng thái / lý do dừng (dùng lại câu lý do dừng đã có nếu có); trạng thái lần chạy script dùng **chung** hàm dịch của 2.1 (D3), không viết hàm thứ hai. Xong khi unit test: "Đã dừng" và "Xong · script báo lỗi" ra cùng câu như màn kiểm duyệt.
+- [x] 4.4 Tab Việc đã làm trong hồ sơ worker (spec "Màn log việc", "Lần chạy script trong việc"): bỏ tag "sắp có", chỉ render cho Owner / Admin / Trưởng phòng phòng worker, dòng mở / đóng có `aria-expanded`, Xem thêm, trạng thái trống, link file ra, "Đã xoá sau 90 ngày".
+- [x] 4.5 `e2e-server.ts`: route test-only `POST /__e2e/tasks-with-script-run` ghi `Task` + `SkillRun` + file ra như runner (D7).
+- [x] 4.6 e2e tab: Admin mở tab → mở việc có script bằng bàn phím → thấy script, trạng thái, thời gian, tiền, tải được file ra; Nhân viên không có tab; Admin công ty B gọi API log việc của worker công ty A → 404; ảnh chụp 320 / 768 / 1024 / 1440; axe không lỗi nghiêm trọng.
+- [x] 4.7 Kết thúc nửa 2: kiểm tra như 3.8; PR "half 2 (change 15b)" (Refs #116).
 
 ## Workflow follow-up
 

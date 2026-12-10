@@ -27,6 +27,10 @@
  *
  * Payroll UI (change add-payroll-ui, task 5.1): POST /__e2e/payroll writes finished Tasks and
  * cost the way the runner does, so a month has numbers without hundreds of chat turns.
+ *
+ * Task log (change add-skill-scripts-ui, task 4.5): POST /__e2e/tasks-with-script-run writes a
+ * Telegram Task that ran `scripts/tao_phieu.py` (input + output file) and a stopped Task, the
+ * way the runner records them, so tab "Việc đã làm" has rows without the worker loop.
  */
 import type { AddressInfo } from 'node:net';
 import { createWebChannel } from '@dw/channels';
@@ -46,7 +50,15 @@ import {
   onShutdown,
 } from '@dw/core';
 import { createSecretBox } from '@dw/crypto';
-import { createDatabase, recordWorkerAlert, withCompany } from '@dw/db';
+import {
+  addSkillRunFile,
+  createDatabase,
+  finishSkillRun,
+  insertSkillRun,
+  recordWorkerAlert,
+  withCompany,
+} from '@dw/db';
+import { sql } from '@dw/db/drizzle';
 import {
   type ApprovalJob,
   type ApprovalQueue,
@@ -59,7 +71,7 @@ import {
   type TaskJob,
   type TaskQueue,
 } from '@dw/db/queue';
-import { addModelPrice } from '@dw/db/testing/fixtures';
+import { addModelPrice, addSkill, addSkillVersion } from '@dw/db/testing/fixtures';
 import { createGateway } from '@dw/llm';
 import {
   createFakeModels,
@@ -315,6 +327,83 @@ app.post('/__e2e/worker-alerts', async (request, reply) => {
     }),
   );
   return { id: row?.id ?? null };
+});
+
+/** A Task with one script run and its files, plus a stopped Task (change 15b task 4.5). */
+app.post('/__e2e/tasks-with-script-run', async (request, reply) => {
+  const body = (request.body ?? {}) as {
+    companyId?: string;
+    workerId?: string;
+    requestedByMemberId?: string;
+  };
+  const { companyId, workerId, requestedByMemberId } = body;
+  if (!companyId || !workerId || !requestedByMemberId) {
+    return reply
+      .status(400)
+      .send({ error: 'companyId, workerId and requestedByMemberId are required' });
+  }
+  const tenant = {
+    companyId,
+    companyName: 'e2e',
+    departmentId: '',
+    ownerMemberId: requestedByMemberId,
+  };
+  const skillId = await addSkill(database, tenant, `phieu-giao-${Date.now()}`);
+  const skillVersionId = await addSkillVersion(database, tenant, skillId, {
+    number: 1,
+    description: 'Lập phiếu giao hàng',
+    files: { 'SKILL.md': '# Phiếu giao', 'scripts/tao_phieu.py': 'print("phieu")\n' },
+    approve: true,
+    scripts: true,
+    scriptReviewed: true,
+  });
+  return withCompany(database, companyId, async (tx) => {
+    const [stopped] = (
+      await tx.execute(sql`insert into tasks (company_id, worker_id, source, status, stop_reason,
+          requested_by_member_id, started_at, finished_at, steps, charge_vnd, created_at)
+        values (${companyId}, ${workerId}, 'web', 'stopped', 'max_charge', ${requestedByMemberId},
+          now() - interval '2 hours', now() - interval '2 hours' + interval '70 seconds', 12, 5000,
+          now() - interval '2 hours')
+        returning id`)
+    ).rows as Array<{ id: string }>;
+    const [task] = (
+      await tx.execute(sql`insert into tasks (company_id, worker_id, source, status,
+          requested_by_member_id, started_at, finished_at, steps, charge_vnd, skill_id, created_at)
+        values (${companyId}, ${workerId}, 'telegram', 'succeeded', ${requestedByMemberId},
+          now() - interval '34 seconds', now(), 7, 3110, ${skillId}, now() - interval '35 seconds')
+        returning id`)
+    ).rows as Array<{ id: string }>;
+    const run = await insertSkillRun(tx, {
+      skillId,
+      skillVersionId,
+      script: 'scripts/tao_phieu.py',
+      workerId,
+      taskId: String(task?.id),
+    });
+    await addSkillRunFile(tx, {
+      runId: run.id,
+      direction: 'in',
+      filename: 'don-hang-DH-1042.xlsx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      content: Buffer.from('PK\x03\x04e2e'),
+    });
+    const fileId = await addSkillRunFile(tx, {
+      runId: run.id,
+      direction: 'out',
+      filename: 'phieu-DH-1042.pdf',
+      mediaType: 'application/pdf',
+      content: Buffer.from('%PDF-1.4\n% e2e\n'),
+    });
+    await finishSkillRun(tx, run.id, {
+      status: 'succeeded',
+      chargeMicroVnd: 1_260_000_000n,
+      cleanupPending: false,
+    });
+    await tx.execute(
+      sql`update skill_runs set started_at = ended_at - interval '18 seconds' where id = ${run.id}`,
+    );
+    return { taskId: task?.id, stoppedTaskId: stopped?.id, runId: run.id, fileId };
+  });
 });
 
 /** Finished Tasks and one cost row at `at` (task 5.1); `workerId: null` is overhead. */
