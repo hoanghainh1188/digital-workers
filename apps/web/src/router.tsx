@@ -191,7 +191,7 @@ const workerRoute = createRoute({
   path: '/workers/$id',
   validateSearch: z.object({
     tab: z
-      .enum(['profile', 'skills', 'rules', 'schedules', 'grants', 'reviews', 'tasks'])
+      .enum(['profile', 'skills', 'channels', 'rules', 'schedules', 'grants', 'reviews', 'tasks'])
       .optional()
       .catch(undefined),
   }),

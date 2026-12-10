@@ -14,6 +14,7 @@ import {
   viewBot,
   ZALO_TOKEN,
 } from '../channels/bots.ts';
+import { viewChannelBriefs } from '../channels/brief.ts';
 import { decideGroup, type GroupAction, listGroups } from '../channels/groups.ts';
 import { type LinkResult, linkAccount, listLinks, previewLink, unlink } from '../channels/links.ts';
 import { handleTelegramUpdate, type WebhookDeps, webhookChannel } from '../channels/webhook.ts';
@@ -90,6 +91,22 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
     if (result.status === 404) return guards.notFound(request, reply, 'worker', workerId);
     return sendError(reply, result.status, result.code, result.code);
   };
+
+  // Read-only bots for anyone who may see the worker (change add-channel-telegram-ui D1).
+  routes.get(
+    '/api/workers/:id/channels',
+    {
+      preHandler: guards.requirePermission('worker.view'),
+      schema: { params: workerParams },
+    },
+    async (request, reply) => {
+      const { member } = companyContext(request);
+      const { id } = request.params;
+      if (!isUuid(id)) return guards.notFound(request, reply, 'worker', id);
+      const briefs = await viewChannelBriefs(deps.database, member, id);
+      return briefs ? reply.send(briefs) : guards.notFound(request, reply, 'worker', id);
+    },
+  );
 
   routes.get(
     '/api/workers/:id/channels/telegram',
