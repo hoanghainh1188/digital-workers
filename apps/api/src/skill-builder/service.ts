@@ -12,10 +12,12 @@ import {
   recordAudit,
   reserveSession,
   SKILL_BUILDER_HOLD_MS,
+  SKILL_BUILDER_IDLE_MS,
   SKILL_BUILDER_TEST_DATA_LIMITS,
   type SkillBuilderSession,
   sessionSourceFiles,
   skills,
+  skillVersions,
   spentToday,
   type TestData,
   type TranscriptEntry,
@@ -38,6 +40,7 @@ import {
   skeletonDraft,
 } from '@dw/skills';
 import { notFound, type Outcome, ok, rejected } from '../org/outcome.ts';
+import { type LineDiff, lineDiff } from '../reviews/line-diff.ts';
 import { scanContext } from '../reviews/scope.ts';
 import { createSkill, packageInvalid, SKILL_ERRORS } from '../skills/create.ts';
 import { loadSkill, loadVersions, readSkillMd } from '../skills/store.ts';
@@ -173,6 +176,26 @@ const isBusy = (session: SkillBuilderSession, now: Date) =>
   session.busyToken !== null &&
   (session.busyUntil === null || session.busyUntil.getTime() > now.getTime());
 
+export type SessionBase = { readonly number: number; readonly status: string };
+
+/**
+ * The version an edit session started from and the line diff of the draft against it
+ * (change add-skill-builder-ui D2, spec skill-builder "Thay đổi so với bản gốc ở phiên sửa").
+ */
+async function baseOf(
+  tx: CompanyTx,
+  session: SkillBuilderSession,
+): Promise<{ base: SessionBase | null; diff: LineDiff | null }> {
+  if (session.mode !== 'edit' || !session.baseVersionId) return { base: null, diff: null };
+  const [row] = await tx
+    .select({ number: skillVersions.number, status: skillVersions.status })
+    .from(skillVersions)
+    .where(eq(skillVersions.id, session.baseVersionId));
+  if (!row) return { base: null, diff: null };
+  const before = await readSkillMd(tx, session.baseVersionId);
+  return { base: row, diff: lineDiff(before, session.skillMd) };
+}
+
 export async function sessionView(
   tx: CompanyTx,
   session: SkillBuilderSession,
@@ -181,6 +204,7 @@ export async function sessionView(
 ) {
   const today = await spentToday(tx, session.memberId, now);
   const files = await sessionSourceFiles(tx, session);
+  const { base, diff } = await baseOf(tx, session);
   return {
     id: session.id,
     mode: session.mode,
@@ -197,6 +221,10 @@ export async function sessionView(
     trials: session.trials,
     files: files.map((file) => ({ path: file.path, size: file.size })),
     checks: await sessionChecks(tx, session),
+    base,
+    diff,
+    /** When the sweep deletes the session if nothing happens (D2, D5). */
+    expiresAt: new Date(session.lastActiveAt.getTime() + SKILL_BUILDER_IDLE_MS).toISOString(),
     cost: {
       spentVnd: session.spentVnd,
       maxVnd: limits.maxVnd,

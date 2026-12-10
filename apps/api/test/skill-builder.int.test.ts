@@ -1,4 +1,4 @@
-import { notifySkillBuilder, vietnamDay, withCompany } from '@dw/db';
+import { notifySkillBuilder, releaseSession, vietnamDay, withCompany } from '@dw/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startChatListener } from '../src/chat/listener.ts';
 import {
@@ -281,6 +281,86 @@ describe('skill builder api (tasks 6.1, 6.2)', () => {
         [a.manager.memberId],
       );
       expect(after).toEqual(before);
+    });
+  });
+
+  describe('Bản gốc, thay đổi theo dòng, hết hạn (change add-skill-builder-ui 1.1)', () => {
+    const steps = (third: string) =>
+      `# Báo giá\n\n## Các bước\n1. Chào khách.\n2. Ghi tên món.\n${third}\n4. Cảm ơn khách.\n`;
+
+    it('phiên sửa từ v3 chờ duyệt → base {3, pending}, sửa bước 3 → +3 −2; phiên tạo mới không có', async () => {
+      const name = skillName('ban-goc');
+      const skill = await approvedSkill(t.app, a.owner.cookie, { name });
+      await edit(t.app, a.owner.cookie, skill.id, skillMd(name, '# v2\n'));
+      expect((await submit(t.app, a.owner.cookie, skill.id)).statusCode).toBe(200);
+      expect(
+        await throughReview(t.app, a.owner.cookie, () =>
+          approve(t.app, a.owner.cookie, skill.id, 2),
+        ),
+      ).toBe(200);
+      const v3 = skillMd(name, steps('3. Viết lời chúc\n   thật ngắn gọn.'));
+      await edit(t.app, a.owner.cookie, skill.id, v3);
+      const sent = await submit(t.app, a.owner.cookie, skill.id);
+      expect(sent.statusCode, sent.body).toBe(200);
+
+      const id = await opened(a.member, { skillId: skill.id });
+      const opened3 = await view(a.member, id);
+      expect(opened3.base).toEqual({ number: 3, status: 'pending' });
+      expect(opened3.diff).toMatchObject({ added: 0, removed: 0 });
+
+      const changed = skillMd(
+        name,
+        steps('3. Viết lời chúc\n   thật ngắn gọn.\n   Thêm tên khách.'),
+      ).replace('3. Viết lời chúc\n   thật ngắn', '3. Viết lời chúc mừng\n   thật vui và ngắn');
+      const put = await call(t.app, 'PUT', `${base}/${id}/draft`, a.member.cookie, {
+        skillMd: changed,
+        revision: opened3.revision,
+      });
+      expect(put.statusCode).toBe(200);
+      const state = await view(a.member, id);
+      expect(state.diff.added).toBe(3);
+      expect(state.diff.removed).toBe(2);
+      const stepThree = state.diff.lines.filter(
+        (line: { op: string; text: string }) => line.op !== 'same',
+      );
+      expect(stepThree.map((line: { op: string }) => line.op)).toEqual([
+        'del',
+        'del',
+        'add',
+        'add',
+        'add',
+      ]);
+      expect(stepThree[0].text).toBe('3. Viết lời chúc');
+
+      // Another company, and the Owner of the same company, never see it.
+      expect((await call(t.app, 'GET', `${base}/${id}`, b.owner.cookie)).statusCode).toBe(404);
+      expect((await call(t.app, 'GET', `${base}/${id}`, a.owner.cookie)).statusCode).toBe(404);
+
+      const created = await opened(a.member);
+      const fresh = await view(a.member, created);
+      expect(fresh.base).toBeNull();
+      expect(fresh.diff).toBeNull();
+    });
+
+    it('expiresAt = lần thao tác cuối + 2 giờ, dời theo khi runner xong lượt', async () => {
+      const id = await opened(a.member);
+      await sqlIn(
+        harness,
+        a.companyId,
+        `update skill_builder_sessions set last_active_at = '2026-12-10T02:00:00Z',
+           busy_token = '7d2b6a3e-1f4c-4a8b-9c0d-2e3f4a5b6c7d', busy_since = '2026-12-10T02:00:00Z' where id = $1`,
+        [id],
+      );
+      expect((await view(a.member, id)).expiresAt).toBe('2026-12-10T04:00:00.000Z');
+      await withCompany(harness.database, a.companyId, (tx) =>
+        releaseSession(tx, {
+          id,
+          token: '7d2b6a3e-1f4c-4a8b-9c0d-2e3f4a5b6c7d',
+          now: new Date('2026-12-10T02:01:00Z'),
+        }),
+      );
+      expect((await view(a.member, id)).expiresAt).toBe('2026-12-10T04:01:00.000Z');
+      expect((await call(t.app, 'GET', `${base}/${id}`, b.member.cookie)).statusCode).toBe(404);
     });
   });
 

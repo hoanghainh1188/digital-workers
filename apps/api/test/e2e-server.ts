@@ -53,9 +53,11 @@ import { createSecretBox } from '@dw/crypto';
 import {
   addSkillRunFile,
   createDatabase,
+  expireSession,
   finishSkillRun,
   insertSkillRun,
   recordWorkerAlert,
+  SKILL_BUILDER_IDLE_MS,
   withCompany,
 } from '@dw/db';
 import { sql } from '@dw/db/drizzle';
@@ -64,9 +66,10 @@ import {
   type ApprovalQueue,
   createRecordingChannelQueue,
   createRecordingGrantQueue,
-  createRecordingSkillBuilderQueue,
   type ScheduleNotifyJob,
   type ScheduleQueue,
+  type SkillBuilderJob,
+  type SkillBuilderQueue,
   type SkillScriptQueue,
   type TaskJob,
   type TaskQueue,
@@ -84,6 +87,9 @@ import { createMemoryMailer } from '@dw/mail';
 // Test-only bridge to the runner: the same handlers apps/runner/src/main.ts wires to pg-boss.
 import { type ApprovalJobs, createApprovalJobs } from '../../runner/src/approval-jobs.ts';
 import { createScheduleJobs, type ScheduleJobs } from '../../runner/src/schedule-jobs.ts';
+import { DEFAULT_SKILL_BUILDER_LIMITS } from '../../runner/src/skill-builder/common.ts';
+import { createTrialJob } from '../../runner/src/skill-builder/trial.ts';
+import { createTurnJob } from '../../runner/src/skill-builder/turn.ts';
 import { createScriptTrialJob } from '../../runner/src/skill-scripts/trial.ts';
 import { createTaskHandlers, type TaskHandlers } from '../../runner/src/tasks.ts';
 import { buildApp } from '../src/app.ts';
@@ -171,7 +177,10 @@ const fake = createFakeModels({
   delayMs: ANSWER_DELAY_MS,
 });
 fake.route = (request) =>
-  demoSendRoute(request) ?? sheetsWriteRoute(request) ?? emailSendRoute(request);
+  builderRoute(request) ??
+  demoSendRoute(request) ??
+  sheetsWriteRoute(request) ??
+  emailSendRoute(request);
 
 // Approval jobs run here after the transaction that queued them has committed. Every handler
 // is safe to run twice (approval-jobs.ts), so each job runs twice to ride out a slow commit.
@@ -244,15 +253,16 @@ approvalJobs = createApprovalJobs({
   schedules: scheduleQueue,
   connectors: { open: secrets.open, connect: connectAny },
 });
+const gateway = createGateway({
+  database,
+  keys: { get: async () => 'e2e-fake-key' },
+  models: fake,
+  logger,
+  maxRetries: 0,
+});
 handlers = createTaskHandlers({
   database,
-  gateway: createGateway({
-    database,
-    keys: { get: async () => 'e2e-fake-key' },
-    models: fake,
-    logger,
-    maxRetries: 0,
-  }),
+  gateway,
   channel: webChannel,
   approvals: { actions: workerActions({ demo: true }), queue: approvalQueue },
   queue: chatQueue,
@@ -272,6 +282,30 @@ scheduleJobs = createScheduleJobs({
   logger,
 });
 
+// Skill builder (change add-skill-builder-ui D11): turns and trials run here with the fake
+// model, after the request that queued them has committed. Claiming is atomic (busy token),
+// so each job runs twice to ride out a slow commit.
+const builderDeps = {
+  database,
+  gateway,
+  workerModel: WORKER_MODEL,
+  limits: DEFAULT_SKILL_BUILDER_LIMITS,
+  logger,
+};
+const runBuilderTurn = createTurnJob(builderDeps);
+const runBuilderTrial = createTrialJob({ ...builderDeps, taskLimits: DEFAULT_TASK_LIMITS });
+const BUILDER_JOB_DELAYS_MS = [250, 1_500];
+const skillBuilderQueue: SkillBuilderQueue = {
+  send: async (job: SkillBuilderJob) => {
+    for (const ms of BUILDER_JOB_DELAYS_MS) {
+      setTimeout(() => {
+        const run = job.kind === 'turn' ? runBuilderTurn(job) : runBuilderTrial(job);
+        run.catch((error: unknown) => logger.error({ error }, 'e2e skill builder job failed'));
+      }, ms);
+    }
+  },
+};
+
 const platform = createPlatform({
   config,
   database,
@@ -283,7 +317,7 @@ const platform = createPlatform({
   chatQueue,
   chatWindow: WINDOW,
   channelQueue: createRecordingChannelQueue(),
-  skillBuilderQueue: createRecordingSkillBuilderQueue(),
+  skillBuilderQueue,
   skillScriptQueue,
   workerModel: WORKER_MODEL,
   approvalQueue,
@@ -301,6 +335,40 @@ const app = buildApp({
   checkDatabase: async () => listener.healthy(),
   platform,
 });
+/** Adds `vnd` to a builder session's spend, to reach the cap without 20.000đ of turns (D11). */
+app.post('/__e2e/skill-builder/spend', async (request, reply) => {
+  const body = (request.body ?? {}) as { companyId?: string; sessionId?: string; vnd?: number };
+  if (!body.companyId || !body.sessionId || typeof body.vnd !== 'number') {
+    return reply.status(400).send({ error: 'companyId, sessionId and vnd are required' });
+  }
+  const { companyId, sessionId, vnd } = body;
+  await withCompany(database, companyId, (tx) =>
+    tx.execute(
+      sql`update skill_builder_sessions set spent_vnd = spent_vnd + ${vnd} where id = ${sessionId}`,
+    ),
+  );
+  return { ok: true };
+});
+
+/** Ends a builder session like the idle sweep does (D5, D11). */
+app.post('/__e2e/skill-builder/expire', async (request, reply) => {
+  const body = (request.body ?? {}) as { companyId?: string; sessionId?: string };
+  if (!body.companyId || !body.sessionId) {
+    return reply.status(400).send({ error: 'companyId and sessionId are required' });
+  }
+  const { companyId, sessionId } = body;
+  await withCompany(database, companyId, (tx) =>
+    tx.execute(
+      sql`update skill_builder_sessions set last_active_at = now() - interval '3 hours' where id = ${sessionId}`,
+    ),
+  );
+  // The sweep's own check: idle for 2 hours, then ended with reason `expired`.
+  const ended = await withCompany(database, companyId, (tx) =>
+    expireSession(tx, sessionId, new Date(Date.now() - SKILL_BUILDER_IDLE_MS)),
+  );
+  return { ok: true, ended };
+});
+
 app.get('/__e2e/emails', async (request) => {
   const to = (request.query as { to?: string }).to;
   return sent.filter((email) => email.to === to).map(({ subject, text }) => ({ subject, text }));
@@ -473,6 +541,70 @@ app.post('/__e2e/schedules/tick', async (request, reply) => {
  * `demo:<email> [amount]` in the newest user message → the model calls `demo_send` once;
  * after the tool result is in the prompt it answers as usual.
  */
+/** Default name of the e2e builder draft; `e2e:ten=<name>` in the story picks another. */
+export const E2E_BUILDER_NAME = 'xac-nhan-don-dai-ly';
+/** Questions of turn 1 when the story has `e2e:hoi-lai`. */
+export const E2E_BUILDER_QUESTIONS = [
+  'Chiết khấu theo gì: hạng đại lý, hay theo giá trị đơn?',
+  'Tin xác nhận gửi luôn cho đại lý, hay chỉ soạn nháp cho bạn xem?',
+] as const;
+
+/**
+ * The skill builder assistant (D11): `reply` tool calls. Turn 1 of a story with
+ * `e2e:hoi-lai` asks two questions over a draft that misses its steps; any other turn writes
+ * the full 5-section draft and two fake test data sets.
+ */
+function builderRoute(request: FakeRequest): FakeReply | null {
+  if (!request.toolNames.includes('reply')) return null;
+  const prompt = JSON.stringify(request.prompt);
+  const name = /e2e:ten=([a-z0-9-]+)/.exec(prompt)?.[1] ?? E2E_BUILDER_NAME;
+  const firstTurn = prompt.includes('Đây là lượt đầu tiên');
+  const asking = firstTurn && prompt.includes('e2e:hoi-lai');
+  const draft = {
+    name,
+    title: 'Xác nhận đơn hàng đại lý',
+    description: 'Soạn tin xác nhận đơn đặt hàng cho đại lý. Dùng khi đại lý nhắn đặt hàng.',
+    whenToUse: ['Đại lý nhắn đặt hàng: mã sản phẩm và số lượng.'],
+    needs: ['Bảng giá và hạng đại lý.', 'Tồn kho: sheet "Tồn kho", chỉ đọc.'],
+    steps: asking ? [] : ['Đọc đơn.', 'Kiểm tồn kho từng dòng.', 'Soạn tin xác nhận đơn.'],
+    mustNot: ['Không tự gửi tin cho đại lý.'],
+    output: ['Bản nháp tin nhắn xác nhận gửi cho người giao việc.'],
+    missing: asking ? [{ section: 'steps', question: 'Các bước làm cụ thể là gì?' }] : [],
+  };
+  const testData = asking
+    ? []
+    : [
+        {
+          label: 'Đại lý Hồng Phát · hạng Vàng · Hà Nội',
+          input: 'Em đặt 40 bình hoa men lam BH-12, giao Cầu Giấy nhé.',
+          toolData: 'Tồn kho giả: BH-12 còn 25',
+        },
+        {
+          label: 'Đại lý Minh Châu · hạng Thường · Nghệ An',
+          input: 'Lấy cho chị 10 đĩa DT-03.',
+          toolData: 'Tồn kho giả: DT-03 còn 100',
+        },
+      ];
+  return {
+    inputTokens: 1_000,
+    outputTokens: 500,
+    delayMs: 600,
+    toolCalls: [
+      {
+        toolName: 'reply',
+        input: {
+          understood: asking
+            ? 'Mình hiểu là: nhận đơn → kiểm tồn kho → soạn tin xác nhận. Còn 2 chỗ chưa rõ:'
+            : 'Xong bản nháp, đủ 5 mục.',
+          questions: asking ? [...E2E_BUILDER_QUESTIONS] : [],
+          draft,
+          testData,
+        },
+      },
+    ],
+  };
+}
+
 function demoSendRoute(request: FakeRequest): FakeReply | null {
   if (!request.toolNames.includes('demo_send')) return null;
   const prompt = Array.isArray(request.prompt) ? (request.prompt as Array<{ role: string }>) : [];
