@@ -638,10 +638,10 @@
                   <span class="task-who"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Lịch</span><span>Theo lịch</span></span>
                   <span class="task-meta"><span>Kỹ năng Tổng hợp tồn kho</span><span>2 phút 4 giây</span><span>2.430đ</span><span class="script-n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>1 lần chạy script</span></span>
                 </span>
-                <span class="task-state"><span class="badge badge-danger">Lỗi</span><small>Script chạy quá 120 giây</small></span>
+                <span class="task-state"><span class="badge badge-danger">Lỗi</span><small>Script chạy quá thời gian</small></span>
               </button>
               <div class="task-body" id="t2">
-                <p class="task-facts"><span>Tạo <b>08:00:00</b></span><span>Bắt đầu <b>08:00:02</b></span><span>Kết thúc <b>08:02:04</b></span><span><b>3</b> bước</span></p>
+                <p class="task-facts"><span>Tạo <b>08:00:00</b></span><span>Bắt đầu <b>08:00:02</b></span><span>Kết thúc <b>08:02:04</b></span><span><b>3</b> bước</span><span>Lý do <b>Script chạy quá thời gian</b></span></p>
                 <ol class="sruns" aria-label="Các lần chạy script">
                   <li class="srun">
                     <div class="srun-head"><code>scripts/tong_hop_ton.py</code><span class="skill">Tổng hợp tồn kho · 120 giây · 2.100đ</span><span class="badge badge-danger">Quá thời gian (120 giây)</span></div>
@@ -653,23 +653,26 @@
                 </ol>
               </div>
             </li>
-            <!-- 3. Closed: stopped by the Task's money cap, no scripts. -->
+            <!-- 3. Open: stopped by the Task's money cap, no scripts (body has times, steps, reason only). -->
             <li class="task">
-              <button class="task-row" type="button" aria-expanded="false">
+              <button class="task-row" type="button" aria-expanded="true" aria-controls="t3">
                 <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
                 <span class="task-when"><b>16:15</b><span>08/12</span></span>
                 <span class="task-what">
                   <span class="task-who"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Web</span><span>Hoàng Văn Việt giao</span></span>
                   <span class="task-meta"><span>12 bước</span><span>1 phút 10 giây</span><span>5.000đ</span></span>
                 </span>
-                <span class="task-state"><span class="badge badge-warning">Đã dừng</span><small>Chạm trần tiền của một việc</small></span>
+                <span class="task-state"><span class="badge badge-warning">Đã dừng</span><small>Quá chi phí một việc</small></span>
               </button>
+              <div class="task-body" id="t3">
+                <p class="task-facts"><span>Tạo <b>16:15:02</b></span><span>Bắt đầu <b>16:15:03</b></span><span>Kết thúc <b>16:16:13</b></span><span><b>12</b> bước</span><span>Lý do <b>Quá chi phí một việc</b></span></p>
+              </div>
             </li>
             <!-- 4. Open: an old Zalo task whose output is past 90 days. -->
             <li class="task">
               <button class="task-row" type="button" aria-expanded="true" aria-controls="t4">
                 <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-                <span class="task-when"><b>10:20</b><span>01/09</span></span>
+                <span class="task-when"><b>10:20</b><span>01/09/2025</span></span>
                 <span class="task-what">
                   <span class="task-who"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Zalo</span><span>Phạm Thu Hà giao</span></span>
                   <span class="task-meta"><span>Kỹ năng Phiếu giao hàng</span><span>22 giây</span><span>1.540đ</span><span class="script-n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>1 lần chạy script</span></span>
@@ -677,10 +680,12 @@
                 <span class="task-state"><span class="badge badge-success">Xong</span></span>
               </button>
               <div class="task-body" id="t4">
+                <p class="task-facts"><span>Tạo <b>10:20:11</b></span><span>Bắt đầu <b>10:20:12</b></span><span>Kết thúc <b>10:20:34</b></span><span><b>5</b> bước</span></p>
                 <ol class="sruns" aria-label="Các lần chạy script">
                   <li class="srun">
                     <div class="srun-head"><code>scripts/tao_phieu.py</code><span class="skill">Phiếu giao hàng · 15 giây · 1.120đ</span><span class="badge badge-success">Xong</span></div>
                     <ul class="srun-files">
+                      <li><span class="dir">Vào</span><span class="gone">don-hang-DH-0877.xlsx <small>· Đã xoá sau 90 ngày</small></span><span class="size">22 KB</span></li>
                       <li><span class="dir">Ra</span><span class="gone">phieu-DH-0877.pdf <small>· Đã xoá sau 90 ngày</small></span><span class="size">81 KB</span></li>
                     </ul>
                   </li>
@@ -689,15 +694,18 @@
             </li>
             <!-- 5. Closed: a plain web task. -->
             <li class="task">
-              <button class="task-row" type="button" aria-expanded="false">
+              <button class="task-row" type="button" aria-expanded="false" aria-controls="t5">
                 <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-                <span class="task-when"><b>14:03</b><span>31/08</span></span>
+                <span class="task-when"><b>14:03</b><span>31/08/2025</span></span>
                 <span class="task-what">
                   <span class="task-who"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Web</span><span>Nguyễn Thị Lan giao</span></span>
                   <span class="task-meta"><span>4 bước</span><span>9 giây</span><span>620đ</span></span>
                 </span>
                 <span class="task-state"><span class="badge badge-success">Xong</span></span>
               </button>
+              <div class="task-body" id="t5" hidden>
+                <p class="task-facts"><span>Tạo <b>14:03:40</b></span><span>Bắt đầu <b>14:03:41</b></span><span>Kết thúc <b>14:03:50</b></span><span><b>4</b> bước</span></p>
+              </div>
             </li>
           </ul>
           <div class="more"><button class="btn btn-outline" type="button">Xem thêm</button></div>
@@ -720,16 +728,17 @@
         <summary>Ghi chú cho change add-skill-scripts-ui nửa 2 (tab Việc đã làm)</summary>
         <ul>
           <li><b>Spec task-log</b>: Owner / Admin mọi worker; Trưởng phòng worker phòng mình; Nhân viên không có tab (403 + <code>AuditEvent</code>). 20 việc mỗi trang, "Xem thêm" (không cuộn vô hạn).</li>
-          <li>Dòng việc là nút mở / đóng có <code>aria-expanded</code> (Enter / Space). Việc không chạy script không có phần lần chạy (dòng 3, 5 mở ra chỉ có giờ và số bước).</li>
+          <li>Dòng việc là nút mở / đóng có <code>aria-expanded</code> (Enter / Space). Việc nào cũng có phần mở: giờ tạo / bắt đầu / kết thúc, số bước, lý do dừng / lỗi (nếu có). Việc không chạy script không có phần lần chạy (dòng 3, 5).</li>
           <li>Trạng thái lần chạy dùng <b>chung</b> câu với kết quả chạy thử ở màn kiểm duyệt: Xong, Xong · script báo lỗi, Quá thời gian (120 giây), File ra quá 20 MB nên không lưu, Đã dừng, Bị gián đoạn, Lỗi khi chạy.</li>
-          <li>File vào không có link (là file khách gửi worker, xem trong hội thoại); file ra có link tới <code>/files/&lt;run&gt;/&lt;file&gt;</code>; quá 90 ngày ghi "Đã xoá sau 90 ngày".</li>
-          <li>≤ 560 px: giờ lên cùng hàng với trạng thái, lý do dừng chỉ hiện khi mở dòng; tên file xuống dòng, không cuộn ngang.</li>
+          <li>File vào không có link (là file khách gửi worker, xem trong hội thoại); file ra có link tới <code>/files/&lt;run&gt;/&lt;file&gt;</code>; quá 90 ngày file vào và file ra đều ghi "Đã xoá sau 90 ngày".</li>
+          <li>≤ 560 px: giờ lên cùng hàng với trạng thái; lý do dừng ẩn trên dòng đóng, luôn có trong phần mở; tên file xuống dòng, không cuộn ngang.</li>
+          <li>Ngày: hôm nay ghi "Hôm nay", năm nay ghi "dd/MM", năm khác ghi "dd/MM/yyyy".</li>
         </ul>
-        <h3>Cần Harry xem</h3>
+        <h3>Harry đã chốt (review PR #121)</h3>
         <ul>
-          <li>Câu lý do dừng / lỗi của việc (vd. "Chạm trần tiền của một việc", "Script chạy quá 120 giây"): web chưa có bộ câu này (runner gửi câu thông báo vào chat), nên đặt mới trong <code>tasks.vi.ts</code>, một câu cho mỗi <code>stop_reason</code>.</li>
-          <li>File vào: hiện tên + cỡ, không link — đúng ý không?</li>
-          <li>Hai việc đầu mở sẵn chỉ để vẽ; khi vào tab mọi việc đều đóng.</li>
+          <li>Lý do dừng dùng chung <code>STOP_REASON_LABELS</code> của <code>@dw/core</code> (thẻ cảnh báo), viết hoa chữ đầu: "Quá chi phí một việc", "Script chạy quá thời gian"… Không đặt bộ câu mới.</li>
+          <li>File vào chỉ có tên + cỡ, không link.</li>
+          <li>Hai việc đầu mở sẵn chỉ để vẽ; vào tab mọi việc đều đóng.</li>
         </ul>
       </details>
 
