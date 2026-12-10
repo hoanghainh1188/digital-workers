@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Đường vào trình tạo
-Thư viện kỹ năng SHALL có tab "Kể quy trình bằng tiếng Việt" mở trang tạo kỹ năng bằng trò chuyện, cho mọi vai trò. Chi tiết một kỹ năng chưa lưu trữ SHALL có nút "Sửa bằng trò chuyện" cạnh nút sửa, cho mọi vai trò được sửa bản nháp. Kỹ năng đã lưu trữ MUST NOT có nút này.
+Thư viện kỹ năng SHALL có tab "Kể quy trình bằng tiếng Việt" mở trang tạo kỹ năng bằng trò chuyện, cho mọi vai trò. Chi tiết một kỹ năng chưa lưu trữ SHALL có nút "Sửa bằng trò chuyện" cạnh nút sửa, cho mọi vai trò được sửa bản nháp. Kỹ năng đã lưu trữ MUST NOT có nút này. Vào trang trình tạo MUST NOT tự mở phiên: phiên chỉ mở khi người dùng bấm Bắt đầu / Bắt đầu sửa.
 
 #### Scenario: Nhân viên mở trình tạo
 - **WHEN** Nhân viên bấm tab "Kể quy trình bằng tiếng Việt" ở thư viện
@@ -13,10 +13,14 @@ Thư viện kỹ năng SHALL có tab "Kể quy trình bằng tiếng Việt" m�
 
 #### Scenario: Sửa kỹ năng của công ty khác
 - **WHEN** người dùng công ty A mở trang sửa bằng trò chuyện với id kỹ năng của công ty B
-- **THEN** trang báo "Không tìm thấy kỹ năng" như id không tồn tại và không có phiên nào được mở
+- **THEN** trang báo "Không tìm thấy kỹ năng" như id không tồn tại, không có nút Bắt đầu sửa và không có phiên nào được mở
+
+#### Scenario: Vào trang sửa khi đang có phiên dở
+- **WHEN** người dùng đang có phiên tạo mới dở ở tab khác và mở trang sửa bằng trò chuyện của một kỹ năng
+- **THEN** trang hiện nút "Bắt đầu sửa" và câu "Nếu đang có phiên trình tạo dở, phiên đó sẽ bị bỏ.", phiên ở tab kia còn nguyên cho tới khi bấm nút
 
 ### Requirement: Màn Bắt đầu
-Màn Bắt đầu SHALL có ô kể quy trình (1–20.000 ký tự), các gợi ý mở đầu, chọn file đi kèm theo luật của nhập `.zip`, ước lượng chi phí một phiên và trần của phiên, cùng lời nhắc không dán dữ liệu thật của khách. Bấm **Bắt đầu** MUST mở phiên, tải các file đã chọn rồi bắt đầu lượt 1. Lỗi mở phiên (hết credit, hết hạn mức ngày) MUST hiện bằng câu tiếng Việt và giữ nguyên đoạn kể.
+Màn Bắt đầu SHALL có ô kể quy trình (1–20.000 ký tự), các gợi ý mở đầu, chọn file đi kèm theo luật của nhập `.zip`, ước lượng chi phí một phiên và trần của phiên, lời nhắc không dán dữ liệu thật của khách, và câu "Nếu đang có phiên trình tạo dở, phiên đó sẽ bị bỏ.". Bấm **Bắt đầu** MUST mở phiên, tải các file đã chọn rồi bắt đầu lượt 1. Lỗi mở phiên (hết credit, hết hạn mức ngày) MUST hiện bằng câu tiếng Việt và giữ nguyên đoạn kể.
 
 #### Scenario: Bắt đầu có file đi kèm
 - **WHEN** người dùng kể quy trình, chọn `bang-gia-2026.xlsx` rồi bấm Bắt đầu
@@ -99,12 +103,16 @@ Khi phiên đang mở và chưa lưu, rời trang (đi trang khác trong app, đ
 - **WHEN** người dùng đồng ý tải lại trang khi phiên chưa lưu
 - **THEN** trang mở ở màn Bắt đầu, không có phiên cũ
 
-### Requirement: Phiên hết hạn
-Khi phiên đã bị xoá vì 2 giờ không thao tác, trang SHALL báo "Phiên đã hết hạn sau 2 giờ không thao tác", tắt mọi thao tác vào phiên, giữ bản nháp cuối đã thấy ở dạng chỉ đọc kèm nút sao chép `SKILL.md`, và có nút mở phiên mới. Trước khi hết hạn 15 phút, trang MUST nhắc người dùng thao tác hoặc lưu.
+### Requirement: Phiên hết hạn hoặc kết thúc
+Khi phiên đang mở không còn trên máy chủ, trang SHALL báo lý do: đã quá thời điểm hết hạn của phiên thì "Phiên đã hết hạn sau 2 giờ không thao tác."; chưa quá thì "Phiên đã kết thúc — có thể bạn đã mở trình tạo ở tab hoặc máy khác.". Cả hai MUST tắt mọi thao tác vào phiên, giữ bản nháp cuối ở dạng chỉ đọc kèm nút sao chép `SKILL.md`, và có nút mở phiên mới. Trước thời điểm hết hạn 15 phút, trang MUST nhắc người dùng thao tác hoặc lưu.
 
 #### Scenario: Quay lại sau 2 giờ
 - **WHEN** người dùng để trang mở hơn 2 giờ không thao tác rồi gửi tin
 - **THEN** màn báo phiên đã hết hạn, bản nháp cuối vẫn xem và sao chép được, và không có lệnh nào được gửi lại
+
+#### Scenario: Mở trình tạo ở tab khác
+- **WHEN** người dùng đang có phiên ở tab 1, bấm Bắt đầu ở tab 2, rồi quay lại tab 1 gửi tin
+- **THEN** tab 1 báo "Phiên đã kết thúc — có thể bạn đã mở trình tạo ở tab hoặc máy khác.", bản nháp cuối vẫn xem và sao chép được
 
 ### Requirement: Chi phí trên màn
 Trang SHALL hiện chi phí phiên "đã dùng / trần", số lần chạy thử "n / 10", và phần còn lại của hạn mức hôm nay. Owner / Admin MUST thấy ghi chú khoản này vào "Chi phí chung" của bảng lương; vai trò khác thấy "Trừ credit của công ty".
@@ -150,10 +158,10 @@ Bấm **Lưu vào thư viện** SHALL lưu phiên; phiên tạo mới thành k�
 - **THEN** màn hiện "Kỹ năng đã có bản mới hơn, mở lại để sửa trên bản mới." và phiên giữ nguyên
 
 ### Requirement: Sửa kỹ năng có sẵn trên web
-Trang sửa bằng trò chuyện SHALL nói version gốc và trạng thái của nó, version đang dùng, version nháp sẽ được tạo, và rằng `name` không đổi được. Khung bản nháp MUST có thêm phần thay đổi theo dòng so với version gốc (số dòng thêm / bớt). Phiên sửa MUST NOT có chọn file đi kèm.
+Trang sửa bằng trò chuyện SHALL có nút **Bắt đầu sửa** trước khi mở phiên, và SHALL nói version gốc và trạng thái của nó, version đang dùng, version nháp sẽ được tạo, và rằng `name` không đổi được. Khung bản nháp MUST có thêm phần thay đổi theo dòng so với version gốc (số dòng thêm / bớt). Phiên sửa MUST NOT có chọn file đi kèm.
 
 #### Scenario: Sửa từ v3 chờ duyệt
-- **WHEN** người dùng mở "Sửa bằng trò chuyện" của `lap-bao-gia` có v2 đang dùng, v3 chờ duyệt, và trợ lý sửa bước 3
+- **WHEN** người dùng mở "Sửa bằng trò chuyện" của `lap-bao-gia` có v2 đang dùng, v3 chờ duyệt, bấm "Bắt đầu sửa", và trợ lý sửa bước 3
 - **THEN** màn ghi đang sửa trên v3, lưu sẽ thành v4 bản nháp, và phần thay đổi hiện dòng bớt / thêm ở bước 3
 
 ### Requirement: Chỉ chỗ còn thiếu khi gửi duyệt

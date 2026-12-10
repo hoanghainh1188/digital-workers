@@ -13,8 +13,8 @@ Xem proposal.md (Why). Hiện trạng liên quan:
 ## Goals / Non-Goals
 
 **Goals:**
-- Làm đủ 8 trạng thái của bản vẽ (Bắt đầu, Hỏi lại, Bản nháp xong, Chạy thử, Đã lưu, Tên trùng, Chạm trần, Sửa kỹ năng có sẵn) bằng API có sẵn, chỉ thêm `base` + `diff` cho phiên sửa.
-- Không mất bản nháp vì sơ ý: hỏi trước khi rời trang, giữ bản nháp cuối khi phiên hết hạn.
+- Làm đủ 8 trạng thái của bản vẽ (Bắt đầu, Hỏi lại, Bản nháp xong, Chạy thử, Đã lưu, Tên trùng, Chạm trần, Sửa kỹ năng có sẵn) bằng API có sẵn, chỉ thêm `base` + `diff` cho phiên sửa và `expiresAt` cho mọi phiên.
+- Không mất bản nháp vì sơ ý: hỏi trước khi rời trang, giữ bản nháp cuối khi phiên hết hạn hoặc bị kết thúc ở tab khác.
 - e2e đi hết luồng với mô hình giả, ảnh chụp 4 độ rộng, axe.
 
 **Non-Goals:**
@@ -29,11 +29,12 @@ Xem proposal.md (Why). Hiện trạng liên quan:
 - `/skills/builder`: phiên tạo mới. `/skills/$id/builder`: phiên sửa kỹ năng `$id`.
 - Tab "Kể quy trình bằng tiếng Việt" của thư viện thành link tới `/skills/builder`, bỏ nhãn "CHANGE 14" (`skills.tab.storySoon`).
 - Chi tiết kỹ năng: nút "Sửa bằng trò chuyện" cạnh "Sửa", hiện khi kỹ năng chưa lưu trữ, cùng điều kiện với nút "Sửa" hiện nay (mọi vai trò được tạo / sửa bản nháp theo ma trận quyền).
-- Trang sửa mở phiên ngay khi vào (`POST …/sessions {skillId}`): API trả 404 → "Không tìm thấy kỹ năng" (công ty khác hoặc id sai), 409 / 402 → câu lỗi tương ứng.
+- **Trang sửa không mở phiên khi vào** (review PR #123): trang đọc kỹ năng bằng `GET /api/skills/:id` (404 → "Không tìm thấy kỹ năng", công ty khác hoặc id sai), hiện tên, version gốc sẽ dùng và nút **Bắt đầu sửa**. Bấm nút mới gửi `POST …/sessions {skillId}`; 409 / 402 → câu lỗi tương ứng. Chưa bấm thì chưa có phiên và chưa chặn rời trang (D4).
+- Cả màn Bắt đầu của luồng tạo mới và màn trước "Bắt đầu sửa" có câu "Nếu đang có phiên trình tạo dở, phiên đó sẽ bị bỏ.", vì mỗi người chỉ có một phiên (0.2 #281).
 
 Phương án đã cân nhắc: một route chung với `?skillId=`. Bỏ vì breadcrumb, tiêu đề và đường quay lại của hai luồng khác nhau, và `$id` theo đúng mẫu `/skills/$id/edit`.
 
-### D2. API: version gốc và thay đổi theo dòng của phiên sửa
+### D2. API: version gốc, thay đổi theo dòng, thời điểm hết hạn
 
 `sessionView` của phiên sửa thêm:
 
@@ -41,6 +42,8 @@ Phương án đã cân nhắc: một route chung với `?skillId=`. Bỏ vì bre
 base: { number: number; status: SkillVersionStatus } | null   // null với phiên tạo mới
 diff: { added: number; removed: number; lines: { op: 'same' | 'add' | 'del'; text: string; line: number | null }[] } | null
 ```
+
+Mọi phiên (tạo mới và sửa) thêm `expiresAt` (ISO) = `lastActiveAt` + 2 giờ (review PR #123). Máy chủ cập nhật `lastActiveAt` khi nhận lệnh, khi runner ghi kết quả và khi xong lượt, nên web nhắc theo mốc này thay vì tự tính (D5).
 
 `diff = lineDiff(SKILL.md của base_version_id, session.skillMd)`, dùng lại `apps/api/src/reviews/line-diff.ts`. Diff tính ở máy chủ, nên web không cần hàm diff thứ hai và không phải tải `SKILL.md` của bản gốc riêng. `SKILL.md` ≤ 200 KB, dưới giới hạn ô của `lineDiff`; quá giới hạn thì `lineDiff` đã có cách xử lý của nó. Đọc qua cùng helper công ty và kiểm người của phiên như mọi phần khác, nên người khác vẫn nhận 404.
 
@@ -61,16 +64,19 @@ Phương án đã cân nhắc: tổng quát hoá `chat-socket.ts` cho cả hai. 
 
 ### D4. Rời trang và bỏ phiên
 
-- `useBlocker({ shouldBlockFn: () => dirty, withResolver: true, enableBeforeUnload: dirty })` của TanStack Router. `dirty` = có phiên đang mở và chưa lưu. Khi bị chặn trong app, hiện hộp thoại của app: "Bỏ phiên này và rời trang? Bản nháp chưa lưu sẽ mất." với **Ở lại** (`reset`) và **Bỏ phiên và rời trang** (`DELETE` phiên rồi `proceed`; `DELETE` lỗi mạng vẫn `proceed`, phiên tự hết hạn sau 2 giờ). Đóng tab / tải lại dùng hộp thoại `beforeunload` của trình duyệt (không đổi được chữ).
+- `useBlocker({ shouldBlockFn: () => dirty, withResolver: true, enableBeforeUnload: dirty })` của TanStack Router. `dirty` = có phiên đang mở và chưa lưu (màn Bắt đầu và màn trước "Bắt đầu sửa" không chặn). Khi bị chặn trong app, hiện hộp thoại của app: "Bỏ phiên này và rời trang? Bản nháp chưa lưu sẽ mất." với **Ở lại** (`reset`) và **Bỏ phiên và rời trang** (`DELETE` phiên rồi `proceed`; `DELETE` lỗi mạng vẫn `proceed`, phiên tự hết hạn sau 2 giờ). Đóng tab / tải lại dùng hộp thoại `beforeunload` của trình duyệt (không đổi được chữ).
 - Nút **Bỏ phiên này** hỏi cùng câu rồi `DELETE` và về màn Bắt đầu.
 - Tải lại trang luôn mở màn Bắt đầu: id phiên chỉ nằm trong bộ nhớ của trang, không ở URL hay `sessionStorage` (0.2 #281: không mở lại phiên dở). Phiên cũ trên máy chủ bị thay khi mở phiên mới, hoặc hết hạn sau 2 giờ.
 - Lưu xong, bỏ phiên, phiên hết hạn → `dirty = false`.
 
-### D5. Phiên hết hạn sau 2 giờ
+### D5. Phiên hết hạn hoặc kết thúc ở nơi khác
 
-- Web nhớ thời điểm thao tác cuối (mọi lệnh gửi lên phiên, kể cả sửa tay). Sau 1 giờ 45 phút không thao tác, hiện nhắc "Phiên sẽ hết hạn sau 15 phút nếu không thao tác. Lưu bản nháp nếu muốn giữ."
-- Bất kỳ lệnh hay `GET` nào nhận 404 của phiên đang mở → trạng thái `expired`: callout "Phiên đã hết hạn sau 2 giờ không thao tác.", khung bản nháp chỉ đọc với `SKILL.md` cuối cùng trong cache, nút **Sao chép SKILL.md** (Clipboard API) và **Mở phiên mới** (về màn Bắt đầu, đoạn kể cũ điền sẵn nếu còn). Ô nhắn, chạy thử, lưu bị tắt.
-- Không thử mở lại phiên tự động: phiên mới sẽ mất lượt hỏi, dữ liệu giả và chi phí đã tính, nên để người dùng chọn.
+- Web nhắc theo `expiresAt` của lần đọc phiên gần nhất (D2): còn 15 phút thì hiện "Phiên sẽ hết hạn sau 15 phút nếu không thao tác. Lưu bản nháp nếu muốn giữ."; mỗi lần đọc lại phiên thì mốc mới thay mốc cũ.
+- Bất kỳ lệnh hay `GET` nào nhận 404 của phiên đang mở → trạng thái `ended`. 404 không chỉ do hết hạn: mỗi người chỉ có một phiên, nên mở trình tạo ở tab / máy khác cũng xoá phiên này (review PR #123). Web phân biệt bằng `expiresAt` đã biết:
+  - `now ≥ expiresAt` → "Phiên đã hết hạn sau 2 giờ không thao tác."
+  - còn lại → "Phiên đã kết thúc — có thể bạn đã mở trình tạo ở tab hoặc máy khác."
+- Cả hai trường hợp: khung bản nháp chỉ đọc với `SKILL.md` cuối cùng trong cache, nút **Sao chép SKILL.md** (Clipboard API) và **Mở phiên mới** (về màn Bắt đầu, đoạn kể cũ điền sẵn nếu còn). Ô nhắn, chạy thử, lưu bị tắt; không còn chặn rời trang.
+- Không thử mở lại phiên tự động: phiên mới sẽ mất lượt hỏi, dữ liệu giả và chi phí đã tính, và có thể lại bỏ phiên ở tab kia; để người dùng chọn.
 
 ### D6. Chi phí và trần trên màn
 
@@ -136,13 +142,13 @@ Change lớn hơn 2 buổi, chia như 15b:
 - [Người dùng tải lại trang là mất phiên] → `beforeunload` hỏi trước; đây là hành vi đã chốt ở 0.2 #281, ghi rõ trong câu hỏi rời trang.
 - [Hộp thoại `beforeunload` của trình duyệt không hiện chữ của app] → chấp nhận; trong app dùng hộp thoại riêng.
 - [`DELETE` khi rời trang lỗi mạng] → vẫn cho rời; phiên tự hết hạn sau 2 giờ và ghi `skill_builder.session_ended` nếu đã tiêu tiền (change 14 D9b).
-- [Nhắc hết hạn theo đồng hồ của trình duyệt lệch với máy chủ] → chỉ là nhắc; máy chủ quyết định, web xử lý 404 (D5).
+- [Đồng hồ trình duyệt lệch với máy chủ khi so với `expiresAt`] → chỉ ảnh hưởng lúc nhắc và câu chọn giữa "hết hạn" / "kết thúc"; máy chủ quyết định, web luôn xử lý 404 (D5).
 - [Bỏ một số chi tiết của bản vẽ (D8)] → nêu trong mô tả PR để Harry chốt; không cần đổi API.
 - [Server e2e chạy job thật của runner] → handler chạy với mô hình giả và sandbox không có; job chạy thử dùng tool giả lập nên không chạm hệ thống ngoài.
 
 ## Migration Plan
 
-Không có migration. Thêm trường `base`, `diff` vào trạng thái phiên là thay đổi chỉ thêm; bản web cũ bỏ qua. Rollback bằng `deploy.sh --rollback` không ảnh hưởng dữ liệu.
+Không có migration. Thêm trường `base`, `diff`, `expiresAt` vào trạng thái phiên là thay đổi chỉ thêm; bản web cũ bỏ qua. Rollback bằng `deploy.sh --rollback` không ảnh hưởng dữ liệu.
 
 ## Open Questions
 

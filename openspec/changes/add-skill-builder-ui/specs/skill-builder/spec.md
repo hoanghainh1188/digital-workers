@@ -14,3 +14,14 @@ Trạng thái của một phiên sửa SHALL có số version gốc, trạng th�
 #### Scenario: Người công ty khác đọc phiên sửa
 - **WHEN** người dùng công ty B gọi API trạng thái bằng id phiên sửa của công ty A
 - **THEN** API trả 404 và không lộ nội dung bản gốc hay thay đổi
+
+### Requirement: Thời điểm hết hạn của phiên
+Trạng thái của mọi phiên SHALL có thời điểm phiên sẽ bị xoá nếu không có thao tác nào nữa, bằng lần thao tác cuối cộng 2 giờ. Lần thao tác cuối MUST tính cả lúc gửi lệnh cho trợ lý và lúc trợ lý xong một lượt hay một lần chạy thử.
+
+#### Scenario: Trợ lý vừa xong lượt
+- **WHEN** người dùng gửi tin lúc 09:00 và trợ lý xong lượt lúc 09:01
+- **THEN** trạng thái phiên đọc sau đó có thời điểm hết hạn 11:01
+
+#### Scenario: Người công ty khác đọc phiên
+- **WHEN** người dùng công ty B gọi API trạng thái bằng id phiên của công ty A
+- **THEN** API trả 404 và không lộ thời điểm hết hạn
